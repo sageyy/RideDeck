@@ -189,7 +189,12 @@ final class SettingsViewController: RDSettingsPageHost {
             ]),
             SettingsSection("关于与诊断", [
                 .page("关于", icon: ("info.circle.fill", .systemGray)) { AboutViewController() },
-                .page("日志", icon: ("doc.text.magnifyingglass", .systemBlue)) { LogViewController() }
+                .page("日志", icon: ("doc.text.magnifyingglass", .systemBlue)) { LogViewController() },
+                .action("导入 MFi 身份",
+                        icon: ("key.fill", .systemOrange),
+                        detail: { (try? AccessoryIdentityStore.load()) != nil ? "已就绪" : "未导入" }) { [weak self] in
+                    self?.importIdentity()
+                }
             ])
         ]
     }
@@ -258,6 +263,26 @@ final class SettingsViewController: RDSettingsPageHost {
     @objc private func statusChanged(_ notification: Notification) {
         // detail 闭包由 SettingsPageController 重新读取，只更新可见行即可。
         refreshPageDetails()
+    }
+
+    /// MFi 身份只能由用户自己提供（certificate.p7b / leaf.cer / private.x963）。
+    private func importIdentity() {
+        do {
+            _ = try AccessoryIdentityStore.importFromDocuments()
+            DiagnosticLogStore.shared.append("MFi 身份导入成功")
+            reloadPage()
+            showAlert("导入成功", "MFi 身份已保存到 Keychain，回到主页点“一键启动”即可。")
+        } catch {
+            DiagnosticLogStore.shared.append("MFi 身份导入失败：\(error.localizedDescription)")
+            showAlert("导入失败",
+                      "请把 certificate.p7b、leaf.cer、private.x963 放到本应用的 Documents/IdentityImport 文件夹，再点一次导入。\n\n可用 Finder 文件共享或“文件”App 写入；当前错误：\(error.localizedDescription)")
+        }
+    }
+
+    private func showAlert(_ title: String, _ message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "好", style: .default))
+        present(alert, animated: true)
     }
 }
 

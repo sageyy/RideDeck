@@ -6,6 +6,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         DiagnosticLogStore.shared.startSession()
         CrashReporter.install()
+        // 首次启动时若 Documents/IdentityImport 里有证书，自动导入到 Keychain，CarPlay 才能启动。
+        if (try? AccessoryIdentityStore.load()) == nil {
+            _ = try? AccessoryIdentityStore.importFromDocuments()
+        }
         RideRecorder.shared.prepare()
         LocationService.shared.setBackgroundRecordingEnabled(SettingsStore.shared.backgroundRecording)
         VehicleStore.shared.applyBindingForSelectedVehicle()

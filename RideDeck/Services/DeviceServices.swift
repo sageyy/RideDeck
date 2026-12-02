@@ -20,6 +20,8 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
 
     /// 由当前车辆写入绑定信息；切换车辆会更新绑定并断开旧连接。
     func configure(name: String?, identifier: String?) {
+        // 同一辆车的重复保存不要断开已连上的仪表。
+        guard boundName != name || boundIdentifier != identifier else { return }
         if isConnected, let peripheral = connectedPeripheral {
             central.cancelPeripheralConnection(peripheral)
             connectedPeripheral = nil
@@ -46,6 +48,42 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
 
     private var connectedPeripheral: CBPeripheral?
     private var scannedPeripherals: [CBPeripheral] = []
+    private var bindingNames: [UUID: String] = [:]
+    private var bindingCompletion: (([(name: String, identifier: String)]) -> Void)?
+    private var bindingWork: DispatchWorkItem?
+
+    /// 车辆绑定用：扫描附近设备并列出名称/UUID，不自动连接。
+    func scanForBinding(timeout: TimeInterval = 8,
+                        completion: @escaping ([(name: String, identifier: String)]) -> Void) {
+        guard central.state == .poweredOn else {
+            update(false, central.state == .unauthorized ? "蓝牙无权限" : "蓝牙不可用")
+            completion([])
+            return
+        }
+        bindingWork?.cancel()
+        bindingNames = [:]
+        bindingCompletion = completion
+        update(false, "蓝牙搜索中")
+        central.scanForPeripherals(withServices: nil,
+                                   options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+        let work = DispatchWorkItem { [weak self] in self?.finishBindingScan() }
+        bindingWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: work)
+    }
+
+    private func finishBindingScan() {
+        guard let completion = bindingCompletion else { return }
+        bindingCompletion = nil
+        bindingWork?.cancel()
+        bindingWork = nil
+        central.stopScan()
+        let list = bindingNames
+            .map { (name: $0.value, identifier: $0.key.uuidString) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        bindingNames = [:]
+        update(false, list.isEmpty ? "蓝牙未发现设备" : "蓝牙已发现 \(list.count) 台")
+        DispatchQueue.main.async { completion(list) }
+    }
 
     private func update(_ connected: Bool, _ text: String) {
         isConnected = connected
@@ -61,6 +99,13 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         guard peripheral.name != nil else { return }
+        // 绑定模式只收集设备名，等用户从列表里选。
+        if bindingCompletion != nil {
+            if let name = peripheral.name, !name.isEmpty {
+                bindingNames[peripheral.identifier] = name
+            }
+            return
+        }
         if let identifier = boundIdentifier, !identifier.isEmpty {
             guard peripheral.identifier.uuidString == identifier else { return }
         } else if let name = boundName, !name.isEmpty {

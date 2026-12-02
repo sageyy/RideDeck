@@ -39,6 +39,8 @@ final class VehicleStore {
     private func applyBinding(for vehicle: Vehicle) {
         InstrumentWiFiService.shared.configure(ssid: vehicle.wifiSSID ?? "", password: vehicle.wifiPassword ?? "")
         InstrumentBluetoothService.shared.configure(name: vehicle.bluetoothName, identifier: vehicle.bluetoothIdentifier)
+        // 车辆切换后手把按键方案也跟着切换。
+        HandlebarKeyService.shared.refresh()
         if SettingsStore.shared.autoJoinDashboardWiFi,
            let ssid = vehicle.wifiSSID, !ssid.isEmpty,
            !InstrumentWiFiService.shared.isConnected {
@@ -63,6 +65,8 @@ final class VehicleStore {
         var all = vehicles
         if let index = all.firstIndex(where: { $0.id == vehicle.id }) { all[index] = vehicle }
         commit(all)
+        // 编辑当前车辆后立即套用新的 Wi-Fi / 蓝牙绑定。
+        if selectedVehicle.id == vehicle.id { applyBinding(for: vehicle) }
     }
 
     func delete(_ vehicle: Vehicle) {
@@ -76,5 +80,6 @@ final class VehicleStore {
     private func commit(_ all: [Vehicle]) {
         cachedVehicles = all
         RideStore.shared.save(vehicles: all)
+        HandlebarKeyService.shared.refresh()
     }
 }

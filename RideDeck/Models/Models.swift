@@ -142,12 +142,15 @@ struct Vehicle: Identifiable, Codable, Equatable {
     var bluetoothIdentifier: String?
     /// 手把按键映射（HandlebarKey.rawValue → HandlebarAction.rawValue），按车辆保存。
     var handlebarBindings: [String: String]?
+    /// 学习到的手把按键信号（HandlebarKey.rawValue → 媒体事件 rawValue），按车辆保存。
+    var handlebarSignatures: [String: String]?
 
     init(id: UUID = UUID(), name: String, category: VehicleCategory, imageFileName: String? = nil, note: String = "",
          brand: VehicleBrand? = nil,
          wifiSSID: String? = nil, wifiPassword: String? = nil,
          bluetoothName: String? = nil, bluetoothIdentifier: String? = nil,
-         handlebarBindings: [String: String]? = nil) {
+         handlebarBindings: [String: String]? = nil,
+         handlebarSignatures: [String: String]? = nil) {
         self.id = id
         self.name = name
         self.category = category
@@ -159,6 +162,7 @@ struct Vehicle: Identifiable, Codable, Equatable {
         self.bluetoothName = bluetoothName
         self.bluetoothIdentifier = bluetoothIdentifier
         self.handlebarBindings = handlebarBindings
+        self.handlebarSignatures = handlebarSignatures
     }
 
     var resolvedBrand: VehicleBrand { brand ?? .other }
@@ -176,6 +180,24 @@ struct Vehicle: Identifiable, Codable, Equatable {
         var bindings = handlebarBindings ?? [:]
         bindings[key.rawValue] = action.rawValue
         handlebarBindings = bindings
+    }
+
+    func handlebarSignature(for key: HandlebarKey) -> String? {
+        handlebarSignatures?[key.rawValue]
+    }
+
+    var hasLearnedHandlebarKey: Bool {
+        !(handlebarSignatures?.isEmpty ?? true)
+    }
+
+    mutating func setHandlebarSignature(_ signature: String?, for key: HandlebarKey) {
+        var signatures = handlebarSignatures ?? [:]
+        if let signature {
+            signatures[key.rawValue] = signature
+        } else {
+            signatures.removeValue(forKey: key.rawValue)
+        }
+        handlebarSignatures = signatures.isEmpty ? nil : signatures
     }
 
     static let presets: [Vehicle] = [

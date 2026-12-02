@@ -1,4 +1,6 @@
 import UIKit
+import CoreLocation
+import NetworkExtension
 
 /// 车辆列表行：缩略图 + 名称/类别/备注 + 当前选中勾选，全部 Auto Layout。
 private final class VehicleRowView: UIView {
@@ -164,7 +166,13 @@ final class VehicleEditViewController: RDSettingsPageHost,
     /// 五个手把按键各用一个下拉菜单；按键集合扩展时这里自动跟随。
     private var handlebarMenus: [HandlebarKey: ChoiceMenu] = [:]
     private let photoHintLabel = StatusLabel()
+    private let bluetoothHintLabel = StatusLabel()
     private var pendingImage: UIImage?
+    private var awaitingWiFiReturn = false
+    private var awaitingBluetoothReturn = false
+    private var readingWiFi = false
+    private var wifiReadRetried = false
+    private var learningAlert: UIAlertController?
 
     init(vehicle: Vehicle?) {
         self.isNew = vehicle == nil
@@ -193,10 +201,40 @@ final class VehicleEditViewController: RDSettingsPageHost,
             handlebarMenu(for: key)
         }
         photoHintLabel.text = "从相册选图后，保存时写入本机 Documents/VehicleImages。"
+        bluetoothHintLabel.text = "蓝牙绑定会扫描附近的仪表；也可在下方手动填写。"
+        NotificationCenter.default.addObserver(self,
+                                               selector: #selector(appDidBecomeActive),
+                                               name: UIApplication.didBecomeActiveNotification,
+                                               object: nil)
+        HandlebarKeyService.shared.onLearned = { [weak self] key, media in
+            guard let self else { return }
+            self.learningAlert?.dismiss(animated: true)
+            self.learningAlert = nil
+            self.draft.setHandlebarSignature(media.rawValue, for: key)
+            // 同一个信号只能属于一个按键，避免两行同时响应。
+            for other in HandlebarKey.allCases where other != key {
+                if self.draft.handlebarSignature(for: other) == media.rawValue {
+                    self.draft.setHandlebarSignature(nil, for: other)
+                }
+            }
+            if !self.isNew { VehicleStore.shared.update(self.draft) }
+            HandlebarKeyService.shared.refresh()
+            self.reloadPage()
+        }
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: isNew ? "添加" : "保存",
                                                             style: .done,
                                                             target: self,
                                                             action: #selector(save))
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        // 离开页面时结束未完成的学习，避免媒体通道一直占着。
+        if HandlebarKeyService.shared.learningKey != nil {
+            HandlebarKeyService.shared.cancelLearning()
+            learningAlert?.dismiss(animated: false)
+            learningAlert = nil
+        }
     }
 
     override func buildSections() -> [SettingsSection] {
@@ -218,6 +256,17 @@ final class VehicleEditViewController: RDSettingsPageHost,
             .note(photoHintLabel)
         ]
         let connectionRows: [SettingsRow] = [
+            .action("绑定 Wi-Fi",
+                    icon: ("wifi", .systemBlue),
+                    detail: { [weak self] in self?.draft.wifiSSID?.isEmpty == false ? self?.draft.wifiSSID : "未绑定" }) { [weak self] in
+                self?.bindWiFiFromSystem()
+            },
+            .action("绑定蓝牙",
+                    icon: ("bluetooth", .systemBlue),
+                    detail: { [weak self] in self?.draft.bluetoothName?.isEmpty == false ? self?.draft.bluetoothName : "未绑定" }) { [weak self] in
+                self?.bindBluetoothFromSystem()
+            },
+            .note(bluetoothHintLabel),
             .field("Wi-Fi 名称", wifiSSIDField, placeholder: "仪表热点 SSID"),
             .field("Wi-Fi 密码", wifiPasswordField, placeholder: "开放网络留空"),
             .field("蓝牙名称", bluetoothNameField, placeholder: "例如 CFMOTO-58b04a"),
@@ -226,17 +275,23 @@ final class VehicleEditViewController: RDSettingsPageHost,
         var sections = [
             SettingsSection("车辆信息", footer: "车辆图片仅保存在 iPhone 本机，不会上传。", rows),
             SettingsSection("车辆连接绑定",
-                            footer: "每辆车绑定自己的仪表 Wi-Fi 与蓝牙；切换车辆时自动套用。蓝牙标识留空时按名称匹配。",
+                            footer: "点“绑定 Wi-Fi/蓝牙”会跳转系统设置；连好网络返回 RideDeck 后会自动读取并回填。每辆车单独保存，切换车辆时套用该车配置。",
                             connectionRows)
         ]
         if draft.isCfmoto {
-            let keyRows = HandlebarKey.allCases.map { key -> SettingsRow in
+            var keyRows: [SettingsRow] = []
+            for key in HandlebarKey.allCases {
                 let menu = handlebarMenu(for: key)
                 menu.selectedSegmentIndex = HandlebarAction.allCases.firstIndex(of: draft.handlebarAction(for: key)) ?? 0
-                return .control(key.title, icon: (key.symbol, .systemTeal), menu)
+                keyRows.append(.control(key.title, icon: (key.symbol, .systemTeal), menu))
+                keyRows.append(.action("学习\(key.title)",
+                                       icon: ("hand.tap", Theme.shared.orange),
+                                       detail: { [weak self] in self?.learningDetail(for: key) }) { [weak self] in
+                    self?.handlebarLearnTapped(key)
+                })
             }
             sections.append(SettingsSection("手把按键",
-                                            footer: "春风手把只有这五个按键，映射随车辆保存，切换车辆时套用该车方案。双击由上/下键的节奏识别，无需单独学习。",
+                                            footer: "先启动 CarPlay，再点“学习”并按下手把按键；学到的信号按车辆保存。双击由上/下键的节奏识别。学习期间会短暂接管媒体会话并固定手机音量，结束后恢复。",
                                             keyRows))
         }
         if !isNew {
@@ -287,6 +342,180 @@ final class VehicleEditViewController: RDSettingsPageHost,
         menu.addTarget(self, action: #selector(handlebarActionChanged(_:)), for: .valueChanged)
         handlebarMenus[key] = menu
         return menu
+    }
+
+    // MARK: - 手把按键学习
+
+    private func learningDetail(for key: HandlebarKey) -> String? {
+        guard let raw = draft.handlebarSignature(for: key) else { return "未学习" }
+        return HandlebarKeyService.MediaKey(rawValue: raw)?.title ?? raw
+    }
+
+    private func handlebarLearnTapped(_ key: HandlebarKey) {
+        guard draft.handlebarSignature(for: key) != nil else {
+            beginHandlebarLearning(key)
+            return
+        }
+        let sheet = UIAlertController(title: "\(key.title) 已学习", message: nil, preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: "重新学习", style: .default) { [weak self] _ in
+            self?.beginHandlebarLearning(key)
+        })
+        sheet.addAction(UIAlertAction(title: "清除学习", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            self.draft.setHandlebarSignature(nil, for: key)
+            if !self.isNew { VehicleStore.shared.update(self.draft) }
+            HandlebarKeyService.shared.refresh()
+            self.reloadPage()
+        })
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = view
+            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        }
+        present(sheet, animated: true)
+    }
+
+    private func beginHandlebarLearning(_ key: HandlebarKey) {
+        HandlebarKeyService.shared.beginLearning(key)
+        let alert = UIAlertController(title: "学习\(key.title)",
+                                      message: "请按下手把上的\(key.title)。\n如果按键在 iPhone 上表现为音量或播放控制，会在这里被记录。",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
+            HandlebarKeyService.shared.cancelLearning()
+            self?.learningAlert = nil
+            self?.reloadPage()
+        })
+        learningAlert = alert
+        present(alert, animated: true)
+        reloadPage()
+    }
+
+    // MARK: - Wi-Fi / 蓝牙绑定
+
+    /// 打开系统 Wi-Fi 列表；返回 App 时自动读取当前网络并提示输入密码。
+    private func bindWiFiFromSystem() {
+        let status = CLLocationManager().authorizationStatus
+        switch status {
+        case .denied, .restricted:
+            showAlert("定位权限未开启",
+                      "读取当前 Wi-Fi 名称需要定位权限。请到“设置 → 隐私与安全性 → 定位服务”允许 RideDeck，再重试。")
+            return
+        case .notDetermined:
+            LocationService.shared.requestAuthorization()
+            showAlert("需要定位权限", "允许定位后才能读取当前 Wi-Fi 名称；允许后请再点一次“绑定 Wi-Fi”。")
+            return
+        default:
+            break
+        }
+        awaitingWiFiReturn = true
+        openSystemSettings("App-Prefs:root=WIFI")
+    }
+
+    /// 打开系统蓝牙列表；返回 App 时扫描附近设备供选择。
+    private func bindBluetoothFromSystem() {
+        awaitingBluetoothReturn = true
+        openSystemSettings("App-Prefs:root=Bluetooth")
+    }
+
+    @objc private func appDidBecomeActive() {
+        if awaitingWiFiReturn { readCurrentWiFi() }
+        if awaitingBluetoothReturn {
+            awaitingBluetoothReturn = false
+            scanBluetoothDevices()
+        }
+    }
+
+    private func openSystemSettings(_ path: String) {
+        guard let url = URL(string: path) else { return }
+        UIApplication.shared.open(url, options: [:]) { [weak self] opened in
+            guard !opened else { return }
+            DispatchQueue.main.async {
+                self?.showAlert("请手动打开系统设置",
+                                "系统不允许直接跳转，请前往“设置 → 无线局域网 / 蓝牙”完成连接，再回到 RideDeck 重新点一次。")
+            }
+        }
+    }
+
+    private func readCurrentWiFi() {
+        guard !readingWiFi else { return }
+        readingWiFi = true
+        NEHotspotNetwork.fetchCurrent { [weak self] network in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.readingWiFi = false
+                self.awaitingWiFiReturn = false
+                guard let ssid = network?.ssid, !ssid.isEmpty else {
+                    // 刚从系统设置切回来时，网络信息可能还没就绪，给一次短暂重试。
+                    if !self.wifiReadRetried {
+                        self.wifiReadRetried = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                            self?.readCurrentWiFi()
+                        }
+                        return
+                    }
+                    self.wifiReadRetried = false
+                    self.showAlert("未读取到 Wi-Fi 名称",
+                                   "请确认手机已连上 Wi-Fi、定位权限已允许；然后重新点“绑定 Wi-Fi”。")
+                    return
+                }
+                self.wifiReadRetried = false
+                self.wifiSSIDField.text = ssid
+                self.draft.wifiSSID = ssid
+                self.promptWiFiPassword(ssid)
+            }
+        }
+    }
+
+    private func promptWiFiPassword(_ ssid: String) {
+        let alert = UIAlertController(title: "输入 Wi-Fi 密码",
+                                      message: "已读取当前网络“\(ssid)”，密码只保存在本机车辆档案。",
+                                      preferredStyle: .alert)
+        alert.addTextField { [weak self] field in
+            field.placeholder = "密码（开放网络留空）"
+            field.isSecureTextEntry = true
+            field.text = self?.draft.wifiPassword
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "保存到车辆", style: .default) { [weak self] _ in
+            guard let self else { return }
+            let password = alert.textFields?.first?.text ?? ""
+            self.wifiSSIDField.text = ssid
+            self.wifiPasswordField.text = password
+            self.draft.wifiSSID = ssid
+            self.draft.wifiPassword = password
+            self.reloadPage()
+        })
+        present(alert, animated: true)
+    }
+
+    private func scanBluetoothDevices() {
+        bluetoothHintLabel.text = "正在扫描附近的蓝牙设备…"
+        InstrumentBluetoothService.shared.scanForBinding { [weak self] devices in
+            guard let self else { return }
+            self.bluetoothHintLabel.text = devices.isEmpty
+                ? "未发现设备：请确认仪表已开机、蓝牙权限已允许。" : "已发现 \(devices.count) 台，点“绑定蓝牙”可重新扫描。"
+            guard !devices.isEmpty else { return }
+            let sheet = UIAlertController(title: "选择仪表蓝牙",
+                                          message: "选择后会把名称与标识保存到“\(self.draft.name)”。",
+                                          preferredStyle: .actionSheet)
+            for device in devices.prefix(12) {
+                sheet.addAction(UIAlertAction(title: device.name, style: .default) { [weak self] _ in
+                    guard let self else { return }
+                    self.bluetoothNameField.text = device.name
+                    self.bluetoothIdentifierField.text = device.identifier
+                    self.draft.bluetoothName = device.name
+                    self.draft.bluetoothIdentifier = device.identifier
+                    self.reloadPage()
+                })
+            }
+            sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+            if let popover = sheet.popoverPresentationController {
+                popover.sourceView = self.view
+                popover.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY,
+                                            width: 1, height: 1)
+            }
+            self.present(sheet, animated: true)
+        }
     }
 
     // MARK: - 保存 / 删除

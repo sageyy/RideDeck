@@ -13,6 +13,8 @@ final class CarPlayService {
 
     private(set) var isConnected = false
     private(set) var statusMessage = "未连接"
+    /// 最近一次启动失败的原因；主页据此给出明确提示，不再“点了没反应”。
+    private(set) var lastError: String?
     var onStatus: ((Bool, String) -> Void)?
 
     private init() {
@@ -23,9 +25,12 @@ final class CarPlayService {
             self?.update(true, "已连接")
         }
         receiver.onCarPlayDisconnected = { [weak self] in
+            HandlebarKeyService.shared.setCarPlayActive(false)
             self?.update(false, "CarPlay 已断开")
         }
         receiver.onFailure = { [weak self] in
+            HandlebarKeyService.shared.setCarPlayActive(false)
+            self?.lastError = "连接失败，请查看日志"
             self?.update(false, "连接失败，请查看日志")
         }
         receiver.onVideoOutputState = { [weak self] state in
@@ -54,12 +59,13 @@ final class CarPlayService {
     }
 
     func connect() {
+        lastError = nil
         do {
             identity = try AccessoryIdentityStore.load()
         } catch {
             do { identity = try AccessoryIdentityStore.loadFromBundle() }
             catch {
-                update(false, "缺少 MFi 身份，无法连接")
+                fail("缺少 MFi 身份，无法连接")
                 DiagnosticLogStore.shared.append("RideDeck MFi 身份不可用：\(error.localizedDescription)")
                 return
             }
@@ -85,7 +91,7 @@ final class CarPlayService {
         do {
             try config.validate(requiresLocalAddress: false)
         } catch {
-            update(false, error.localizedDescription)
+            fail(error.localizedDescription)
             return
         }
         configuration = config
@@ -104,12 +110,15 @@ final class CarPlayService {
         }
         receiver.start(configuration: config, identity: identity)
         setNightMode(from: settings.carPlayAppearance)
+        HandlebarKeyService.shared.setCarPlayActive(true)
     }
 
     func disconnect() {
         probe.stop()
         receiver.stop()
         surface?.reset()
+        HandlebarKeyService.shared.setCarPlayActive(false)
+        lastError = nil
         update(false, "未连接")
     }
 
@@ -146,7 +155,13 @@ final class CarPlayService {
     private func update(_ connected: Bool, _ message: String) {
         isConnected = connected
         statusMessage = message
+        if connected { lastError = nil }
         onStatus?(connected, message)
         NotificationCenter.default.post(name: .carPlayStatusChanged, object: nil)
+    }
+
+    private func fail(_ message: String) {
+        lastError = message
+        update(false, message)
     }
 }

@@ -20,8 +20,6 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let wifiDot = UIView()
     private let wifiLabel = UIView.rd_label("Wi-Fi未连", size: 12, weight: .semibold)
 
-    private let themeButton = UIButton(type: .custom)
-
     // MARK: - 滚动内容
 
     private let scrollView = UIScrollView()
@@ -135,7 +133,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         titleStack.spacing = 6
         subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let rightStack = UIStackView(arrangedSubviews: [blePill, wifiPill, themeButton])
+        let rightStack = UIStackView(arrangedSubviews: [blePill, wifiPill])
         rightStack.axis = .horizontal
         rightStack.alignment = .center
         rightStack.spacing = 8
@@ -151,16 +149,11 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             rightStack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -16),
             rightStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
             blePill.heightAnchor.constraint(equalToConstant: 34),
-            wifiPill.heightAnchor.constraint(equalToConstant: 34),
-            themeButton.widthAnchor.constraint(equalToConstant: 40),
-            themeButton.heightAnchor.constraint(equalToConstant: 40)
+            wifiPill.heightAnchor.constraint(equalToConstant: 34)
         ])
 
         configurePill(blePill, icon: bleIcon, dot: bleDot, label: bleLabel, action: #selector(toggleBluetooth))
         configurePill(wifiPill, icon: wifiIcon, dot: wifiDot, label: wifiLabel, action: #selector(toggleWiFi))
-
-        themeButton.addTarget(self, action: #selector(toggleTheme), for: .touchUpInside)
-        themeButton.accessibilityLabel = "切换主题"
     }
 
     /// 连接状态胶囊：图标 + 状态点 + 文案，点击由外部 service 处理。
@@ -381,9 +374,9 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             castActiveLabel.centerYAnchor.constraint(equalTo: castPreview.centerYAnchor)
         ])
 
-        castButton.setTitle("一键连接", for: .normal)
+        castButton.setTitle("一键启动", for: .normal)
         castButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
-        castButton.addTarget(self, action: #selector(toggleCarPlay), for: .touchUpInside)
+        castButton.addTarget(self, action: #selector(startOneTap), for: .touchUpInside)
 
         let stack = UIStackView(arrangedSubviews: [header, castPreview, castButton])
         stack.axis = .vertical
@@ -469,17 +462,67 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         }
     }
 
-    @objc private func toggleTheme() { Theme.shared.toggle() }
-
     @objc private func toggleBluetooth() { InstrumentBluetoothService.shared.toggle() }
 
     @objc private func toggleWiFi() { InstrumentWiFiService.shared.toggle() }
 
-    @objc private func toggleCarPlay() { CarPlayService.shared.toggle() }
+    /// 一键启动：先把当前车辆绑定的仪表链路拉起，再启动 CarPlay；失败时把原因说清楚。
+    @objc private func startOneTap() {
+        guard !CarPlayService.shared.isConnected else {
+            CarPlayService.shared.disconnect()
+            return
+        }
+        let vehicle = VehicleStore.shared.selectedVehicle
+        if let ssid = vehicle.wifiSSID, !ssid.isEmpty, !InstrumentWiFiService.shared.isConnected {
+            InstrumentWiFiService.shared.configure(ssid: ssid, password: vehicle.wifiPassword ?? "")
+            InstrumentWiFiService.shared.toggle()
+        }
+        if let name = vehicle.bluetoothName, !name.isEmpty, !InstrumentBluetoothService.shared.isConnected {
+            InstrumentBluetoothService.shared.configure(name: name, identifier: vehicle.bluetoothIdentifier)
+            InstrumentBluetoothService.shared.toggle()
+        }
+        CarPlayService.shared.connect()
+        refreshCarPlay()
+        // connect() 里缺少身份/配置时会立刻失败；稍等一拍再提示，避免和状态刷新打架。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, !CarPlayService.shared.isConnected,
+                  let error = CarPlayService.shared.lastError else { return }
+            self.presentStartFailure(error)
+        }
+    }
 
+    private func presentStartFailure(_ message: String) {
+        let alert = UIAlertController(title: "无法启动 CarPlay",
+                                      message: message + "\n\n如提示缺少身份，可在“设置 → 关于与诊断 → 导入 MFi 身份”中导入证书后重试。",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "好", style: .default))
+        alert.addAction(UIAlertAction(title: "查看日志", style: .default) { [weak self] _ in
+            let log = UINavigationController(rootViewController: LogViewController())
+            self?.present(log, animated: true)
+        })
+        present(alert, animated: true)
+    }
+
+    /// 切换车辆：弹出选择框，勾选当前车辆；不再循环切换。
     @objc private func switchVehicle() {
-        VehicleStore.shared.cycle()
-        refreshVehicle()
+        let vehicles = VehicleStore.shared.vehicles
+        guard !vehicles.isEmpty else { return }
+        let currentID = VehicleStore.shared.selectedVehicle.id
+        let sheet = UIAlertController(title: "选择车辆", message: nil, preferredStyle: .actionSheet)
+        for vehicle in vehicles {
+            let prefix = vehicle.id == currentID ? "✓ " : ""
+            sheet.addAction(UIAlertAction(title: prefix + vehicle.name, style: .default) { [weak self] _ in
+                VehicleStore.shared.select(vehicle)
+                self?.refreshVehicle()
+                self?.refreshConnections()
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = switchButton
+            popover.sourceRect = switchButton.bounds
+        }
+        present(sheet, animated: true)
     }
 
     @objc private func showRecords() {
@@ -548,14 +591,17 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
     private func refreshCarPlay() {
         let connected = CarPlayService.shared.isConnected
-        castStatusLabel.text = connected ? "已连接" : "未连接"
-        castStatusLabel.textColor = connected ? Theme.shared.green : Theme.shared.secondaryText
-        castButton.setTitle(connected ? "断开连接" : "一键连接", for: .normal)
+        let status = CarPlayService.shared.statusMessage
+        castStatusLabel.text = connected ? "已连接" : status
+        castStatusLabel.textColor = connected ? Theme.shared.green
+            : (status == "未连接" ? Theme.shared.secondaryText : Theme.shared.orange)
+        castButton.setTitle(connected ? "断开连接" : "一键启动", for: .normal)
         castButton.backgroundColor = connected ? Theme.shared.card : Theme.shared.text
         castButton.setTitleColor(connected ? Theme.shared.text : Theme.shared.background, for: .normal)
         castButton.layer.borderWidth = connected ? 1.0 / UIScreen.main.scale : 0
         castButton.layer.borderColor = Theme.shared.border.cgColor
 
+        castPlaceholderLabel.text = status == "未连接" ? "点击下方按钮启动 CarPlay" : status
         castPreview.backgroundColor = connected ? .black : Theme.shared.background
         castPlaceholder.isHidden = connected
         castActiveLabel.isHidden = !connected
@@ -610,10 +656,6 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         subtitleLabel.textColor = theme.secondaryText
 
         [blePill, wifiPill].forEach { $0.rd_applyCardStyle(radius: 17) }
-        themeButton.rd_applyCardStyle(radius: 20)
-        themeButton.setImage(UIImage(systemName: theme.isDark ? "sun.max.fill" : "moon.fill"),
-                             for: .normal)
-        themeButton.tintColor = theme.text
 
         heroCard.rd_applyCardStyle()
         quickGrid.arrangedSubviews.forEach { $0.rd_applyCardStyle(radius: Theme.mediumRadius) }
