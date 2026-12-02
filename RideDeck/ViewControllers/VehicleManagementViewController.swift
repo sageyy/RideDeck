@@ -37,7 +37,13 @@ private final class VehicleRowView: UIView {
         nameLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         nameLabel.textColor = Theme.shared.text
 
-        metaLabel.text = vehicle.category.displayName + (isSelected ? " · 当前用车" : "")
+        metaLabel.text = {
+            var parts: [String] = []
+            if vehicle.isCfmoto { parts.append(vehicle.resolvedBrand.displayName) }
+            parts.append(vehicle.category.displayName)
+            if isSelected { parts.append("当前用车") }
+            return parts.joined(separator: " · ")
+        }()
         metaLabel.font = .preferredFont(forTextStyle: .footnote)
         metaLabel.textColor = isSelected ? Theme.shared.green : Theme.shared.secondaryText
 
@@ -154,6 +160,9 @@ final class VehicleEditViewController: RDSettingsPageHost,
     private let bluetoothNameField = UITextField()
     private let bluetoothIdentifierField = UITextField()
     private let categoryMenu = ChoiceMenu(items: VehicleCategory.allCases.map(\.displayName))
+    private let brandMenu = ChoiceMenu(items: VehicleBrand.allCases.map(\.displayName))
+    /// 五个手把按键各用一个下拉菜单；按键集合扩展时这里自动跟随。
+    private var handlebarMenus: [HandlebarKey: ChoiceMenu] = [:]
     private let photoHintLabel = StatusLabel()
     private var pendingImage: UIImage?
 
@@ -177,6 +186,12 @@ final class VehicleEditViewController: RDSettingsPageHost,
         let categories = VehicleCategory.allCases
         categoryMenu.selectedSegmentIndex = categories.firstIndex(of: draft.category) ?? 0
         categoryMenu.addTarget(self, action: #selector(categoryChanged(_:)), for: .valueChanged)
+        let brands = VehicleBrand.allCases
+        brandMenu.selectedSegmentIndex = brands.firstIndex(of: draft.resolvedBrand) ?? 0
+        brandMenu.addTarget(self, action: #selector(brandChanged(_:)), for: .valueChanged)
+        for key in HandlebarKey.allCases {
+            handlebarMenu(for: key)
+        }
         photoHintLabel.text = "从相册选图后，保存时写入本机 Documents/VehicleImages。"
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: isNew ? "添加" : "保存",
                                                             style: .done,
@@ -192,6 +207,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
         }
         let rows: [SettingsRow] = [
             .field("名称", nameField, placeholder: "例如 ZX-4R"),
+            .control("品牌", icon: ("tag.fill", .systemIndigo), brandMenu),
             .control("类别", icon: ("car.fill", .systemTeal), categoryMenu),
             .field("备注", noteField, placeholder: "可选"),
             .action("车辆图片",
@@ -213,6 +229,16 @@ final class VehicleEditViewController: RDSettingsPageHost,
                             footer: "每辆车绑定自己的仪表 Wi-Fi 与蓝牙；切换车辆时自动套用。蓝牙标识留空时按名称匹配。",
                             connectionRows)
         ]
+        if draft.isCfmoto {
+            let keyRows = HandlebarKey.allCases.map { key -> SettingsRow in
+                let menu = handlebarMenu(for: key)
+                menu.selectedSegmentIndex = HandlebarAction.allCases.firstIndex(of: draft.handlebarAction(for: key)) ?? 0
+                return .control(key.title, icon: (key.symbol, .systemTeal), menu)
+            }
+            sections.append(SettingsSection("手把按键",
+                                            footer: "春风手把只有这五个按键，映射随车辆保存，切换车辆时套用该车方案。双击由上/下键的节奏识别，无需单独学习。",
+                                            keyRows))
+        }
         if !isNew {
             sections.append(SettingsSection([
                 .action("设为当前车辆",
@@ -233,6 +259,33 @@ final class VehicleEditViewController: RDSettingsPageHost,
         let categories = VehicleCategory.allCases
         guard categories.indices.contains(sender.selectedSegmentIndex) else { return }
         draft.category = categories[sender.selectedSegmentIndex]
+    }
+
+    @objc private func brandChanged(_ sender: ChoiceMenu) {
+        let brands = VehicleBrand.allCases
+        guard brands.indices.contains(sender.selectedSegmentIndex) else { return }
+        draft.brand = brands[sender.selectedSegmentIndex]
+        // 品牌决定是否显示手把按键分组。
+        reloadPage()
+    }
+
+    @objc private func handlebarActionChanged(_ sender: ChoiceMenu) {
+        guard let raw = sender.accessibilityIdentifier,
+              let key = HandlebarKey(rawValue: raw),
+              HandlebarAction.allCases.indices.contains(sender.selectedSegmentIndex) else { return }
+        draft.setHandlebarAction(HandlebarAction.allCases[sender.selectedSegmentIndex], for: key)
+    }
+
+    /// 菜单只在第一次访问时创建，之后复用同一个控件；分组重建不会丢失选中项。
+    @discardableResult
+    private func handlebarMenu(for key: HandlebarKey) -> ChoiceMenu {
+        if let existing = handlebarMenus[key] { return existing }
+        let menu = ChoiceMenu(items: HandlebarAction.allCases.map(\.title))
+        menu.selectedSegmentIndex = HandlebarAction.allCases.firstIndex(of: draft.handlebarAction(for: key)) ?? 0
+        menu.accessibilityIdentifier = key.rawValue
+        menu.addTarget(self, action: #selector(handlebarActionChanged(_:)), for: .valueChanged)
+        handlebarMenus[key] = menu
+        return menu
     }
 
     // MARK: - 保存 / 删除

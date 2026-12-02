@@ -9,6 +9,122 @@ enum VehicleCategory: String, Codable, CaseIterable {
     var displayName: String { rawValue }
 }
 
+/// 车辆品牌。手把按键方案按品牌区分：目前只有春风使用 CarWithin 的五键方案。
+enum VehicleBrand: String, Codable, CaseIterable {
+    case cfmoto
+    case other
+
+    var displayName: String {
+        switch self {
+        case .cfmoto: return "春风 CFMOTO"
+        case .other: return "其他品牌"
+        }
+    }
+}
+
+/// 春风手把上的物理按键。后续车型新增按键时在这里补 case，绑定与设置页会自动展开。
+enum HandlebarKey: String, Codable, CaseIterable {
+    case up, down, set, upDouble, downDouble
+
+    var title: String {
+        switch self {
+        case .up: return "上键"
+        case .down: return "下键"
+        case .set: return "SET 键"
+        case .upDouble: return "双击上键"
+        case .downDouble: return "双击下键"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .up: return "chevron.up"
+        case .down: return "chevron.down"
+        case .set: return "gearshape"
+        case .upDouble: return "chevron.up.2"
+        case .downDouble: return "chevron.down.2"
+        }
+    }
+
+    /// 与 CarWithin 春风默认方案一致。
+    var defaultAction: HandlebarAction {
+        switch self {
+        case .up: return .knobPrevious
+        case .down: return .knobNext
+        case .set: return .select
+        case .upDouble: return .previous
+        case .downDouble: return .next
+        }
+    }
+}
+
+/// 手把按键映射到的动作，与 CarWithin 的 HandlebarKeyAction 一一对应。
+enum HandlebarAction: String, Codable, CaseIterable {
+    case none
+    case knobPrevious, knobNext
+    case previous, playPause, next
+    case select, back, home, siri, hookSwitch
+    case volumeUp, volumeDown
+    case exitCarPlay
+
+    var title: String {
+        switch self {
+        case .none: return "无动作"
+        case .knobPrevious: return "上一项"
+        case .knobNext: return "下一项"
+        case .previous: return "上一曲"
+        case .playPause: return "播放/暂停"
+        case .next: return "下一曲"
+        case .select: return "选择"
+        case .back: return "返回"
+        case .home: return "主页"
+        case .siri: return "Siri"
+        case .hookSwitch: return "接听/挂断"
+        case .volumeUp: return "音量+"
+        case .volumeDown: return "音量-"
+        case .exitCarPlay: return "退出 CarPlay"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .none: return "slash"
+        case .knobPrevious: return "chevron.up"
+        case .knobNext: return "chevron.down"
+        case .previous: return "backward.fill"
+        case .playPause: return "playpause.fill"
+        case .next: return "forward.fill"
+        case .select: return "smallcircle.filled.circle"
+        case .back: return "chevron.backward"
+        case .home: return "house.fill"
+        case .siri: return "mic.fill"
+        case .hookSwitch: return "phone.fill"
+        case .volumeUp: return "speaker.wave.2.fill"
+        case .volumeDown: return "speaker.wave.1.fill"
+        case .exitCarPlay: return "rectangle.portrait.and.arrow.right"
+        }
+    }
+
+    /// 直接交给 CarPlay 会话的 HID 控制；无动作与退出由调用方单独处理。
+    var carPlayControl: CarPlayControl? {
+        switch self {
+        case .knobPrevious: return .knobPrevious
+        case .knobNext: return .knobNext
+        case .previous: return .previous
+        case .playPause: return .playPause
+        case .next: return .next
+        case .select: return .select
+        case .back: return .back
+        case .home: return .home
+        case .siri: return .siri
+        case .hookSwitch: return .hookSwitch
+        case .volumeUp: return .volumeUp
+        case .volumeDown: return .volumeDown
+        case .none, .exitCarPlay: return nil
+        }
+    }
+}
+
 /// 车辆档案；车辆图片为相册导入后的本地文件名（Documents/VehicleImages 下）。
 struct Vehicle: Identifiable, Codable, Equatable {
     var id: UUID
@@ -16,32 +132,57 @@ struct Vehicle: Identifiable, Codable, Equatable {
     var category: VehicleCategory
     var imageFileName: String?
     var note: String
+    /// 品牌决定手把按键方案；旧数据没有该字段时按“其他品牌”处理。
+    var brand: VehicleBrand?
     /// 该车绑定的仪表 Wi-Fi 热点；切换车辆时自动套用。
     var wifiSSID: String?
     var wifiPassword: String?
     /// 该车绑定的仪表蓝牙；名称用于扫描匹配，标识可精确锁定设备。
     var bluetoothName: String?
     var bluetoothIdentifier: String?
+    /// 手把按键映射（HandlebarKey.rawValue → HandlebarAction.rawValue），按车辆保存。
+    var handlebarBindings: [String: String]?
 
     init(id: UUID = UUID(), name: String, category: VehicleCategory, imageFileName: String? = nil, note: String = "",
+         brand: VehicleBrand? = nil,
          wifiSSID: String? = nil, wifiPassword: String? = nil,
-         bluetoothName: String? = nil, bluetoothIdentifier: String? = nil) {
+         bluetoothName: String? = nil, bluetoothIdentifier: String? = nil,
+         handlebarBindings: [String: String]? = nil) {
         self.id = id
         self.name = name
         self.category = category
         self.imageFileName = imageFileName
         self.note = note
+        self.brand = brand
         self.wifiSSID = wifiSSID
         self.wifiPassword = wifiPassword
         self.bluetoothName = bluetoothName
         self.bluetoothIdentifier = bluetoothIdentifier
+        self.handlebarBindings = handlebarBindings
+    }
+
+    var resolvedBrand: VehicleBrand { brand ?? .other }
+
+    /// 春风使用 CarWithin 的五键方案，其他品牌暂不显示手把按键。
+    var isCfmoto: Bool { resolvedBrand == .cfmoto }
+
+    func handlebarAction(for key: HandlebarKey) -> HandlebarAction {
+        guard let raw = handlebarBindings?[key.rawValue],
+              let action = HandlebarAction(rawValue: raw) else { return key.defaultAction }
+        return action
+    }
+
+    mutating func setHandlebarAction(_ action: HandlebarAction, for key: HandlebarKey) {
+        var bindings = handlebarBindings ?? [:]
+        bindings[key.rawValue] = action.rawValue
+        handlebarBindings = bindings
     }
 
     static let presets: [Vehicle] = [
-        Vehicle(name: "ZX-4R", category: .sport),
-        Vehicle(name: "Ninja 650", category: .street),
-        Vehicle(name: "XMAX 300", category: .scooter),
-        Vehicle(name: "Versys 650", category: .adv)
+        Vehicle(name: "ZX-4R", category: .sport, brand: .other),
+        Vehicle(name: "Ninja 650", category: .street, brand: .other),
+        Vehicle(name: "XMAX 300", category: .scooter, brand: .other),
+        Vehicle(name: "Versys 650", category: .adv, brand: .other)
     ]
 }
 

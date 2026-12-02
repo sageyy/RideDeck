@@ -5,7 +5,7 @@ import UIKit
 final class AboutViewController: RDSettingsPageHost {
 
     private let identityCard = UIView()
-    private let appIconView = UIImageView(image: UIImage(systemName: "car.fill"))
+    private let appIconView = UIImageView(image: UIImage(named: "Logo") ?? UIImage(systemName: "car.fill"))
     private let nameLabel = UILabel()
     private let versionLabel = UILabel()
     private let introductionLabel = UILabel()
@@ -54,7 +54,10 @@ final class AboutViewController: RDSettingsPageHost {
     // MARK: - 应用标识卡片（纯 Auto Layout）
 
     private func buildIdentityCard() {
-        appIconView.contentMode = .scaleAspectFit
+        appIconView.contentMode = .scaleAspectFill
+        appIconView.clipsToBounds = true
+        appIconView.layer.cornerRadius = 16
+        appIconView.layer.cornerCurve = .continuous
         appIconView.tintColor = Theme.shared.orange
 
         nameLabel.text = "RideDeck"

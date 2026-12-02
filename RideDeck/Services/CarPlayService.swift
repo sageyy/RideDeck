@@ -115,6 +115,23 @@ final class CarPlayService {
 
     func toggle() { isConnected ? disconnect() : connect() }
 
+    /// 手把按键动作入口：无动作直接忽略，退出 CarPlay 断开本机会话，其余转成 HID 控制。
+    /// 映射按当前车辆保存（见 `Vehicle.handlebarAction(for:)`）。
+    @discardableResult
+    func perform(handlebar action: HandlebarAction) -> Bool {
+        switch action {
+        case .none:
+            return false
+        case .exitCarPlay:
+            disconnect()
+            return true
+        default:
+            guard let control = action.carPlayControl else { return false }
+            receiver.press(control)
+            return true
+        }
+    }
+
     /// 外观设置：0 跟随系统，1 白天，2 夜间。
     func setNightMode(from appearance: Int) {
         let night: Bool
