@@ -30,12 +30,14 @@ RideDeck 源自开源项目 [sageyy/CarWithin](https://github.com/sageyy/CarWith
 
 ## MFi 身份说明
 
-源码仓库**不包含** Apple MFi 身份文件，也不包含任何配件证书或私钥。以下文件必须自行取得并导入，且不得提交到 Git 或公开分发：
+源码仓库**不包含** Apple MFi 身份文件，也不提交任何配件证书或私钥。以下文件被 `.gitignore` 忽略：
 
 - `certificate.p7b`
 - `leaf.cer`
 - `private.x963`
 
-`.gitignore` 已忽略这些文件及常见本地身份目录。RideDeck 只在用户自行提供上述身份后才会尝试建立 CarPlay 会话；本项目不对 Apple 认证资格或证书再分发作任何声明。
+CarWithin 的公开未签名 IPA 中已经内置了这三份身份文件。`iOS Build` 工作流在编译前从该 IPA 提取它们到 `RideDeck/Resources/BundledIdentity/`，随构建产物打进 App bundle，因此本仓库的未签名构建包可以建立 CarPlay 会话，而源码仓库本身始终保持干净。
 
-导入方式见 `README.md`。
+这些文件仅用于本地侧载与调试构建。本项目不对 Apple 认证资格、证书来源合法性或再分发作任何声明；公开分发产物前请自行确认符合 Apple MFi 相关条款。
+
+导入方式与替换方式见 `README.md`。

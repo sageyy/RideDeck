@@ -23,7 +23,7 @@ RideDeck 是一款面向 iPhone 的摩托骑行记录与骑行仪表应用：本
 - 地图**只使用 Apple MapKit**：`RideHUDViewController.swift` 与 `RideDetailViewController.swift` 直接使用 `MKMapView`。项目没有接入第三方地图 SDK，也不需要地图 API Key。
 - 骑行数据（位置、速度、里程、海拔、姿态、轨迹、车辆设置）在设备端采集与本地持久化；日志写入本地文件。
 - CarPlay 画面、音频、触控与局域网投屏只在本地网络 / 配件链路上传输；代码不上传骑行数据到自建服务器。
-- 仓库不包含 MFi 证书、私钥或任何用户身份文件；这些文件由使用者自行导入并负责保管。
+- 源码仓库不提交 MFi 证书、私钥或任何用户身份文件。构建工作流会在编译前从 CarWithin 的公开未签名 IPA 中提取其内置身份文件，只注入到本次构建产物里，不写回仓库。
 
 ## Windows 开发 + GitHub Actions 构建
 
@@ -39,7 +39,7 @@ Windows 上无法运行 `xcodebuild`，因此推荐“Windows 编辑源码、Git
    脚本只使用 Python 标准库，会重新生成 `RideDeck.xcodeproj/project.pbxproj` 与共享 scheme `RideDeck.xcscheme`，输出稳定。
 3. 提交源码及需要保留的工程文件。不要提交 `certificate.p7b`、`leaf.cer`、`private.x963` 等身份文件。
 4. 推送到 `main` 或 `master`，或在 Actions 页面手动运行 **iOS Build**。
-5. 工作流会 checkout、使用 runner 默认 Xcode、生成工程，然后执行：
+5. 工作流会 checkout、从 CarWithin 公开 IPA 提取配件身份、使用 runner 默认 Xcode、生成工程，然后执行：
 
    ```bash
    xcodebuild -project RideDeck.xcodeproj -scheme RideDeck \
@@ -53,21 +53,25 @@ Windows 上无法运行 `xcodebuild`，因此推荐“Windows 编辑源码、Git
 
 > App 入口位于 `RideDeck/AppDelegate.swift`（`@main`），`SceneDelegate` 的 configuration name 与 `Info.plist` 中的 `RideDeck` 一致，根控制器为 `MainTabBarController`。AppIcon 当前是纯色占位图，正式发布前请替换为设计稿图标。
 
-## 导入 MFi 身份
+## MFi 身份来源
 
-RideDeck 不会携带或分发 MFi 身份。请自行取得以下三个文件：
+RideDeck 与 CarWithin 共用同一条配件会话链路，因此复用 CarWithin 公开未签名 IPA 里已经内置的身份文件：
 
 - `certificate.p7b`
 - `leaf.cer`
 - `private.x963`
 
-推荐方式（随包导入）：
+`iOS Build` 工作流的第一步 `Stage accessory identity from public CarWithin IPA` 会下载 `CarWithin-1.0.26-unsigned.ipa`，把上述三个文件解压到 `RideDeck/Resources/BundledIdentity/`，再由 `Tools/generate_project.py` 作为 Copy Bundle Resources 打进 App bundle 根目录。安装后 `AccessoryIdentityStore.loadFromBundle()` 直接读取，无需手工导入。
 
-1. 将三个文件放到 `RideDeck/Resources/`（复制到 App bundle 根目录，且不要提交 Git）。
-2. 运行 `python Tools/generate_project.py` 重新生成工程；脚本会把 `Resources/**` 作为 Copy Bundle Resources。
-3. 自签 / 侧载安装后，`AccessoryIdentityStore.loadFromBundle()` 会从 bundle 根目录读取这三个文件并尝试建立会话。
+要点：
 
-源码还提供了 `AccessoryIdentityStore.importFromDocuments()`：把同名文件放到 App 的 `Documents/IdentityImport/` 后可导入 Keychain 并清理临时文件。但当前 `CarPlayService.connect()` 只调用 Keychain 读取和包内读取，若要使用运行期导入，需要自行在界面中接入该接口。
+1. 这些文件被 `.gitignore` 忽略，不会进入源码仓库，也不会出现在 `git status` 里。
+2. 只在构建时存在，属于本地产物的一部分；公开分发时请遵守 Apple MFi 相关条款。
+3. 若 CarWithin 的版本号变化，需要同步修改工作流中的下载地址。
+
+本地 Mac 构建时，如果希望手工放置身份文件，把三个文件放到 `RideDeck/Resources/` 后运行 `python3 Tools/generate_project.py` 即可，效果与 CI 注入一致。
+
+源码还提供了 `AccessoryIdentityStore.importFromDocuments()`：把同名文件放到 App 的 `Documents/IdentityImport/` 后可导入 Keychain 并清理临时文件。启动时若 Keychain 与 bundle 都没有身份，`AppDelegate` 会尝试调用该接口。该方式适合用 Finder / 文件 App 替换身份的场合。
 
 ## 许可
 
