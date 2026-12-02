@@ -42,11 +42,11 @@ final class RideRecorder {
             self.snapshot.locationDenied = status == .denied || status == .restricted
             self.publish()
         }
-        TelemetryService.shared.onUpdate = { [weak self] lean, g, relativeAltitude in
+        TelemetryService.shared.onUpdate = { [weak self] lean, g, _ in
             guard let self else { return }
-            self.snapshot.lean = lean
+            // 低速/停车时不计倾角，避免原地扶车、倒放手机产生假数据。
+            self.snapshot.lean = self.snapshot.speed >= 5 ? lean : 0
             self.snapshot.gForce = g
-            if let relativeAltitude { self.snapshot.altitude = relativeAltitude }
             self.publish()
         }
         LocationService.shared.start()
@@ -58,6 +58,7 @@ final class RideRecorder {
     func start(vehicle: Vehicle) {
         reset()
         self.vehicle = vehicle
+        TelemetryService.shared.calibrate()
         snapshot.isRecording = true
         snapshot.isPaused = false
         lastTick = Date()
@@ -110,9 +111,11 @@ final class RideRecorder {
     private func accept(location: CLLocation) {
         let speed = max(0, location.speed * 3.6)
         snapshot.speed = speed
-        if snapshot.altitude == 0 || maxAltitude == 0 {
+        // GPS 海拔是绝对值；气压计只做相对高度参考，不能覆盖成 0m。
+        if location.verticalAccuracy >= 0 {
             snapshot.altitude = location.altitude
         }
+        snapshot.lean = speed >= 5 ? TelemetryService.shared.lean : 0
         guard snapshot.isRecording, !snapshot.isPaused else { publish(); return }
 
         if let previous = lastDistanceLocation {
@@ -157,10 +160,12 @@ final class RideRecorder {
         samples.append(sample)
         maxLean = max(maxLean, snapshot.lean)
         maxGForce = max(maxGForce, snapshot.gForce)
-        // attitude roll 的正负代表左右，分别累计最大倾角。
-        let signed = TelemetryService.shared.signedLean
-        if signed >= 0 { maxRightLean = max(maxRightLean, signed) }
-        else { maxLeftLean = max(maxLeftLean, abs(signed)) }
+        // 只有车辆在移动时才累计倾角统计，停车/推车不计入。
+        if snapshot.speed >= 5 {
+            let signed = TelemetryService.shared.signedLean
+            if signed >= 0 { maxRightLean = max(maxRightLean, signed) }
+            else { maxLeftLean = max(maxLeftLean, abs(signed)) }
+        }
         let now = Date()
         if lastSampleAt.map({ now.timeIntervalSince($0) >= 2 }) ?? true {
             speedSeries.append(snapshot.speed)

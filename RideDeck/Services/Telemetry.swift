@@ -15,10 +15,23 @@ final class TelemetryService {
     private(set) var gForce: Double = 0
     private(set) var relativeAltitude: Double?
 
+    /// 以骑行开始时的姿态为零点，避免手机倒放/不同安装角度导致倾角基准错误。
+    private var referenceRoll: Double?
+    private var lastRoll: Double = 0
+    private var smoothedLean: Double = 0
+
     /// 回调参数：倾角（度，取绝对值）、G 值、气压相对海拔（nil 表示不可用）。
     var onUpdate: ((Double, Double, Double?) -> Void)?
 
     private init() { queue.maxConcurrentOperationCount = 1 }
+
+    /// 骑行开始时标定零点；手机重新安装后应重新调用。
+    func calibrate() {
+        referenceRoll = lastRoll
+        smoothedLean = 0
+        signedLean = 0
+        lean = 0
+    }
 
     func start() {
         guard !running else { return }
@@ -27,7 +40,13 @@ final class TelemetryService {
             motion.deviceMotionUpdateInterval = 1.0 / 20.0
             motion.startDeviceMotionUpdates(to: queue) { [weak self] motion, _ in
                 guard let self, let motion else { return }
-                let degrees = motion.attitude.roll * 180 / .pi
+                let roll = motion.attitude.roll
+                self.lastRoll = roll
+                if self.referenceRoll == nil { self.referenceRoll = roll }
+                let delta = self.shortestAngle(roll - (self.referenceRoll ?? roll))
+                // 低通滤波，压掉路面震动造成的抖动。
+                self.smoothedLean = self.smoothedLean * 0.75 + delta * 0.25
+                let degrees = self.smoothedLean * 180 / .pi
                 let lean = min(90, max(0, abs(degrees)))
                 let acceleration = motion.userAcceleration
                 let g = sqrt(acceleration.x * acceleration.x +
@@ -51,6 +70,10 @@ final class TelemetryService {
                 }
             }
         }
+    }
+
+    private func shortestAngle(_ radians: Double) -> Double {
+        atan2(sin(radians), cos(radians))
     }
 
     func stop() {

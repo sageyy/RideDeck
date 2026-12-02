@@ -13,6 +13,9 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
     override func viewDidLoad() {
         super.viewDidLoad()
         delegate = self
+        // 中间骑行按钮高出 tabBar，必须关闭裁剪，否则会被顶边切成一条横线。
+        tabBar.clipsToBounds = false
+        tabBar.layer.masksToBounds = false
 
         let home = UINavigationController(rootViewController: HomeViewController())
         home.tabBarItem = UITabBarItem(title: "爱车",

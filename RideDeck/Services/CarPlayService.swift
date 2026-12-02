@@ -47,6 +47,8 @@ final class CarPlayService {
                 self?.receiver.requestKeyFrame(reason: reason)
             }
             surface = view
+            // 画面层可能晚于 CarPlay 会话创建，主动要一帧关键帧，避免黑屏等待。
+            receiver.requestKeyFrame(reason: "RideDeck 画面层初始化")
         }
         return surface!
     }
@@ -88,6 +90,7 @@ final class CarPlayService {
         }
         configuration = config
         update(false, "正在连接")
+        _ = screenView
         surface?.reset()
 
         receiver.onListening = { [weak self] port in
