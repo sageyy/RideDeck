@@ -260,7 +260,7 @@ def main() -> None:
         "ENABLE_STRICT_OBJC_MSGSEND": "YES",
         "IPHONEOS_DEPLOYMENT_TARGET": "16.0",
         "SDKROOT": "iphoneos",
-        "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+        "SUPPORTED_PLATFORMS": "iphoneos",
     }
     target_common = {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
@@ -278,7 +278,7 @@ def main() -> None:
         "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE_ID,
         "PRODUCT_NAME": TARGET_NAME,
         "SDKROOT": "iphoneos",
-        "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+        "SUPPORTED_PLATFORMS": "iphoneos",
         "SWIFT_OBJC_BRIDGING_HEADER": BRIDGING_REL,
         "SWIFT_VERSION": "5.0",
         "TARGETED_DEVICE_FAMILY": "1",

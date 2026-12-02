@@ -39,7 +39,7 @@ Windows 上无法运行 `xcodebuild`，因此推荐“Windows 编辑源码、Git
    脚本只使用 Python 标准库，会重新生成 `RideDeck.xcodeproj/project.pbxproj` 与共享 scheme `RideDeck.xcscheme`，输出稳定。
 3. 提交源码及需要保留的工程文件。不要提交 `certificate.p7b`、`leaf.cer`、`private.x963` 等身份文件。
 4. 推送到 `main` 或 `master`，或在 Actions 页面手动运行 **iOS Build**。
-5. 工作流会 checkout、按可用性选择 Xcode 16.2、生成工程，然后执行：
+5. 工作流会 checkout、使用 runner 默认 Xcode、生成工程，然后执行：
 
    ```bash
    xcodebuild -project RideDeck.xcodeproj -scheme RideDeck \

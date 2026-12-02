@@ -12,14 +12,6 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Select Xcode 16.2 when available
-        run: |
-          if [ -d "/Applications/Xcode_16.2.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_16.2.app || true
-          else
-            echo "Xcode_16.2.app not found; using the runner default Xcode."
-          fi
-
       - name: Generate Xcode project
         run: python3 Tools/generate_project.py
 
