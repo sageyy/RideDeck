@@ -94,6 +94,7 @@ final class SettingsViewController: RDSettingsPageHost {
     private let carPlayAudioSwitch = UISwitch()
     private let appearanceMenu = ChoiceMenu(items: ["跟随系统", "白天", "夜间"])
     private let resolutionMenu = ChoiceMenu(items: ["480P", "720P", "1080P"])
+    private var identityReady = false
 
     init() { super.init(title: "设置") }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -115,6 +116,7 @@ final class SettingsViewController: RDSettingsPageHost {
         carPlayAudioSwitch.addTarget(self, action: #selector(carPlayAudioChanged(_:)), for: .valueChanged)
         appearanceMenu.addTarget(self, action: #selector(appearanceChanged(_:)), for: .valueChanged)
         resolutionMenu.addTarget(self, action: #selector(resolutionChanged(_:)), for: .valueChanged)
+        identityReady = (try? AccessoryIdentityStore.load()) != nil
 
         NotificationCenter.default.addObserver(self,
                                                selector: #selector(statusChanged(_:)),
@@ -192,7 +194,7 @@ final class SettingsViewController: RDSettingsPageHost {
                 .page("日志", icon: ("doc.text.magnifyingglass", .systemBlue)) { LogViewController() },
                 .action("导入 MFi 身份",
                         icon: ("key.fill", .systemOrange),
-                        detail: { (try? AccessoryIdentityStore.load()) != nil ? "已就绪" : "未导入" }) { [weak self] in
+                        detail: { [weak self] in self?.identityReady == true ? "已就绪" : "未导入" }) { [weak self] in
                     self?.importIdentity()
                 }
             ])
@@ -269,6 +271,7 @@ final class SettingsViewController: RDSettingsPageHost {
     private func importIdentity() {
         do {
             _ = try AccessoryIdentityStore.importFromDocuments()
+            identityReady = true
             DiagnosticLogStore.shared.append("MFi 身份导入成功")
             reloadPage()
             showAlert("导入成功", "MFi 身份已保存到 Keychain，回到主页点“一键启动”即可。")
