@@ -56,6 +56,18 @@ jobs:
           fi
           mkdir -p Payload
           cp -R build/source/Build/Products/Release-iphoneos/RideDeck.app Payload/
+          missing=0
+          for identity in certificate.p7b leaf.cer private.x963; do
+            if [ -f "Payload/RideDeck.app/${identity}" ]; then
+              ls -l "Payload/RideDeck.app/${identity}"
+            else
+              echo "::error::${identity} is missing from RideDeck.app, CarPlay will report a missing MFi identity"
+              missing=1
+            fi
+          done
+          if [ "${missing}" -ne 0 ]; then
+            exit 1
+          fi
           zip -qr RideDeck-unsigned.ipa Payload
           ls -lh RideDeck-unsigned.ipa
 
