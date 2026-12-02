@@ -121,15 +121,8 @@ final class VehicleManagementViewController: RDSettingsPageHost {
         }
         return [
             SettingsSection("我的车辆（\(vehicles.count)）",
-                            footer: "点击车辆编辑；勾选的车辆是主页车型卡片和新骑行记录使用的当前用车。",
-                            rows),
-            SettingsSection("切换", [
-                .action("循环切换当前车辆",
-                        icon: ("arrow.triangle.2.circlepath", Theme.shared.orange)) { [weak self] in
-                    VehicleStore.shared.cycle()
-                    self?.reloadPage()
-                }
-            ])
+                            footer: "点击车辆编辑；勾选的车辆是主页车型卡片和新骑行记录使用的当前用车。切换车辆请在主页车型卡片上选择。",
+                            rows)
         ]
     }
 

@@ -48,12 +48,6 @@ final class VehicleStore {
         }
     }
 
-    func cycle() {
-        guard !vehicles.isEmpty else { return }
-        let index = vehicles.firstIndex { $0.id == selectedVehicle.id } ?? 0
-        select(vehicles[(index + 1) % vehicles.count])
-    }
-
     func add(_ vehicle: Vehicle) {
         var all = vehicles
         all.append(vehicle)

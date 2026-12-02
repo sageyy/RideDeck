@@ -63,6 +63,8 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let castActiveLabel = UIView.rd_label("CARPLAY ACTIVE", size: 15, weight: .heavy)
     private let castButton = UIButton(type: .custom)
     private let dashLayer = CAShapeLayer()
+    /// 从配置页返回主页后继续“一键启动”的引导。
+    private var resumeStartAfterSetup = false
 
     // MARK: - 最近骑行
 
@@ -103,6 +105,13 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         refreshCarPlay()
         refreshRecent()
         refreshLive(with: RideRecorder.shared.snapshot)
+        if resumeStartAfterSetup {
+            resumeStartAfterSetup = false
+            // 等导航转场结束再弹下一步引导。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.startOneTap()
+            }
+        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -466,13 +475,68 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
     @objc private func toggleWiFi() { InstrumentWiFiService.shared.toggle() }
 
-    /// 一键启动：先把当前车辆绑定的仪表链路拉起，再启动 CarPlay；失败时把原因说清楚。
+    /// 一键启动：先检查车辆与连接配置，缺什么就引导去补；都就绪后再拉起链路与 CarPlay。
     @objc private func startOneTap() {
         guard !CarPlayService.shared.isConnected else {
             CarPlayService.shared.disconnect()
             return
         }
         let vehicle = VehicleStore.shared.selectedVehicle
+        if !isVehicleConfigured(vehicle) {
+            presentSetupGuide(title: "先添加并配置车辆",
+                              message: "当前还是预置车型“\(vehicle.name)”，还没有绑定任何仪表。先添加你的车辆，选好品牌并绑定仪表 Wi-Fi / 蓝牙。",
+                              actionTitle: "去配置车辆",
+                              make: { VehicleManagementViewController() },
+                              fallback: { [weak self] in self?.performStart(vehicle) })
+            return
+        }
+        if !hasConnectionBinding(vehicle) {
+            presentSetupGuide(title: "先绑定仪表连接",
+                              message: "“\(vehicle.name)”还没有绑定 Wi-Fi 或蓝牙。点“去绑定连接”，在车辆页用系统设置连接仪表网络。",
+                              actionTitle: "去绑定连接",
+                              make: { VehicleEditViewController(vehicle: vehicle) },
+                              fallback: { [weak self] in self?.performStart(vehicle) })
+            return
+        }
+        if vehicle.isCfmoto && !vehicle.hasLearnedHandlebarKey {
+            presentSetupGuide(title: "学习手把按键",
+                              message: "“\(vehicle.name)”是春风车型，还没有学习手把按键。去车辆页逐个点“学习”并按下手把按键，学会后手把就能控制投屏。",
+                              actionTitle: "去学习手把按键",
+                              make: { VehicleEditViewController(vehicle: vehicle) },
+                              fallback: { [weak self] in self?.performStart(vehicle) })
+            return
+        }
+        performStart(vehicle)
+    }
+
+    /// 预置车型（没品牌、没绑定）视为尚未配置。
+    private func isVehicleConfigured(_ vehicle: Vehicle) -> Bool {
+        vehicle.brand != nil
+            || !(vehicle.wifiSSID?.isEmpty ?? true)
+            || !(vehicle.bluetoothName?.isEmpty ?? true)
+    }
+
+    private func hasConnectionBinding(_ vehicle: Vehicle) -> Bool {
+        !(vehicle.wifiSSID?.isEmpty ?? true) || !(vehicle.bluetoothName?.isEmpty ?? true)
+    }
+
+    private func presentSetupGuide(title: String, message: String, actionTitle: String,
+                                   make: @escaping () -> UIViewController,
+                                   fallback: @escaping () -> Void) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: actionTitle, style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.resumeStartAfterSetup = true
+            self.navigationController?.setNavigationBarHidden(false, animated: true)
+            self.navigationController?.pushViewController(make(), animated: true)
+        })
+        alert.addAction(UIAlertAction(title: "直接启动", style: .default) { _ in fallback() })
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    /// 配置就绪后的实际启动：套用绑定并启动 CarPlay。
+    private func performStart(_ vehicle: Vehicle) {
         if let ssid = vehicle.wifiSSID, !ssid.isEmpty, !InstrumentWiFiService.shared.isConnected {
             InstrumentWiFiService.shared.configure(ssid: ssid, password: vehicle.wifiPassword ?? "")
             InstrumentWiFiService.shared.toggle()
