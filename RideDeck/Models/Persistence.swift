@@ -51,10 +51,10 @@ final class RideStore {
         let delete = NSBatchDeleteRequest(fetchRequest: request)
         _ = try? context.execute(delete)
         context.reset()
+        guard let entity = NSEntityDescription.entity(forEntityName: "VehicleEntity", in: context) else { return }
         for vehicle in vehicles {
             guard let data = try? encoder.encode(vehicle) else { continue }
-            let object = NSManagedObject(entity: NSEntityDescription(entityName: "VehicleEntity", in: context)!,
-                                         insertInto: context)
+            let object = NSManagedObject(entity: entity, insertInto: context)
             object.setValue(vehicle.id.uuidString, forKey: "id")
             object.setValue(data, forKey: "payload")
         }
@@ -75,9 +75,9 @@ final class RideStore {
 
     func add(record: RideRecord) {
         let context = PersistenceController.shared.context
-        guard let data = try? encoder.encode(record) else { return }
-        let object = NSManagedObject(entity: NSEntityDescription(entityName: "RideRecordEntity", in: context)!,
-                                     insertInto: context)
+        guard let data = try? encoder.encode(record),
+              let entity = NSEntityDescription.entity(forEntityName: "RideRecordEntity", in: context) else { return }
+        let object = NSManagedObject(entity: entity, insertInto: context)
         object.setValue(record.id.uuidString, forKey: "id")
         object.setValue(record.date, forKey: "date")
         object.setValue(record.vehicleID.uuidString, forKey: "vehicleID")
