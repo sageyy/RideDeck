@@ -43,12 +43,12 @@ Windows 上无法运行 `xcodebuild`，因此推荐“Windows 编辑源码、Git
 
    ```bash
    xcodebuild -project RideDeck.xcodeproj -scheme RideDeck \
-     -configuration Debug -sdk iphonesimulator \
-     -destination 'generic/platform=iOS Simulator' \
-     CODE_SIGNING_ALLOWED=NO clean build
+     -configuration Release -sdk iphoneos \
+     CODE_SIGNING_ALLOWED=NO \
+     -derivedDataPath build/source
    ```
 
-   编译日志 `build.log` 会通过 artifact 上传；工作流不需要钥匙串或签名证书。
+   构建成功后会打包 `RideDeck-unsigned.ipa`。编译日志 `build.log` 与 IPA 都会通过 artifact 上传；工作流不需要钥匙串或签名证书。使用 `-sdk iphoneos` 是为了避开部分 macOS runner 上模拟器 runtime 与 Xcode SDK 版本不匹配的问题（与 CarWithin 的构建方式一致）。
 6. 如需在 Mac 本地构建，同样先运行 `python3 Tools/generate_project.py`，再打开 `RideDeck.xcodeproj`，或执行上面的 `xcodebuild` 命令。
 
 > App 入口位于 `RideDeck/AppDelegate.swift`（`@main`），`SceneDelegate` 的 configuration name 与 `Info.plist` 中的 `RideDeck` 一致，根控制器为 `MainTabBarController`。AppIcon 当前是纯色占位图，正式发布前请替换为设计稿图标。

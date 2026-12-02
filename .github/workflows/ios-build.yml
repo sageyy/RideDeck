@@ -23,26 +23,32 @@ jobs:
       - name: Generate Xcode project
         run: python3 Tools/generate_project.py
 
-      - name: Build unsigned iOS Simulator target
+      - name: Build unsigned iOS device target
         shell: bash
         run: |
           set -o pipefail
           xcodebuild -project RideDeck.xcodeproj -scheme RideDeck \
-            -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO clean build 2>&1 | tee build.log
+            -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath build/source 2>&1 | tee build.log
           status=${PIPESTATUS[0]}
           echo "::group::xcodebuild errors"
           grep -E "error:" build.log | head -n 40 | while IFS= read -r line; do
             echo "::error::${line}"
           done || true
           echo "::endgroup::"
-          exit "${status}"
+          if [ "${status}" -ne 0 ]; then exit "${status}"; fi
+          mkdir -p Payload
+          cp -R build/source/Build/Products/Release-iphoneos/RideDeck.app Payload/
+          zip -qr RideDeck-unsigned.ipa Payload
+          ls -lh RideDeck-unsigned.ipa
 
-      - name: Upload build log
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: xcodebuild-build-log
-          path: build.log
+          name: ridedeck-build
+          path: |
+            build.log
+            RideDeck-unsigned.ipa
           if-no-files-found: warn
