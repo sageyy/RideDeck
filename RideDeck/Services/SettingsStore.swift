@@ -21,7 +21,7 @@ final class SettingsStore {
     private let defaults = UserDefaults.standard
 
     private init() {
-        defaults.register([
+        defaults.register(defaults: [
             Key.liveTrack: true,
             Key.autoJoinWiFi: false,
             Key.backgroundRecording: true,
