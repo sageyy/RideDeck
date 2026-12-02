@@ -175,13 +175,14 @@ final class InstrumentWiFiService {
             : NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
         configuration.joinOnce = false
         DiagnosticLogStore.shared.append("[Wi-Fi] 请求加入仪表网络 \(ssid)")
+        let name = ssid
         NEHotspotConfigurationManager.shared.apply(configuration) { [weak self] error in
             DispatchQueue.main.async {
                 if let error {
-                    DiagnosticLogStore.shared.append("[Wi-Fi] 加入 \(ssid) 失败：\(error.localizedDescription)")
+                    DiagnosticLogStore.shared.append("[Wi-Fi] 加入 \(name) 失败：\(error.localizedDescription)")
                     self?.update(false, "Wi-Fi连接失败")
                 } else {
-                    DiagnosticLogStore.shared.append("[Wi-Fi] 已加入 \(ssid)")
+                    DiagnosticLogStore.shared.append("[Wi-Fi] 已加入 \(name)")
                     self?.update(true, "Wi-Fi已连")
                 }
             }
