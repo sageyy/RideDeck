@@ -16,13 +16,25 @@ struct Vehicle: Identifiable, Codable, Equatable {
     var category: VehicleCategory
     var imageFileName: String?
     var note: String
+    /// 该车绑定的仪表 Wi-Fi 热点；切换车辆时自动套用。
+    var wifiSSID: String?
+    var wifiPassword: String?
+    /// 该车绑定的仪表蓝牙；名称用于扫描匹配，标识可精确锁定设备。
+    var bluetoothName: String?
+    var bluetoothIdentifier: String?
 
-    init(id: UUID = UUID(), name: String, category: VehicleCategory, imageFileName: String? = nil, note: String = "") {
+    init(id: UUID = UUID(), name: String, category: VehicleCategory, imageFileName: String? = nil, note: String = "",
+         wifiSSID: String? = nil, wifiPassword: String? = nil,
+         bluetoothName: String? = nil, bluetoothIdentifier: String? = nil) {
         self.id = id
         self.name = name
         self.category = category
         self.imageFileName = imageFileName
         self.note = note
+        self.wifiSSID = wifiSSID
+        self.wifiPassword = wifiPassword
+        self.bluetoothName = bluetoothName
+        self.bluetoothIdentifier = bluetoothIdentifier
     }
 
     static let presets: [Vehicle] = [

@@ -14,6 +14,7 @@ final class RideRecorder {
     private var samples: [RideSample] = []
     private var track: [TrackPoint] = []
     private var lastTrackPoint: TrackPoint?
+    private var lastDistanceLocation: CLLocation?
     private var speedSeries: [Double] = []
     private var altitudeSeries: [Double] = []
     private var totalDistanceMeters = 0.0
@@ -114,10 +115,10 @@ final class RideRecorder {
         }
         guard snapshot.isRecording, !snapshot.isPaused else { publish(); return }
 
-        if let previous = lastTrackPoint {
-            let moved = location.distance(from: CLLocation(latitude: previous.latitude, longitude: previous.longitude))
-            totalDistanceMeters += max(0, moved)
+        if let previous = lastDistanceLocation {
+            totalDistanceMeters += max(0, location.distance(from: previous))
         }
+        lastDistanceLocation = location
         if let lastAltitude, location.altitude > lastAltitude {
             elevationGain += location.altitude - lastAltitude
         }
@@ -128,7 +129,7 @@ final class RideRecorder {
 
         let now = Date()
         let enoughTime = lastTrackAt.map { now.timeIntervalSince($0) >= 2 } ?? true
-        if enoughTime {
+        if enoughTime && SettingsStore.shared.liveTrackEnabled {
             let point = TrackPoint(latitude: location.coordinate.latitude,
                                    longitude: location.coordinate.longitude,
                                    altitude: location.altitude,
@@ -186,6 +187,7 @@ final class RideRecorder {
         speedSeries.removeAll()
         altitudeSeries.removeAll()
         lastTrackPoint = nil
+        lastDistanceLocation = nil
         lastSampleAt = nil
         lastTrackAt = nil
         lastTick = nil

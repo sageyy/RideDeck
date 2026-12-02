@@ -71,10 +71,15 @@ final class CarPlayService {
                                            password: InstrumentWiFiService.shared.password,
                                            port: 7000,
                                            deviceID: ReceiverConfiguration.persistentDeviceID())
+        let settings = SettingsStore.shared
+        let resolution = settings.resolution
+        config.width = resolution.width
+        config.height = resolution.height
         config.videoOutputPort = 9888
         config.secureVideoOutputPort = 9889
-        config.browserAudio = true
-        config.audioEnabled = true
+        config.browserAudio = settings.carPlayAudioEnabled
+        config.audioEnabled = settings.carPlayAudioEnabled
+        config.rightHandDrive = settings.rightHandDrive
         do {
             try config.validate(requiresLocalAddress: false)
         } catch {
@@ -95,6 +100,7 @@ final class CarPlayService {
             try? surface.enqueue(accessUnit: data, codec: codec)
         }
         receiver.start(configuration: config, identity: identity)
+        setNightMode(from: settings.carPlayAppearance)
     }
 
     func disconnect() {
@@ -105,6 +111,17 @@ final class CarPlayService {
     }
 
     func toggle() { isConnected ? disconnect() : connect() }
+
+    /// 外观设置：0 跟随系统，1 白天，2 夜间。
+    func setNightMode(from appearance: Int) {
+        let night: Bool
+        switch appearance {
+        case 1: night = false
+        case 2: night = true
+        default: night = Theme.shared.isDark
+        }
+        receiver.setNightMode(night)
+    }
 
     private func update(_ connected: Bool, _ message: String) {
         isConnected = connected

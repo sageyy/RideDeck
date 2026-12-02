@@ -87,6 +87,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.requestWhenInUseAuthorization()
     }
 
+    func setBackgroundRecordingEnabled(_ enabled: Bool) {
+        manager.allowsBackgroundLocationUpdates = enabled
+    }
+
     func start() {
         guard !isDenied else { return }
         manager.startUpdatingLocation()

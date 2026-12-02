@@ -7,6 +7,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         DiagnosticLogStore.shared.startSession()
         CrashReporter.install()
         RideRecorder.shared.prepare()
+        LocationService.shared.setBackgroundRecordingEnabled(SettingsStore.shared.backgroundRecording)
+        VehicleStore.shared.applyBindingForSelectedVehicle()
         Theme.shared.apply(nil)
         UIApplication.shared.isIdleTimerDisabled = false
         return true

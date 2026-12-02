@@ -313,6 +313,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
          .rideStateChanged,
          .rideTrackPointAdded,
          .carPlayStatusChanged,
+         .rideDeckSettingsChanged,
          .rideDeckThemeChanged].forEach {
             NotificationCenter.default.addObserver(self, selector: #selector(handle(_:)),
                                                    name: $0, object: nil)
@@ -329,6 +330,8 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             if let point = notification.object as? TrackPoint { append(trackPoint: point) }
         case .carPlayStatusChanged:
             refreshLayerButton()
+        case .rideDeckSettingsChanged:
+            reloadTrackLayers()
         case .rideDeckThemeChanged:
             applyTheme()
         default:
@@ -372,6 +375,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     // MARK: - 实时轨迹
 
     private func loadExistingTrack() {
+        guard SettingsStore.shared.liveTrackEnabled else { return }
         let points = RideRecorder.shared.currentTrack
         guard points.count >= 2 else { return }
         trackCoordinates = points.map {
@@ -383,8 +387,19 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         }
     }
 
+    /// 设置里切换实时轨迹后，立即清掉/恢复地图上的橙色折线。
+    private func reloadTrackLayers() {
+        mapView.removeOverlays(mapView.overlays.filter { $0 is MKPolyline })
+        if SettingsStore.shared.liveTrackEnabled {
+            loadExistingTrack()
+        } else {
+            trackCoordinates.removeAll()
+        }
+    }
+
     /// 每个新定位点追加一小段橙色折线，并让地图跟随当前位置。
     private func append(trackPoint: TrackPoint) {
+        guard SettingsStore.shared.liveTrackEnabled else { return }
         let coordinate = CLLocationCoordinate2D(latitude: trackPoint.latitude,
                                                  longitude: trackPoint.longitude)
         if let previous = trackCoordinates.last {

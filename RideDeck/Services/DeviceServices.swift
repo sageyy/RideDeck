@@ -9,11 +9,24 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
     private var central: CBCentralManager!
     private(set) var isConnected = false
     private(set) var statusText = "蓝牙未连"
+    private(set) var boundName: String?
+    private(set) var boundIdentifier: String?
     var onStatus: ((Bool, String) -> Void)?
 
     override init() {
         super.init()
         central = CBCentralManager(delegate: self, queue: .main)
+    }
+
+    /// 由当前车辆写入绑定信息；切换车辆会更新绑定并断开旧连接。
+    func configure(name: String?, identifier: String?) {
+        if isConnected, let peripheral = connectedPeripheral {
+            central.cancelPeripheralConnection(peripheral)
+            connectedPeripheral = nil
+        }
+        boundName = name
+        boundIdentifier = identifier
+        update(false, "蓝牙未连")
     }
 
     func toggle() {
@@ -48,12 +61,15 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         guard peripheral.name != nil else { return }
+        if let identifier = boundIdentifier, !identifier.isEmpty {
+            guard peripheral.identifier.uuidString == identifier else { return }
+        } else if let name = boundName, !name.isEmpty {
+            guard (peripheral.name ?? "").localizedCaseInsensitiveContains(name) else { return }
+        }
         scannedPeripherals.append(peripheral)
-        let preferred = scannedPeripherals.first { ($0.name ?? "").localizedCaseInsensitiveContains("ride") }
-            ?? peripheral
         central.stopScan()
-        connectedPeripheral = preferred
-        central.connect(preferred, options: nil)
+        connectedPeripheral = peripheral
+        central.connect(peripheral, options: nil)
         update(false, "蓝牙连接中")
     }
 

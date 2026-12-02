@@ -149,6 +149,10 @@ final class VehicleEditViewController: RDSettingsPageHost,
     private var draft: Vehicle
     private let nameField = UITextField()
     private let noteField = UITextField()
+    private let wifiSSIDField = UITextField()
+    private let wifiPasswordField = UITextField()
+    private let bluetoothNameField = UITextField()
+    private let bluetoothIdentifierField = UITextField()
     private let categoryMenu = ChoiceMenu(items: VehicleCategory.allCases.map(\.displayName))
     private let photoHintLabel = StatusLabel()
     private var pendingImage: UIImage?
@@ -165,6 +169,11 @@ final class VehicleEditViewController: RDSettingsPageHost,
         super.viewDidLoad()
         nameField.text = draft.name
         noteField.text = draft.note
+        wifiSSIDField.text = draft.wifiSSID
+        wifiPasswordField.text = draft.wifiPassword
+        bluetoothNameField.text = draft.bluetoothName
+        bluetoothIdentifierField.text = draft.bluetoothIdentifier
+        wifiPasswordField.isSecureTextEntry = true
         let categories = VehicleCategory.allCases
         categoryMenu.selectedSegmentIndex = categories.firstIndex(of: draft.category) ?? 0
         categoryMenu.addTarget(self, action: #selector(categoryChanged(_:)), for: .valueChanged)
@@ -192,8 +201,17 @@ final class VehicleEditViewController: RDSettingsPageHost,
             },
             .note(photoHintLabel)
         ]
+        let connectionRows: [SettingsRow] = [
+            .field("Wi-Fi 名称", wifiSSIDField, placeholder: "仪表热点 SSID"),
+            .field("Wi-Fi 密码", wifiPasswordField, placeholder: "开放网络留空"),
+            .field("蓝牙名称", bluetoothNameField, placeholder: "例如 CFMOTO-58b04a"),
+            .field("蓝牙标识", bluetoothIdentifierField, placeholder: "可选，UUID 精确绑定")
+        ]
         var sections = [
-            SettingsSection("车辆信息", footer: "车辆图片仅保存在 iPhone 本机，不会上传。", rows)
+            SettingsSection("车辆信息", footer: "车辆图片仅保存在 iPhone 本机，不会上传。", rows),
+            SettingsSection("车辆连接绑定",
+                            footer: "每辆车绑定自己的仪表 Wi-Fi 与蓝牙；切换车辆时自动套用。蓝牙标识留空时按名称匹配。",
+                            connectionRows)
         ]
         if !isNew {
             sections.append(SettingsSection([
@@ -254,6 +272,10 @@ final class VehicleEditViewController: RDSettingsPageHost,
         }
         draft.name = name
         draft.note = noteField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        draft.wifiSSID = wifiSSIDField.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft.wifiPassword = wifiPasswordField.text
+        draft.bluetoothName = bluetoothNameField.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft.bluetoothIdentifier = bluetoothIdentifierField.text?.trimmingCharacters(in: .whitespacesAndNewlines)
         return true
     }
 

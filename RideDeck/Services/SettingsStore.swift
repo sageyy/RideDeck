@@ -1,0 +1,87 @@
+import Foundation
+
+extension Notification.Name {
+    static let rideDeckSettingsChanged = Notification.Name("RideDeckSettingsChanged")
+}
+
+/// RideDeck 设置项：与 CarWithin 设置页风格一致，但剔除 BMS / 支持类入口。
+final class SettingsStore {
+    static let shared = SettingsStore()
+
+    private enum Key {
+        static let liveTrack = "ridedeck.settings.liveTrack"
+        static let autoJoinWiFi = "ridedeck.settings.autoJoinWiFi"
+        static let backgroundRecording = "ridedeck.settings.backgroundRecording"
+        static let rightHandDrive = "ridedeck.settings.rightHandDrive"
+        static let carPlayAudio = "ridedeck.settings.carPlayAudio"
+        static let carPlayAppearance = "ridedeck.settings.carPlayAppearance"
+        static let resolution = "ridedeck.settings.resolution"
+    }
+
+    private let defaults = UserDefaults.standard
+
+    private init() {
+        defaults.register([
+            Key.liveTrack: true,
+            Key.autoJoinWiFi: false,
+            Key.backgroundRecording: true,
+            Key.rightHandDrive: false,
+            Key.carPlayAudio: true,
+            Key.carPlayAppearance: 0,
+            Key.resolution: 1
+        ])
+    }
+
+    /// 骑行中是否启用实时轨迹（绘制与采样）。
+    var liveTrackEnabled: Bool {
+        get { defaults.bool(forKey: Key.liveTrack) }
+        set { set(newValue, Key.liveTrack) }
+    }
+
+    /// 切换车辆时是否自动加入该车绑定的仪表 Wi-Fi。
+    var autoJoinDashboardWiFi: Bool {
+        get { defaults.bool(forKey: Key.autoJoinWiFi) }
+        set { set(newValue, Key.autoJoinWiFi) }
+    }
+
+    /// 锁屏与后台是否继续记录骑行。
+    var backgroundRecording: Bool {
+        get { defaults.bool(forKey: Key.backgroundRecording) }
+        set { set(newValue, Key.backgroundRecording) }
+    }
+
+    var rightHandDrive: Bool {
+        get { defaults.bool(forKey: Key.rightHandDrive) }
+        set { set(newValue, Key.rightHandDrive) }
+    }
+
+    var carPlayAudioEnabled: Bool {
+        get { defaults.bool(forKey: Key.carPlayAudio) }
+        set { set(newValue, Key.carPlayAudio) }
+    }
+
+    /// 0 跟随系统，1 白天，2 夜间。
+    var carPlayAppearance: Int {
+        get { defaults.integer(forKey: Key.carPlayAppearance) }
+        set { set(newValue, Key.carPlayAppearance) }
+    }
+
+    /// 0 480P，1 720P，2 1080P。
+    var resolutionIndex: Int {
+        get { defaults.integer(forKey: Key.resolution) }
+        set { set(newValue, Key.resolution) }
+    }
+
+    var resolution: (width: Int, height: Int) {
+        switch resolutionIndex {
+        case 0: return (800, 480)
+        case 2: return (1920, 1080)
+        default: return (1280, 720)
+        }
+    }
+
+    private func set(_ value: Any, _ key: String) {
+        defaults.set(value, forKey: key)
+        NotificationCenter.default.post(name: .rideDeckSettingsChanged, object: key)
+    }
+}

@@ -87,6 +87,13 @@ final class SettingsViewController: RDSettingsPageHost {
     private let ssidField = UITextField()
     private let passwordField = UITextField()
     private let themeSwitch = UISwitch()
+    private let liveTrackSwitch = UISwitch()
+    private let autoJoinWiFiSwitch = UISwitch()
+    private let backgroundSwitch = UISwitch()
+    private let rightHandDriveSwitch = UISwitch()
+    private let carPlayAudioSwitch = UISwitch()
+    private let appearanceMenu = ChoiceMenu(items: ["跟随系统", "白天", "夜间"])
+    private let resolutionMenu = ChoiceMenu(items: ["480P", "720P", "1080P"])
 
     init() { super.init(title: "设置") }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -101,6 +108,13 @@ final class SettingsViewController: RDSettingsPageHost {
             field.addTarget(self, action: #selector(wifiFieldDidEnd), for: .editingDidEnd)
         }
         themeSwitch.addTarget(self, action: #selector(themeSwitchChanged(_:)), for: .valueChanged)
+        liveTrackSwitch.addTarget(self, action: #selector(liveTrackChanged(_:)), for: .valueChanged)
+        autoJoinWiFiSwitch.addTarget(self, action: #selector(autoJoinWiFiChanged(_:)), for: .valueChanged)
+        backgroundSwitch.addTarget(self, action: #selector(backgroundChanged(_:)), for: .valueChanged)
+        rightHandDriveSwitch.addTarget(self, action: #selector(rightHandDriveChanged(_:)), for: .valueChanged)
+        carPlayAudioSwitch.addTarget(self, action: #selector(carPlayAudioChanged(_:)), for: .valueChanged)
+        appearanceMenu.addTarget(self, action: #selector(appearanceChanged(_:)), for: .valueChanged)
+        resolutionMenu.addTarget(self, action: #selector(resolutionChanged(_:)), for: .valueChanged)
 
         NotificationCenter.default.addObserver(self,
                                                selector: #selector(statusChanged(_:)),
@@ -120,41 +134,58 @@ final class SettingsViewController: RDSettingsPageHost {
 
     override func buildSections() -> [SettingsSection] {
         let theme = Theme.shared
+        let settings = SettingsStore.shared
+        let current = VehicleStore.shared.selectedVehicle
         return [
-            SettingsSection("车辆", [
+            SettingsSection("车辆与连接", [
                 .page("车辆管理",
                       icon: ("car.fill", theme.blue),
                       detail: { "\(VehicleStore.shared.vehicles.count) 辆" }) {
                     VehicleManagementViewController()
-                }
-            ]),
-            SettingsSection("仪表连接",
-                            footer: "蓝牙与 Wi-Fi 分别连接仪表，不涉及头盔耳机，也不读取车辆 OBD。", [
+                },
+                .info("当前车辆", current.name),
                 .action("仪表蓝牙",
                         icon: ("bluetooth", theme.blue),
                         detail: { InstrumentBluetoothService.shared.statusText }) {
                     InstrumentBluetoothService.shared.toggle()
                 },
-                // 可配置热点名称与密码，点击连接行时写回服务并触发 toggle。
-                .field("Wi-Fi 名称", ssidField, placeholder: "RideDeck_Dashboard"),
-                .field("Wi-Fi 密码", passwordField, placeholder: "可选"),
                 .action("仪表 Wi-Fi",
                         icon: ("wifi", theme.blue),
                         detail: { InstrumentWiFiService.shared.statusText }) { [weak self] in
                     self?.persistWiFiFields()
                     InstrumentWiFiService.shared.toggle()
-                }
+                },
+                .control("自动加入仪表 Wi-Fi", icon: ("wifi", theme.green), autoJoinWiFiSwitch)
             ]),
-            SettingsSection("外观与投屏", [
-                // 与主页右上角主题按钮共用 Theme.shared，切换后主页会收到通知并联动。
-                .control("深色主题",
-                         icon: (theme.isDark ? "sun.max.fill" : "moon.fill", .systemIndigo),
-                         themeSwitch),
-                .action("CarPlay 投屏",
+            SettingsSection("Wi-Fi 与网络", footer: "当前车辆：\(current.name)", [
+                .field("Wi-Fi 名称", ssidField, placeholder: "RideDeck_Dashboard"),
+                .field("Wi-Fi 密码", passwordField, placeholder: "可选"),
+                .info("Wi-Fi 预设", current.wifiSSID ?? "未设置"),
+                .info("蓝牙绑定", current.bluetoothName ?? "未设置")
+            ]),
+            SettingsSection("输出与投屏", [
+                .action("当前输出",
                         icon: ("airplayvideo", theme.orange),
                         detail: { CarPlayService.shared.statusMessage }) {
                     CarPlayService.shared.toggle()
-                }
+                },
+                .page("输出设置", icon: ("slider.horizontal.3", .systemGray)) {
+                    RDOutputSettingsViewController()
+                },
+                .control("CarPlay 画面", icon: ("rectangle.on.rectangle", .systemGreen), resolutionMenu),
+                .control("CarPlay 外观", icon: ("circle.lefthalf.filled", .systemIndigo), appearanceMenu),
+                .control("CarPlay 声音", icon: ("speaker.wave.2", .systemOrange), carPlayAudioSwitch),
+                .control("驾驶位", icon: ("steeringwheel", .systemTeal), rightHandDriveSwitch)
+            ]),
+            SettingsSection("启动与后台", footer: "RideDeck 不会在启动时自动拉起 CarPlay；投屏只由主页按钮和骑行 HUD 手动触发。", [
+                .control("锁屏与后台继续记录", icon: ("lock.fill", .systemPurple), backgroundSwitch),
+                .control("骑行实时轨迹", icon: ("map", theme.green), liveTrackSwitch),
+                .info("实时轨迹说明", settings.liveTrackEnabled ? "已开启：骑行中绘制轨迹" : "已关闭：骑行中不采样轨迹")
+            ]),
+            SettingsSection("外观", [
+                .control("深色主题",
+                         icon: (theme.isDark ? "sun.max.fill" : "moon.fill", .systemIndigo),
+                         themeSwitch)
             ]),
             SettingsSection("关于与诊断", [
                 .page("关于", icon: ("info.circle.fill", .systemGray)) { AboutViewController() },
@@ -165,7 +196,15 @@ final class SettingsViewController: RDSettingsPageHost {
 
     override func applyTheme() {
         super.applyTheme()
+        let settings = SettingsStore.shared
         themeSwitch.setOn(Theme.shared.isDark, animated: false)
+        liveTrackSwitch.setOn(settings.liveTrackEnabled, animated: false)
+        autoJoinWiFiSwitch.setOn(settings.autoJoinDashboardWiFi, animated: false)
+        backgroundSwitch.setOn(settings.backgroundRecording, animated: false)
+        rightHandDriveSwitch.setOn(settings.rightHandDrive, animated: false)
+        carPlayAudioSwitch.setOn(settings.carPlayAudioEnabled, animated: false)
+        appearanceMenu.selectedSegmentIndex = settings.carPlayAppearance
+        resolutionMenu.selectedSegmentIndex = settings.resolutionIndex
     }
 
     /// 输入框结束编辑或点击连接时把配置写入服务，避免离开页面丢失输入。
@@ -184,8 +223,75 @@ final class SettingsViewController: RDSettingsPageHost {
         Theme.shared.toggle()
     }
 
+    @objc private func liveTrackChanged(_ sender: UISwitch) {
+        SettingsStore.shared.liveTrackEnabled = sender.isOn
+        reloadPage()
+    }
+
+    @objc private func autoJoinWiFiChanged(_ sender: UISwitch) {
+        SettingsStore.shared.autoJoinDashboardWiFi = sender.isOn
+        reloadPage()
+    }
+
+    @objc private func backgroundChanged(_ sender: UISwitch) {
+        SettingsStore.shared.backgroundRecording = sender.isOn
+        LocationService.shared.setBackgroundRecordingEnabled(sender.isOn)
+    }
+
+    @objc private func rightHandDriveChanged(_ sender: UISwitch) {
+        SettingsStore.shared.rightHandDrive = sender.isOn
+    }
+
+    @objc private func carPlayAudioChanged(_ sender: UISwitch) {
+        SettingsStore.shared.carPlayAudioEnabled = sender.isOn
+    }
+
+    @objc private func appearanceChanged(_ sender: ChoiceMenu) {
+        SettingsStore.shared.carPlayAppearance = sender.selectedSegmentIndex
+        CarPlayService.shared.setNightMode(from: sender.selectedSegmentIndex)
+    }
+
+    @objc private func resolutionChanged(_ sender: ChoiceMenu) {
+        SettingsStore.shared.resolutionIndex = sender.selectedSegmentIndex
+    }
+
     @objc private func statusChanged(_ notification: Notification) {
         // detail 闭包由 SettingsPageController 重新读取，只更新可见行即可。
         refreshPageDetails()
+    }
+}
+
+/// 输出设置子页：对应 CarWithin 的“输出设置”入口，但只保留 RideDeck 可用的投屏选项。
+final class RDOutputSettingsViewController: RDSettingsPageHost {
+    private let resolutionMenu = ChoiceMenu(items: ["480P", "720P", "1080P"])
+    private let audioSwitch = UISwitch()
+
+    init() { super.init(title: "输出设置") }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        resolutionMenu.selectedSegmentIndex = SettingsStore.shared.resolutionIndex
+        audioSwitch.setOn(SettingsStore.shared.carPlayAudioEnabled, animated: false)
+        resolutionMenu.addTarget(self, action: #selector(resolutionChanged(_:)), for: .valueChanged)
+        audioSwitch.addTarget(self, action: #selector(audioChanged(_:)), for: .valueChanged)
+    }
+
+    override func buildSections() -> [SettingsSection] {
+        [
+            SettingsSection("投屏输出", footer: "设置仅影响下一次连接。", [
+                .control("画面", icon: ("rectangle.on.rectangle", Theme.shared.green), resolutionMenu),
+                .control("声音", icon: ("speaker.wave.2", .systemOrange), audioSwitch),
+                .info("当前状态", CarPlayService.shared.statusMessage)
+            ])
+        ]
+    }
+
+    @objc private func resolutionChanged(_ sender: ChoiceMenu) {
+        SettingsStore.shared.resolutionIndex = sender.selectedSegmentIndex
+    }
+
+    @objc private func audioChanged(_ sender: UISwitch) {
+        SettingsStore.shared.carPlayAudioEnabled = sender.isOn
     }
 }

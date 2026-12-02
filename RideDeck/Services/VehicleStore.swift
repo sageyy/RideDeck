@@ -28,6 +28,22 @@ final class VehicleStore {
 
     func select(_ vehicle: Vehicle) {
         UserDefaults.standard.set(vehicle.id.uuidString, forKey: selectedKey)
+        applyBinding(for: vehicle)
+    }
+
+    /// 把车辆的 Wi-Fi / 蓝牙绑定写入连接服务；App 启动时也调用一次。
+    func applyBindingForSelectedVehicle() {
+        applyBinding(for: selectedVehicle)
+    }
+
+    private func applyBinding(for vehicle: Vehicle) {
+        InstrumentWiFiService.shared.configure(ssid: vehicle.wifiSSID ?? "", password: vehicle.wifiPassword ?? "")
+        InstrumentBluetoothService.shared.configure(name: vehicle.bluetoothName, identifier: vehicle.bluetoothIdentifier)
+        if SettingsStore.shared.autoJoinDashboardWiFi,
+           let ssid = vehicle.wifiSSID, !ssid.isEmpty,
+           !InstrumentWiFiService.shared.isConnected {
+            InstrumentWiFiService.shared.toggle()
+        }
     }
 
     func cycle() {
