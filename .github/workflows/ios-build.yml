@@ -29,7 +29,14 @@ jobs:
             echo "::error::${line}"
           done || true
           echo "::endgroup::"
-          if [ "${status}" -ne 0 ]; then exit "${status}"; fi
+          if [ "${status}" -ne 0 ]; then
+            echo "::group::build.log tail"
+            tail -n 15 build.log | while IFS= read -r line; do
+              echo "::error::${line}"
+            done || true
+            echo "::endgroup::"
+            exit "${status}"
+          fi
           mkdir -p Payload
           cp -R build/source/Build/Products/Release-iphoneos/RideDeck.app Payload/
           zip -qr RideDeck-unsigned.ipa Payload
