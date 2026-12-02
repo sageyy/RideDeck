@@ -264,15 +264,20 @@ final class DiagnosticLogStore {
         trimLogIfNeededLocked()
     }
 
-    /// 磁盘日志超过 2MB 时保留尾部 1MB，避免长时间运行或高频日志导致文件无限增长。
+    /// 磁盘日志超过 2MB 时按 UTF-8 字节保留尾部 1MB，避免长时间运行或高频日志导致文件无限增长。
     private func trimLogIfNeededLocked() {
         guard let size = try? fileManager.attributesOfItem(atPath: currentURL.path)[.size] as? NSNumber,
               size.intValue > Self.maxLogBytes else { return }
-        guard let text = try? String(contentsOf: currentURL, encoding: .utf8),
-              text.utf8.count > Self.keptLogBytes else { return }
-        let kept = String(text.suffix(Self.keptLogBytes))
+        guard let data = try? Data(contentsOf: currentURL), data.count > Self.keptLogBytes else { return }
+        var kept = data.suffix(Self.keptLogBytes)
+        // 从下一行开头开始，避免截断半个 UTF-8 字符或半行记录。
+        if let newline = kept.firstIndex(of: 0x0A) {
+            kept = kept[kept.index(after: newline)...]
+        }
+        var payload = Data("[session] 日志已自动裁剪（保留最近内容）\n".utf8)
+        payload.append(contentsOf: kept)
         closeHandleLocked()
-        try? ("[session] 日志已自动裁剪（保留最近内容）\n" + kept).write(to: currentURL, atomically: true, encoding: .utf8)
+        try? payload.write(to: currentURL)
         handle = try? FileHandle(forWritingTo: currentURL)
     }
 
