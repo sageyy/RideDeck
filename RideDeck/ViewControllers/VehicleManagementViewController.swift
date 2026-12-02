@@ -1,0 +1,305 @@
+import UIKit
+
+/// 车辆列表行：缩略图 + 名称/类别/备注 + 当前选中勾选，全部 Auto Layout。
+private final class VehicleRowView: UIView {
+
+    var onTap: (() -> Void)?
+
+    private let thumbnail = UIImageView()
+    private let nameLabel = UILabel()
+    private let metaLabel = UILabel()
+    private let noteLabel = UILabel()
+    private let checkView = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
+
+    init(vehicle: Vehicle, isSelected: Bool) {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = true
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap)))
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 64).isActive = true
+
+        // 本地相册图片优先；没有图片时显示 SF Symbol 占位。
+        if let fileName = vehicle.imageFileName,
+           let url = RideStore.shared.imageURL(for: fileName),
+           let data = try? Data(contentsOf: url),
+           let image = UIImage(data: data) {
+            thumbnail.image = image
+            thumbnail.contentMode = .scaleAspectFill
+        } else {
+            thumbnail.image = UIImage(systemName: "car.fill")
+            thumbnail.tintColor = Theme.shared.secondaryText
+            thumbnail.contentMode = .scaleAspectFit
+        }
+        thumbnail.backgroundColor = Theme.shared.border
+        thumbnail.clipsToBounds = true
+        thumbnail.layer.cornerRadius = Theme.smallRadius
+
+        nameLabel.text = vehicle.name
+        nameLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        nameLabel.textColor = Theme.shared.text
+
+        metaLabel.text = vehicle.category.displayName + (isSelected ? " · 当前用车" : "")
+        metaLabel.font = .preferredFont(forTextStyle: .footnote)
+        metaLabel.textColor = isSelected ? Theme.shared.green : Theme.shared.secondaryText
+
+        noteLabel.text = vehicle.note.isEmpty ? nil : vehicle.note
+        noteLabel.font = .preferredFont(forTextStyle: .footnote)
+        noteLabel.textColor = Theme.shared.secondaryText
+        noteLabel.numberOfLines = 1
+
+        checkView.tintColor = Theme.shared.green
+        checkView.contentMode = .scaleAspectFit
+        checkView.isHidden = !isSelected
+
+        let labels = UIStackView(arrangedSubviews: [nameLabel, metaLabel, noteLabel])
+        labels.axis = .vertical
+        labels.spacing = 2
+
+        [thumbnail, labels, checkView].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            addSubview($0)
+        }
+        NSLayoutConstraint.activate([
+            thumbnail.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            thumbnail.centerYAnchor.constraint(equalTo: centerYAnchor),
+            thumbnail.widthAnchor.constraint(equalToConstant: 48),
+            thumbnail.heightAnchor.constraint(equalTo: thumbnail.widthAnchor),
+
+            labels.leadingAnchor.constraint(equalTo: thumbnail.trailingAnchor, constant: 12),
+            labels.trailingAnchor.constraint(equalTo: checkView.leadingAnchor, constant: -8),
+            labels.centerYAnchor.constraint(equalTo: centerYAnchor),
+            labels.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 2),
+            labels.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -2),
+
+            checkView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            checkView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            checkView.widthAnchor.constraint(equalToConstant: 22),
+            checkView.heightAnchor.constraint(equalToConstant: 22)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    @objc private func handleTap() { onTap?() }
+}
+
+/// 多车辆管理：列表展示/编辑/删除/切换，数据统一走 VehicleStore，主页会在回到前台时同步。
+final class VehicleManagementViewController: RDSettingsPageHost {
+
+    init() { super.init(title: "车辆管理") }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .add,
+                                                            target: self,
+                                                            action: #selector(addVehicle))
+        settingsPage.tableView.rowHeight = UITableView.automaticDimension
+        settingsPage.tableView.estimatedRowHeight = 76
+    }
+
+    override func buildSections() -> [SettingsSection] {
+        let vehicles = VehicleStore.shared.vehicles
+        let selectedID = VehicleStore.shared.selectedVehicle.id
+        var rows: [SettingsRow] = vehicles.map { vehicle in
+            let rowView = VehicleRowView(vehicle: vehicle, isSelected: vehicle.id == selectedID)
+            rowView.onTap = { [weak self] in self?.edit(vehicle) }
+            var row = SettingsRow.view(rowView)
+            row.title = vehicle.name // 左滑删除确认框使用
+            row.onDelete = { [weak self] in self?.delete(vehicle) }
+            return row
+        }
+        if rows.isEmpty {
+            rows = [.info("暂无车辆", "点击右上角 + 新增")]
+        }
+        return [
+            SettingsSection("我的车辆（\(vehicles.count)）",
+                            footer: "点击车辆编辑；勾选的车辆是主页车型卡片和新骑行记录使用的当前用车。",
+                            rows),
+            SettingsSection("切换", [
+                .action("循环切换当前车辆",
+                        icon: ("arrow.triangle.2.circlepath", Theme.shared.orange)) { [weak self] in
+                    VehicleStore.shared.cycle()
+                    self?.reloadPage()
+                }
+            ])
+        ]
+    }
+
+    @objc private func addVehicle() {
+        navigationController?.pushViewController(VehicleEditViewController(vehicle: nil), animated: true)
+    }
+
+    private func edit(_ vehicle: Vehicle) {
+        navigationController?.pushViewController(VehicleEditViewController(vehicle: vehicle), animated: true)
+    }
+
+    /// 左滑删除的二次确认由 SettingsPageController 提供，这里只负责落库并刷新。
+    private func delete(_ vehicle: Vehicle) {
+        VehicleStore.shared.delete(vehicle)
+        reloadPage()
+    }
+}
+
+/// 新增/编辑车辆页：字段、类别选择、相册图片与删除确认。
+final class VehicleEditViewController: RDSettingsPageHost,
+                                       UIImagePickerControllerDelegate,
+                                       UINavigationControllerDelegate {
+
+    private let isNew: Bool
+    private var draft: Vehicle
+    private let nameField = UITextField()
+    private let noteField = UITextField()
+    private let categoryMenu = ChoiceMenu(items: VehicleCategory.allCases.map(\.displayName))
+    private let photoHintLabel = StatusLabel()
+    private var pendingImage: UIImage?
+
+    init(vehicle: Vehicle?) {
+        self.isNew = vehicle == nil
+        self.draft = vehicle ?? Vehicle(name: "", category: .sport)
+        super.init(title: vehicle == nil ? "新增车辆" : "编辑车辆")
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        nameField.text = draft.name
+        noteField.text = draft.note
+        let categories = VehicleCategory.allCases
+        categoryMenu.selectedSegmentIndex = categories.firstIndex(of: draft.category) ?? 0
+        categoryMenu.addTarget(self, action: #selector(categoryChanged(_:)), for: .valueChanged)
+        photoHintLabel.text = "从相册选图后，保存时写入本机 Documents/VehicleImages。"
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: isNew ? "添加" : "保存",
+                                                            style: .done,
+                                                            target: self,
+                                                            action: #selector(save))
+    }
+
+    override func buildSections() -> [SettingsSection] {
+        let photoDetail: () -> String? = { [weak self] in
+            guard let self else { return nil }
+            if self.pendingImage != nil { return "已选择新图片" }
+            return self.draft.imageFileName == nil ? "未设置" : "已设置"
+        }
+        let rows: [SettingsRow] = [
+            .field("名称", nameField, placeholder: "例如 ZX-4R"),
+            .control("类别", icon: ("car.fill", .systemTeal), categoryMenu),
+            .field("备注", noteField, placeholder: "可选"),
+            .action("车辆图片",
+                    icon: ("photo", .systemBlue),
+                    detail: photoDetail) { [weak self] in
+                self?.pickPhoto()
+            },
+            .note(photoHintLabel)
+        ]
+        var sections = [
+            SettingsSection("车辆信息", footer: "车辆图片仅保存在 iPhone 本机，不会上传。", rows)
+        ]
+        if !isNew {
+            sections.append(SettingsSection([
+                .action("设为当前车辆",
+                        icon: ("checkmark.circle.fill", .systemGreen)) { [weak self] in
+                    self?.useAsCurrent()
+                },
+                .action("删除车辆",
+                        icon: ("trash", Theme.shared.destructive),
+                        destructive: true) { [weak self] in
+                    self?.confirmDelete()
+                }
+            ]))
+        }
+        return sections
+    }
+
+    @objc private func categoryChanged(_ sender: ChoiceMenu) {
+        let categories = VehicleCategory.allCases
+        guard categories.indices.contains(sender.selectedSegmentIndex) else { return }
+        draft.category = categories[sender.selectedSegmentIndex]
+    }
+
+    // MARK: - 保存 / 删除
+
+    @objc private func save() {
+        guard syncDraftFromFields(), storePendingImage() else { return }
+        if isNew { VehicleStore.shared.add(draft) } else { VehicleStore.shared.update(draft) }
+        navigationController?.popViewController(animated: true)
+    }
+
+    private func useAsCurrent() {
+        guard syncDraftFromFields(), storePendingImage() else { return }
+        if isNew { VehicleStore.shared.add(draft) } else { VehicleStore.shared.update(draft) }
+        VehicleStore.shared.select(draft)
+        navigationController?.popViewController(animated: true)
+    }
+
+    private func confirmDelete() {
+        let alert = UIAlertController(title: "删除“\(draft.name)”？",
+                                      message: "删除后无法撤销，车辆图片也会一并移除。",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "删除", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            VehicleStore.shared.delete(self.draft)
+            self.navigationController?.popViewController(animated: true)
+        })
+        present(alert, animated: true)
+    }
+
+    @discardableResult
+    private func syncDraftFromFields() -> Bool {
+        let name = nameField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !name.isEmpty else {
+            showAlert("请输入车辆名称", "名称不能为空。")
+            return false
+        }
+        draft.name = name
+        draft.note = noteField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return true
+    }
+
+    @discardableResult
+    private func storePendingImage() -> Bool {
+        guard let image = pendingImage else { return true }
+        guard let fileName = RideStore.shared.storeImage(image, for: draft.id) else {
+            showAlert("图片保存失败", "请重试或换一张图片。")
+            return false
+        }
+        draft.imageFileName = fileName
+        pendingImage = nil
+        return true
+    }
+
+    // MARK: - 相册选图
+
+    private func pickPhoto() {
+        guard UIImagePickerController.isSourceTypeAvailable(.photoLibrary) else {
+            showAlert("相册不可用", "当前设备无法访问相册。")
+            return
+        }
+        let picker = UIImagePickerController()
+        picker.sourceType = .photoLibrary
+        picker.allowsEditing = false
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func imagePickerController(_ picker: UIImagePickerController,
+                               didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+        defer { picker.dismiss(animated: true) }
+        guard let image = info[.originalImage] as? UIImage else { return }
+        pendingImage = image
+        // StatusLabel.text 变化会通知 SettingsPageController 重新测量这一行。
+        photoHintLabel.text = "已选择新图片，保存后生效。"
+        refreshPageDetails()
+    }
+
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true)
+    }
+
+    private func showAlert(_ title: String, _ message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "好", style: .default))
+        present(alert, animated: true)
+    }
+}

@@ -1,0 +1,142 @@
+import UIKit
+
+/// 底部五宫格导航：爱车 / 记录 / 中间橙色骑行键 / 设置 / 我的。
+/// 中间的骑行项用一个占位 VC 占位，真实交互由叠加在 tabBar 上的圆形按钮完成；
+/// 点击后全屏 present RideHUDViewController（present 后底栏自然被盖住）。
+final class MainTabBarController: UITabBarController, UITabBarControllerDelegate {
+
+    private let ridePlaceholder = UIViewController()
+    private let centerButton = UIButton(type: .custom)
+    private let centerLabel = UIView.rd_label("骑行", size: 10, weight: .bold)
+    private weak var centerContainer: UIView?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        delegate = self
+
+        let home = UINavigationController(rootViewController: HomeViewController())
+        home.tabBarItem = UITabBarItem(title: "爱车",
+                                       image: UIImage(systemName: "house"),
+                                       selectedImage: UIImage(systemName: "house.fill"))
+
+        let records = UINavigationController(rootViewController: RecordsViewController())
+        records.tabBarItem = UITabBarItem(title: "记录",
+                                          image: UIImage(systemName: "chart.xyaxis.line"),
+                                          selectedImage: UIImage(systemName: "chart.xyaxis.line"))
+
+        // 中间只占位，真正的按钮覆盖在 tabBar 中央。
+        ridePlaceholder.tabBarItem = UITabBarItem(title: "", image: nil, tag: 2)
+
+        let settings = UINavigationController(rootViewController: SettingsViewController())
+        settings.tabBarItem = UITabBarItem(title: "设置",
+                                           image: UIImage(systemName: "gearshape"),
+                                           selectedImage: UIImage(systemName: "gearshape.fill"))
+
+        let mine = UINavigationController(rootViewController: MineViewController())
+        mine.tabBarItem = UITabBarItem(title: "我的",
+                                       image: UIImage(systemName: "person"),
+                                       selectedImage: UIImage(systemName: "person.fill"))
+
+        viewControllers = [home, records, ridePlaceholder, settings, mine]
+        selectedIndex = 0
+
+        setupCenterRideButton()
+        applyTheme()
+
+        NotificationCenter.default.addObserver(self,
+                                               selector: #selector(themeChanged),
+                                               name: .rideDeckThemeChanged,
+                                               object: nil)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // 系统每次排版可能重排 tabBar 子视图，保证橙色骑行键始终在最上层。
+        if let container = centerContainer { tabBar.bringSubviewToFront(container) }
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    // MARK: - 中间骑行按钮
+
+    private func setupCenterRideButton() {
+        let container = UIView()
+        container.backgroundColor = .clear
+        container.translatesAutoresizingMaskIntoConstraints = false
+        tabBar.addSubview(container)
+        centerContainer = container
+
+        NSLayoutConstraint.activate([
+            container.centerXAnchor.constraint(equalTo: tabBar.centerXAnchor),
+            container.topAnchor.constraint(equalTo: tabBar.topAnchor, constant: -16),
+            container.widthAnchor.constraint(equalToConstant: 72),
+            container.heightAnchor.constraint(equalToConstant: 76)
+        ])
+
+        centerButton.translatesAutoresizingMaskIntoConstraints = false
+        centerButton.setImage(UIImage(systemName: "play.fill")?.withRenderingMode(.alwaysTemplate), for: .normal)
+        centerButton.tintColor = .white
+        centerButton.layer.cornerRadius = 28
+        centerButton.layer.shadowColor = Theme.shared.orange.cgColor
+        centerButton.layer.shadowOpacity = 0.4
+        centerButton.layer.shadowRadius = 20
+        centerButton.layer.shadowOffset = CGSize(width: 0, height: 6)
+        centerButton.addTarget(self, action: #selector(openRideHUD), for: .touchUpInside)
+        centerButton.accessibilityLabel = "骑行"
+        container.addSubview(centerButton)
+
+        centerLabel.textAlignment = .center
+        centerLabel.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(centerLabel)
+
+        NSLayoutConstraint.activate([
+            centerButton.topAnchor.constraint(equalTo: container.topAnchor),
+            centerButton.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            centerButton.widthAnchor.constraint(equalToConstant: 56),
+            centerButton.heightAnchor.constraint(equalToConstant: 56),
+
+            centerLabel.topAnchor.constraint(equalTo: centerButton.bottomAnchor, constant: 2),
+            centerLabel.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            centerLabel.widthAnchor.constraint(equalToConstant: 72),
+            centerLabel.heightAnchor.constraint(equalToConstant: 14)
+        ])
+    }
+
+    @objc private func openRideHUD() {
+        let hud = RideHUDViewController()
+        hud.modalPresentationStyle = .fullScreen
+        present(hud, animated: true)
+    }
+
+    // MARK: - UITabBarControllerDelegate
+
+    func tabBarController(_ tabBarController: UITabBarController,
+                          shouldSelect viewController: UIViewController) -> Bool {
+        if viewController === ridePlaceholder {
+            openRideHUD()
+            return false
+        }
+        return true
+    }
+
+    // MARK: - 主题
+
+    @objc private func themeChanged() { applyTheme() }
+
+    private func applyTheme() {
+        let theme = Theme.shared
+        tabBar.isTranslucent = true
+        tabBar.setBackgroundImage(UIImage(), for: .default)
+        tabBar.shadowImage = UIImage()
+        tabBar.backgroundColor = theme.navBackground
+        tabBar.tintColor = theme.text
+        tabBar.unselectedItemTintColor = theme.secondaryText
+        tabBar.layer.borderWidth = 1.0 / UIScreen.main.scale
+        tabBar.layer.borderColor = theme.border.cgColor
+
+        centerButton.backgroundColor = theme.orange
+        centerButton.layer.shadowColor = theme.orange.cgColor
+        centerLabel.textColor = theme.orange
+        ridePlaceholder.view.backgroundColor = theme.background
+    }
+}

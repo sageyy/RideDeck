@@ -1,0 +1,546 @@
+import UIKit
+import MapKit
+
+/// 沉浸式骑行 HUD：全屏黑底 + 地图/CarPlay 双层 + 实时悬浮数据 + 常驻控制球。
+/// 由主页中央骑行键以 fullScreen present 进入；底栏自然被盖住。
+final class RideHUDViewController: UIViewController, MKMapViewDelegate {
+
+    // MARK: - 两个显示层
+
+    private let mapLayer = UIView()
+    private let mapView = MKMapView()
+    private let carPlayLayer = UIView()
+    private var isShowingCarPlay = false
+
+    // MARK: - 顶部状态
+
+    private let closeButton = UIButton(type: .custom)
+    private let statusDot = UIView()
+    private let statusLabel = UIView.rd_label("骑行专注模式", size: 13, weight: .bold)
+    private let statusStack = UIStackView()
+
+    // MARK: - HUD 玻璃胶囊
+
+    private let speedValueLabel = UIView.rd_label("0", size: 28, weight: .heavy)
+    private let speedUnitLabel = UIView.rd_label("km/h", size: 12, weight: .semibold)
+    private let leanValueLabel = UIView.rd_label("0", size: 28, weight: .heavy)
+    private let leanUnitLabel = UIView.rd_label("°", size: 12, weight: .semibold)
+    private let gValueLabel = UIView.rd_label("0.00", size: 28, weight: .heavy)
+    private let gUnitLabel = UIView.rd_label("g", size: 12, weight: .semibold)
+    private let altitudeValueLabel = UIView.rd_label("0", size: 28, weight: .heavy)
+    private let altitudeUnitLabel = UIView.rd_label("m", size: 12, weight: .semibold)
+
+    private let topPillStack = UIStackView()
+    private let mapSwitchButton = UIButton(type: .custom)
+    private var altitudePill = UIView()
+
+    // MARK: - 悬浮球 + 迷你控制条
+
+    private let dock = UIStackView()
+    private let timerLabel = UIView.rd_label("00:00", size: 15, weight: .heavy)
+    private var pauseButton = UIButton(type: .custom)
+    private var layerDockButton = UIButton(type: .custom)
+    private var finishButton = UIButton(type: .custom)
+    private let fab = UIButton(type: .custom)
+    private var isDockExpanded = false
+
+    private var trackCoordinates: [CLLocationCoordinate2D] = []
+
+    override var prefersStatusBarHidden: Bool { true }
+
+    // MARK: - 生命周期
+
+    init() {
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .fullScreen
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+
+        setupMapLayer()
+        setupCarPlayLayer()
+        setupTopControls()
+        setupDock()
+
+        // 明确 z 顺序：CarPlay 画面只盖地图，HUD/控制球永远在其之上。
+        [closeButton, statusStack, topPillStack, altitudePill, dock, fab].forEach {
+            view.bringSubviewToFront($0)
+        }
+
+        registerNotifications()
+        applyTheme()
+
+        // 进入 HUD 即开始记录（已在记录中则续用当前会话）。
+        if !RideRecorder.shared.snapshot.isRecording {
+            RideRecorder.shared.start(vehicle: VehicleStore.shared.selectedVehicle)
+        }
+        loadExistingTrack()
+        refresh(with: RideRecorder.shared.snapshot)
+        refreshState()
+        refreshLayerButton()
+        startBreathing()
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    // MARK: - 显示层搭建
+
+    private func setupMapLayer() {
+        view.addSubview(mapLayer)
+        mapLayer.rd_fill(with: mapView)
+        mapView.delegate = self
+        mapView.showsUserLocation = true
+        mapView.userTrackingMode = .follow
+        mapView.pointOfInterestFilter = .excludingAll
+    }
+
+    /// CarPlay 画面层直接复用 Service 的 screenView（触控已由 H264Surface 回传）。
+    private func setupCarPlayLayer() {
+        view.insertSubview(carPlayLayer, aboveSubview: mapLayer)
+        carPlayLayer.backgroundColor = .black
+        carPlayLayer.rd_fill(with: CarPlayService.shared.screenView)
+        carPlayLayer.isHidden = true
+        carPlayLayer.alpha = 0
+    }
+
+    // MARK: - 顶部控件
+
+    private func setupTopControls() {
+        closeButton.setImage(UIImage(systemName: "chevron.left")?.withRenderingMode(.alwaysTemplate),
+                             for: .normal)
+        closeButton.tintColor = .white
+        closeButton.backgroundColor = UIColor.white.withAlphaComponent(0.15)
+        closeButton.layer.cornerRadius = 20
+        closeButton.addTarget(self, action: #selector(confirmExit), for: .touchUpInside)
+        closeButton.accessibilityLabel = "退出骑行"
+        view.addSubview(closeButton)
+        closeButton.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            closeButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            closeButton.widthAnchor.constraint(equalToConstant: 40),
+            closeButton.heightAnchor.constraint(equalToConstant: 40)
+        ])
+
+        statusDot.layer.cornerRadius = 4
+        statusDot.layer.shadowRadius = 6
+        statusDot.layer.shadowOpacity = 0.9
+        statusStack.axis = .horizontal
+        statusStack.alignment = .center
+        statusStack.spacing = 6
+        statusStack.addArrangedSubview(statusDot)
+        statusStack.addArrangedSubview(statusLabel)
+        view.addSubview(statusStack)
+        statusStack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            statusStack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 22),
+            statusStack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            statusDot.widthAnchor.constraint(equalToConstant: 8),
+            statusDot.heightAnchor.constraint(equalToConstant: 8)
+        ])
+
+        let speedPill = glassPill(key: "SPEED", valueLabel: speedValueLabel,
+                                  unitLabel: speedUnitLabel, valueColor: .white)
+        let leanPill = glassPill(key: "LEAN", valueLabel: leanValueLabel,
+                                 unitLabel: leanUnitLabel, valueColor: Theme.shared.orange)
+        let gPill = glassPill(key: "G-FORCE", valueLabel: gValueLabel,
+                              unitLabel: gUnitLabel, valueColor: .white)
+
+        mapSwitchButton.setImage(UIImage(systemName: "airplayvideo")?.withRenderingMode(.alwaysTemplate),
+                                 for: .normal)
+        mapSwitchButton.tintColor = .white
+        mapSwitchButton.backgroundColor = UIColor.white.withAlphaComponent(0.12)
+        mapSwitchButton.layer.cornerRadius = Theme.mediumRadius
+        mapSwitchButton.layer.borderWidth = 1.0 / UIScreen.main.scale
+        mapSwitchButton.layer.borderColor = UIColor.white.withAlphaComponent(0.12).cgColor
+        mapSwitchButton.addTarget(self, action: #selector(toggleLayer), for: .touchUpInside)
+        mapSwitchButton.accessibilityLabel = "切换地图与 CarPlay"
+
+        topPillStack.axis = .horizontal
+        topPillStack.alignment = .center
+        topPillStack.spacing = 8
+        [speedPill, leanPill, gPill, mapSwitchButton].forEach { topPillStack.addArrangedSubview($0) }
+        view.addSubview(topPillStack)
+        topPillStack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            topPillStack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 76),
+            topPillStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            topPillStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            mapSwitchButton.widthAnchor.constraint(equalToConstant: 48),
+            mapSwitchButton.heightAnchor.constraint(equalToConstant: 48)
+        ])
+
+        altitudePill = glassPill(key: "ALTITUDE", valueLabel: altitudeValueLabel,
+                                 unitLabel: altitudeUnitLabel, valueColor: Theme.shared.chartBlue)
+        view.addSubview(altitudePill)
+        altitudePill.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            altitudePill.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            altitudePill.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -28)
+        ])
+    }
+
+    /// 深色磨砂玻璃胶囊：数值 + 小单位 + 字距标签。
+    private func glassPill(key: String, valueLabel: UILabel, unitLabel: UILabel,
+                           valueColor: UIColor) -> UIVisualEffectView {
+        let pill = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+        pill.layer.cornerRadius = Theme.mediumRadius
+        pill.layer.borderWidth = 1.0 / UIScreen.main.scale
+        pill.layer.borderColor = UIColor.white.withAlphaComponent(0.12).cgColor
+        pill.clipsToBounds = true
+
+        valueLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 28, weight: .heavy)
+        valueLabel.textColor = valueColor
+        unitLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+        unitLabel.textColor = UIColor.white.withAlphaComponent(0.65)
+        let valueRow = UIStackView(arrangedSubviews: [valueLabel, unitLabel])
+        valueRow.axis = .horizontal
+        valueRow.alignment = .firstBaseline
+        valueRow.spacing = 2
+
+        let keyLabel = UIView.rd_label(key, size: 10, weight: .bold)
+        keyLabel.attributedText = NSAttributedString(string: key, attributes: [
+            .kern: 1,
+            .font: UIFont.systemFont(ofSize: 10, weight: .bold),
+            .foregroundColor: UIColor.white.withAlphaComponent(0.6)
+        ])
+        let stack = UIStackView(arrangedSubviews: [valueRow, keyLabel])
+        stack.axis = .vertical
+        stack.spacing = 2
+        pill.contentView.rd_fill(with: stack,
+                                 insets: UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14))
+        return pill
+    }
+
+    // MARK: - 悬浮球与控制条
+
+    private func setupDock() {
+        // 悬浮球先入层级，dock 以它为锚点。
+        fab.setImage(UIImage(systemName: "slider.horizontal.3")?.withRenderingMode(.alwaysTemplate),
+                     for: .normal)
+        fab.tintColor = .white
+        fab.layer.cornerRadius = 26
+        fab.layer.shadowColor = Theme.shared.orange.cgColor
+        fab.layer.shadowOpacity = 0.45
+        fab.layer.shadowRadius = 12
+        fab.layer.shadowOffset = CGSize(width: 0, height: 6)
+        fab.addTarget(self, action: #selector(toggleDock), for: .touchUpInside)
+        fab.accessibilityLabel = "骑行控制"
+        view.addSubview(fab)
+        fab.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            fab.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            fab.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
+            fab.widthAnchor.constraint(equalToConstant: 52),
+            fab.heightAnchor.constraint(equalToConstant: 52)
+        ])
+
+        let timerBox = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+        timerBox.layer.cornerRadius = 14
+        timerBox.layer.borderWidth = 1.0 / UIScreen.main.scale
+        timerBox.layer.borderColor = UIColor.white.withAlphaComponent(0.12).cgColor
+        timerBox.clipsToBounds = true
+        let recCaption = UIView.rd_label("REC 计时", size: 9, weight: .bold)
+        recCaption.attributedText = NSAttributedString(string: "REC 计时", attributes: [
+            .kern: 1,
+            .font: UIFont.systemFont(ofSize: 9, weight: .bold),
+            .foregroundColor: UIColor.white.withAlphaComponent(0.6)
+        ])
+        timerLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 15, weight: .heavy)
+        timerLabel.textColor = .white
+        let timerInner = UIStackView(arrangedSubviews: [recCaption, timerLabel])
+        timerInner.axis = .vertical
+        timerInner.alignment = .leading
+        timerInner.spacing = 2
+        timerBox.contentView.rd_fill(with: timerInner,
+                                     insets: UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14))
+
+        pauseButton = dockButton(title: "暂停记录", icon: "pause.fill", color: .white)
+        pauseButton.backgroundColor = Theme.shared.orange
+        pauseButton.layer.borderColor = Theme.shared.orange.cgColor
+        pauseButton.addTarget(self, action: #selector(togglePause), for: .touchUpInside)
+
+        layerDockButton = dockButton(title: "切到 CarPlay", icon: "airplayvideo", color: .white)
+        layerDockButton.addTarget(self, action: #selector(toggleLayer), for: .touchUpInside)
+
+        finishButton = dockButton(title: "结束并保存", icon: "xmark.circle",
+                                  color: Theme.shared.destructive)
+        finishButton.addTarget(self, action: #selector(confirmFinish), for: .touchUpInside)
+
+        dock.axis = .vertical
+        dock.alignment = .trailing
+        dock.spacing = 10
+        [timerBox, pauseButton, layerDockButton, finishButton].forEach { dock.addArrangedSubview($0) }
+        view.addSubview(dock)
+        dock.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            dock.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            dock.bottomAnchor.constraint(equalTo: fab.topAnchor, constant: -12)
+        ])
+        dock.isHidden = true
+        dock.alpha = 0
+        dock.isUserInteractionEnabled = false
+    }
+
+    private func dockButton(title: String, icon: String, color: UIColor) -> UIButton {
+        let button = UIButton(type: .custom)
+        button.setTitle(title, for: .normal)
+        button.setImage(UIImage(systemName: icon)?.withRenderingMode(.alwaysTemplate), for: .normal)
+        button.setTitleColor(color, for: .normal)
+        button.tintColor = color
+        button.titleLabel?.font = .systemFont(ofSize: 14, weight: .bold)
+        button.contentHorizontalAlignment = .left
+        button.imageEdgeInsets = UIEdgeInsets(top: 0, left: -4, bottom: 0, right: 8)
+        button.contentEdgeInsets = UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
+        button.backgroundColor = UIColor.black.withAlphaComponent(0.7)
+        button.layer.cornerRadius = 14
+        button.layer.borderWidth = 1.0 / UIScreen.main.scale
+        button.layer.borderColor = UIColor.white.withAlphaComponent(0.12).cgColor
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(greaterThanOrEqualToConstant: 168)
+        ])
+        return button
+    }
+
+    // MARK: - 通知与刷新
+
+    private func registerNotifications() {
+        [Notification.Name.rideSnapshotDidUpdate,
+         .rideStateChanged,
+         .rideTrackPointAdded,
+         .carPlayStatusChanged,
+         .rideDeckThemeChanged].forEach {
+            NotificationCenter.default.addObserver(self, selector: #selector(handle(_:)),
+                                                   name: $0, object: nil)
+        }
+    }
+
+    @objc private func handle(_ notification: Notification) {
+        switch notification.name {
+        case .rideSnapshotDidUpdate:
+            refresh(with: (notification.object as? RideSnapshot) ?? RideRecorder.shared.snapshot)
+        case .rideStateChanged:
+            refreshState()
+        case .rideTrackPointAdded:
+            if let point = notification.object as? TrackPoint { append(trackPoint: point) }
+        case .carPlayStatusChanged:
+            refreshLayerButton()
+        case .rideDeckThemeChanged:
+            applyTheme()
+        default:
+            break
+        }
+    }
+
+    /// HUD 数值与 REC 计时。
+    private func refresh(with snapshot: RideSnapshot) {
+        speedValueLabel.text = "\(Int(max(0, snapshot.speed).rounded()))"
+        leanValueLabel.text = "\(Int(max(0, snapshot.lean).rounded()))"
+        gValueLabel.text = String(format: "%.2f", max(0, snapshot.gForce))
+        altitudeValueLabel.text = "\(Int(snapshot.altitude.rounded()))"
+
+        let seconds = Int(max(0, snapshot.elapsed))
+        timerLabel.text = String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+
+    /// 暂停态同时反映到悬浮球与主按钮。
+    private func refreshState() {
+        let paused = RideRecorder.shared.snapshot.isPaused
+        pauseButton.setTitle(paused ? "继续记录" : "暂停记录", for: .normal)
+        pauseButton.setImage(UIImage(systemName: paused ? "play.fill" : "pause.fill"),
+                             for: .normal)
+        fab.backgroundColor = paused ? Theme.shared.offStatus : Theme.shared.orange
+        fab.layer.shadowColor = (paused ? UIColor.clear : Theme.shared.orange).cgColor
+    }
+
+    /// 文案随当前显示层变化；连接状态变化时也刷新（图标染色）。
+    private func refreshLayerButton() {
+        let title = isShowingCarPlay ? "切回 HUD" : "切到 CarPlay"
+        let icon = isShowingCarPlay ? "map" : "airplayvideo"
+        layerDockButton.setTitle(title, for: .normal)
+        layerDockButton.setImage(UIImage(systemName: icon)?.withRenderingMode(.alwaysTemplate),
+                                 for: .normal)
+        mapSwitchButton.setImage(UIImage(systemName: icon)?.withRenderingMode(.alwaysTemplate),
+                                 for: .normal)
+        mapSwitchButton.tintColor = CarPlayService.shared.isConnected ? Theme.shared.green : .white
+    }
+
+    // MARK: - 实时轨迹
+
+    private func loadExistingTrack() {
+        let points = RideRecorder.shared.currentTrack
+        guard points.count >= 2 else { return }
+        trackCoordinates = points.map {
+            CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
+        }
+        mapView.addOverlay(MKPolyline(coordinates: trackCoordinates, count: trackCoordinates.count))
+        if let last = trackCoordinates.last {
+            mapView.setCenter(last, animated: false)
+        }
+    }
+
+    /// 每个新定位点追加一小段橙色折线，并让地图跟随当前位置。
+    private func append(trackPoint: TrackPoint) {
+        let coordinate = CLLocationCoordinate2D(latitude: trackPoint.latitude,
+                                                 longitude: trackPoint.longitude)
+        if let previous = trackCoordinates.last {
+            let segment = MKPolyline(coordinates: [previous, coordinate], count: 2)
+            mapView.addOverlay(segment)
+        }
+        trackCoordinates.append(coordinate)
+        mapView.setCenter(coordinate, animated: true)
+    }
+
+    func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+        if let polyline = overlay as? MKPolyline {
+            let renderer = MKPolylineRenderer(polyline: polyline)
+            renderer.strokeColor = Theme.shared.orange
+            renderer.lineWidth = 4
+            renderer.lineCap = .round
+            renderer.lineJoin = .round
+            return renderer
+        }
+        return MKOverlayRenderer(overlay: overlay)
+    }
+
+    // MARK: - 交互
+
+    @objc private func toggleDock() {
+        isDockExpanded.toggle()
+        dock.isHidden = false
+        dock.isUserInteractionEnabled = isDockExpanded
+        UIView.animate(withDuration: 0.2, animations: {
+            self.dock.alpha = self.isDockExpanded ? 1 : 0
+            self.dock.transform = self.isDockExpanded
+                ? .identity
+                : CGAffineTransform(translationX: 0, y: 12).scaledBy(x: 0.95, y: 0.95)
+        }, completion: { [weak self] _ in
+            guard let self else { return }
+            self.dock.isHidden = !self.isDockExpanded
+        })
+    }
+
+    @objc private func togglePause() {
+        if RideRecorder.shared.snapshot.isPaused {
+            RideRecorder.shared.resume()
+        } else {
+            RideRecorder.shared.pause()
+        }
+        refreshState()
+    }
+
+    @objc private func toggleLayer() {
+        if isShowingCarPlay { switchToMap() } else { switchToCarPlay() }
+    }
+
+    /// 只在需要显示 CarPlay 时建连；切换层不影响记录器状态。
+    private func switchToCarPlay() {
+        if !CarPlayService.shared.isConnected { CarPlayService.shared.connect() }
+        isShowingCarPlay = true
+        carPlayLayer.isHidden = false
+        carPlayLayer.layer.removeAllAnimations()
+        // 即使 CarPlay 画面铺满，控制层仍压在最上面。
+        [closeButton, statusStack, topPillStack, altitudePill, dock, fab].forEach {
+            view.bringSubviewToFront($0)
+        }
+        UIView.animate(withDuration: 0.25, animations: { self.carPlayLayer.alpha = 1 })
+        refreshLayerButton()
+    }
+
+    /// 仅隐藏 CarPlay 层；不 disconnect、不 pause、不 finish。
+    private func switchToMap() {
+        isShowingCarPlay = false
+        carPlayLayer.layer.removeAllAnimations()
+        UIView.animate(withDuration: 0.25, animations: {
+            self.carPlayLayer.alpha = 0
+        }, completion: { [weak self] _ in
+            guard let self, !self.isShowingCarPlay else { return }
+            self.carPlayLayer.isHidden = true
+        })
+        refreshLayerButton()
+    }
+
+    /// 左上返回：二次确认后丢弃本次记录并回到主页（不切记录 Tab）。
+    @objc private func confirmExit() {
+        let alert = UIAlertController(title: "退出骑行？",
+                                      message: "当前骑行尚未保存，退出后将丢弃本次记录。",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "退出", style: .destructive, handler: { [weak self] _ in
+            RideRecorder.shared.discard()
+            self?.leave(selectRecordsTab: false)
+        }))
+        present(alert, animated: true)
+    }
+
+    /// 保存记录后 dismiss 并切到记录 Tab。
+    @objc private func confirmFinish() {
+        let alert = UIAlertController(title: "结束并保存？",
+                                      message: "将停止记录并生成一条骑行记录。",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "结束并保存", style: .destructive, handler: { [weak self] _ in
+            guard RideRecorder.shared.finish() != nil else { return }
+            self?.leave(selectRecordsTab: true)
+        }))
+        present(alert, animated: true)
+    }
+
+    private func leave(selectRecordsTab: Bool) {
+        let tab = resolvedTabBarController()
+        let completion: () -> Void = { if selectRecordsTab { tab?.selectedIndex = 1 } }
+        if let navigationController, navigationController.viewControllers.count > 1 {
+            navigationController.popViewController(animated: true)
+            completion()
+        } else if presentingViewController != nil {
+            dismiss(animated: true, completion: completion)
+        } else {
+            completion()
+        }
+    }
+
+    private func resolvedTabBarController() -> UITabBarController? {
+        if let tabBarController { return tabBarController }
+        if let tab = presentingViewController?.tabBarController { return tab }
+        if let tab = navigationController?.tabBarController { return tab }
+        return presentingViewController as? UITabBarController
+    }
+
+    // MARK: - 主题与动效
+
+    @objc private func applyTheme() {
+        let theme = Theme.shared
+        // HUD 本身固定黑底，深浅主题只影响取色（胶囊/强调色）。
+        view.overrideUserInterfaceStyle = theme.isDark ? .dark : .light
+        view.backgroundColor = .black
+        statusDot.backgroundColor = theme.orange
+        statusDot.layer.shadowColor = theme.orange.cgColor
+        statusLabel.textColor = theme.orange
+        leanValueLabel.textColor = theme.orange
+        altitudeValueLabel.textColor = theme.chartBlue
+        mapView.tintColor = theme.orange
+        mapView.overlays.compactMap { mapView.renderer(for: $0) as? MKPolylineRenderer }
+            .forEach { $0.strokeColor = theme.orange }
+        pauseButton.backgroundColor = theme.orange
+        pauseButton.layer.borderColor = theme.orange.cgColor
+        finishButton.tintColor = theme.destructive
+        finishButton.setTitleColor(theme.destructive, for: .normal)
+        refreshState()
+        refreshLayerButton()
+    }
+
+    /// 顶部橙色呼吸点。
+    private func startBreathing() {
+        UIView.animate(withDuration: 0.9, delay: 0,
+                       options: [.repeat, .autoreverse, .allowUserInteraction],
+                       animations: { [weak self] in
+            guard let self else { return }
+            self.statusDot.transform = CGAffineTransform(scaleX: 1.7, y: 1.7)
+            self.statusDot.alpha = 0.45
+        })
+    }
+}

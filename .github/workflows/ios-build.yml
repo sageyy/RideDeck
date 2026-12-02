@@ -1,0 +1,48 @@
+name: iOS Build
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 16.2 when available
+        run: |
+          if [ -d "/Applications/Xcode_16.2.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.2.app || true
+          else
+            echo "Xcode_16.2.app not found; using the runner default Xcode."
+          fi
+
+      - name: Generate Xcode project
+        run: python3 Tools/generate_project.py
+
+      - name: Build unsigned iOS Simulator target
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project RideDeck.xcodeproj -scheme RideDeck \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO clean build 2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          echo "::group::xcodebuild errors"
+          grep -E "error:" build.log | head -n 40 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done || true
+          echo "::endgroup::"
+          exit "${status}"
+
+      - name: Upload build log
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xcodebuild-build-log
+          path: build.log
+          if-no-files-found: warn

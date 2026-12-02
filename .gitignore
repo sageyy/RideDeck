@@ -1,0 +1,31 @@
+# Xcode / build outputs
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcuserdatad/
+*.xcscheme.user*
+build.log
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+*.swp
+
+# Local MFi identity and signing material (never commit)
+certificate.p7b
+leaf.cer
+private.x963
+*.p7b
+*.cer
+*.x963
+*.p12
+*.mobileprovision
+*.provisionprofile
+RideDeck/BundledIdentity/
+**/IdentityImport/

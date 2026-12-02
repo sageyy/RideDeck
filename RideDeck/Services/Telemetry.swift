@@ -1,0 +1,113 @@
+import CoreMotion
+import CoreLocation
+
+/// CoreMotion：压弯倾角（attitude roll）与用户加速度 G 值，附带 CMAltimeter 相对海拔。
+final class TelemetryService {
+    static let shared = TelemetryService()
+
+    private let motion = CMMotionManager()
+    private let altimeter = CMAltimeter()
+    private let queue = OperationQueue()
+    private var running = false
+
+    private(set) var lean: Double = 0
+    private(set) var signedLean: Double = 0
+    private(set) var gForce: Double = 0
+    private(set) var relativeAltitude: Double?
+
+    /// 回调参数：倾角（度，取绝对值）、G 值、气压相对海拔（nil 表示不可用）。
+    var onUpdate: ((Double, Double, Double?) -> Void)?
+
+    private init() { queue.maxConcurrentOperationCount = 1 }
+
+    func start() {
+        guard !running else { return }
+        running = true
+        if motion.isDeviceMotionAvailable {
+            motion.deviceMotionUpdateInterval = 1.0 / 20.0
+            motion.startDeviceMotionUpdates(to: queue) { [weak self] motion, _ in
+                guard let self, let motion else { return }
+                let degrees = motion.attitude.roll * 180 / .pi
+                let lean = min(90, max(0, abs(degrees)))
+                let acceleration = motion.userAcceleration
+                let g = sqrt(acceleration.x * acceleration.x +
+                             acceleration.y * acceleration.y +
+                             acceleration.z * acceleration.z)
+                DispatchQueue.main.async {
+                    self.lean = lean
+                    self.signedLean = degrees
+                    self.gForce = g
+                    self.onUpdate?(lean, g, self.relativeAltitude)
+                }
+            }
+        }
+        if CMAltimeter.isRelativeAltitudeAvailable() {
+            altimeter.startRelativeAltitudeUpdates(to: queue) { [weak self] data, _ in
+                guard let self, let data else { return }
+                let meters = data.relativeAltitude.doubleValue
+                DispatchQueue.main.async {
+                    self.relativeAltitude = meters
+                    self.onUpdate?(self.lean, self.gForce, meters)
+                }
+            }
+        }
+    }
+
+    func stop() {
+        running = false
+        motion.stopDeviceMotionUpdates()
+        altimeter.stopRelativeAltitudeUpdates()
+    }
+}
+
+/// CoreLocation：速度、里程、海拔、航向与轨迹点。
+final class LocationService: NSObject, CLLocationManagerDelegate {
+    static let shared = LocationService()
+
+    private let manager = CLLocationManager()
+    private(set) var lastLocation: CLLocation?
+    var onLocation: ((CLLocation) -> Void)?
+    var onAuthorizationChanged: ((CLAuthorizationStatus) -> Void)?
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+        manager.distanceFilter = 3
+        manager.allowsBackgroundLocationUpdates = true
+        manager.pausesLocationUpdatesAutomatically = false
+    }
+
+    var isDenied: Bool {
+        let status = manager.authorizationStatus
+        return status == .denied || status == .restricted
+    }
+
+    func requestAuthorization() {
+        manager.requestWhenInUseAuthorization()
+    }
+
+    func start() {
+        guard !isDenied else { return }
+        manager.startUpdatingLocation()
+    }
+
+    func stop() { manager.stopUpdatingLocation() }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        onAuthorizationChanged?(manager.authorizationStatus)
+        if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
+            manager.startUpdatingLocation()
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else { return }
+        lastLocation = location
+        onLocation?(location)
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        NSLog("RideDeck 定位失败: \(error.localizedDescription)")
+    }
+}

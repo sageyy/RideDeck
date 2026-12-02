@@ -1,0 +1,558 @@
+import UIKit
+import MapKit
+
+/// 骑行详情页：Apple MapKit 轨迹回放 + 数据明细 + 速度/海拔曲线 + 分享。
+/// 既可由记录列表 UINavigationController push，也可被任意页面 present（全屏）。
+final class RideDetailViewController: UIViewController, MKMapViewDelegate {
+
+    private let record: RideRecord
+
+    // MARK: - 顶部栏（系统导航条由调用方隐藏，这里自定义返回/标题/分享）
+
+    private let headerView = UIView()
+    private let backButton = UIButton(type: .custom)
+    private let titleLabel = UIView.rd_label("骑行详情", size: 17, weight: .bold)
+    private let shareButton = UIButton(type: .custom)
+
+    // MARK: - 滚动内容
+
+    private let scrollView = UIScrollView()
+    private let contentStack = UIStackView()
+
+    private let dateMainLabel = UIView.rd_label("", size: 18, weight: .bold)
+    private let dateSubLabel = UIView.rd_label("", size: 13)
+
+    private let mapCard = UIView.rd_card(radius: Theme.mediumRadius)
+    private let mapView = MKMapView()
+    private let mapHintLabel = UIView.rd_label("本次骑行暂无轨迹数据", size: 14,
+                                               weight: .medium, color: Theme.shared.secondaryText)
+
+    private let vehicleNameLabel = UIView.rd_label("", size: 18, weight: .heavy)
+
+    private let heroCard = UIView.rd_card()
+    private let distanceValueLabel = UIView.rd_label("", size: 56, weight: .black,
+                                                     color: Theme.shared.orange)
+    private let distanceUnitLabel = UIView.rd_label("km", size: 18, weight: .semibold)
+    private let distanceCaptionLabel = UIView.rd_label("骑行里程", size: 13)
+
+    private let dataCard = UIView.rd_card()
+    private var dataValueLabels: [UILabel] = []
+    private var dataIconViews: [UIImageView] = []
+    private var secondaryLabels: [UILabel] = []
+    private var separatorViews: [UIView] = []
+    private var leanColumns: [UIView] = []
+    private var chartTitleLabels: [UILabel] = []
+    private let maxLeanLabel = UIView.rd_label("", size: 20, weight: .bold)
+    private let leftLeanLabel = UIView.rd_label("", size: 20, weight: .heavy)
+    private let rightLeanLabel = UIView.rd_label("", size: 20, weight: .heavy)
+
+    private let speedCard = UIView.rd_card(radius: 20)
+    private let altitudeCard = UIView.rd_card(radius: 20)
+    private let speedChart = ChartView()
+    private let altitudeChart = ChartView()
+
+    private let backToListButton = UIButton(type: .custom)
+    private let shareDataButton = UIButton(type: .custom)
+
+    private static let subDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy 年 MM 月 dd 日 HH:mm:ss"
+        return formatter
+    }()
+
+    // MARK: - 生命周期
+
+    init(record: RideRecord) {
+        self.record = record
+        super.init(nibName: nil, bundle: nil)
+        // present 时铺满屏幕；push 时该值不影响导航栈。
+        modalPresentationStyle = .fullScreen
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        setupHeader()
+        setupScroll()
+        buildContent()
+        setupInteractions()
+        configureRecord()
+        applyTheme()
+
+        NotificationCenter.default.addObserver(self,
+                                               selector: #selector(themeChanged),
+                                               name: .rideDeckThemeChanged,
+                                               object: nil)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(true, animated: false)
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    // MARK: - 页面搭建
+
+    private func setupHeader() {
+        view.addSubview(headerView)
+        headerView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            headerView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            headerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            headerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            headerView.heightAnchor.constraint(equalToConstant: 56)
+        ])
+
+        backButton.setImage(UIImage(systemName: "chevron.left")?.withRenderingMode(.alwaysTemplate),
+                            for: .normal)
+        shareButton.setImage(UIImage(systemName: "square.and.arrow.up")?.withRenderingMode(.alwaysTemplate),
+                             for: .normal)
+        [backButton, shareButton].forEach {
+            $0.layer.cornerRadius = 20
+            headerView.addSubview($0)
+            $0.translatesAutoresizingMaskIntoConstraints = false
+        }
+        headerView.addSubview(titleLabel)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.textAlignment = .center
+
+        NSLayoutConstraint.activate([
+            backButton.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: 12),
+            backButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+            backButton.widthAnchor.constraint(equalToConstant: 40),
+            backButton.heightAnchor.constraint(equalToConstant: 40),
+
+            shareButton.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -12),
+            shareButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+            shareButton.widthAnchor.constraint(equalToConstant: 40),
+            shareButton.heightAnchor.constraint(equalToConstant: 40),
+
+            titleLabel.centerXAnchor.constraint(equalTo: headerView.centerXAnchor),
+            titleLabel.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+            titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: backButton.trailingAnchor, constant: 8),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: shareButton.leadingAnchor, constant: -8)
+        ])
+    }
+
+    private func setupScroll() {
+        view.addSubview(scrollView)
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: headerView.bottomAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+
+        contentStack.axis = .vertical
+        contentStack.spacing = 16
+        scrollView.addSubview(contentStack)
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 4),
+            contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 16),
+            contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -16),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -24),
+            contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -32)
+        ])
+    }
+
+    /// 按原型顺序组装：日期 → 地图 → 车辆名 → 里程 → 数据列表 → 两图 → 底部按钮。
+    private func buildContent() {
+        // 日期标题
+        let dateStack = UIStackView(arrangedSubviews: [dateMainLabel, dateSubLabel])
+        dateStack.axis = .vertical
+        dateStack.alignment = .center
+        dateStack.spacing = 4
+        dateMainLabel.textAlignment = .center
+        dateSubLabel.textAlignment = .center
+        secondaryLabels.append(dateSubLabel)
+
+        // 轨迹地图：无轨迹时保留卡片高度，只隐藏 MKMapView 并显示提示。
+        mapView.layer.cornerRadius = Theme.mediumRadius
+        mapView.clipsToBounds = true
+        mapView.delegate = self
+        mapView.pointOfInterestFilter = .excludingAll
+        mapCard.clipsToBounds = true
+        mapCard.rd_fill(with: mapView,
+                        insets: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12))
+        NSLayoutConstraint.activate([
+            mapView.heightAnchor.constraint(equalToConstant: 240)
+        ])
+        mapCard.addSubview(mapHintLabel)
+        mapHintLabel.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            mapHintLabel.centerXAnchor.constraint(equalTo: mapCard.centerXAnchor),
+            mapHintLabel.centerYAnchor.constraint(equalTo: mapCard.centerYAnchor)
+        ])
+        mapHintLabel.isHidden = true
+
+        // 里程大数字
+        vehicleNameLabel.textAlignment = .center
+        let distanceRow = UIStackView(arrangedSubviews: [distanceValueLabel, distanceUnitLabel])
+        distanceRow.axis = .horizontal
+        distanceRow.alignment = .firstBaseline
+        distanceRow.spacing = 6
+        let heroStack = UIStackView(arrangedSubviews: [distanceRow, distanceCaptionLabel])
+        heroStack.axis = .vertical
+        heroStack.alignment = .center
+        heroStack.spacing = 8
+        secondaryLabels.append(distanceUnitLabel)
+        secondaryLabels.append(distanceCaptionLabel)
+        heroCard.rd_fill(with: heroStack,
+                         insets: UIEdgeInsets(top: 30, left: 20, bottom: 30, right: 20))
+
+        // 数据列表
+        dataValueLabels = []
+        let durationLabel = makeDataValueLabel()
+        let averageLabel = makeDataValueLabel()
+        let maxSpeedLabel = makeDataValueLabel()
+        let maxGLabel = makeDataValueLabel()
+        let maxAltitudeLabel = makeDataValueLabel()
+        let gainLabel = makeDataValueLabel()
+
+        let rows: [UIView] = [
+            dataRow(icon: "clock", title: "累计行驶时间", value: durationLabel, unit: "min"),
+            dataRow(icon: "speedometer", title: "平均车速", value: averageLabel, unit: "km/h"),
+            dataRow(icon: "bolt.fill", title: "最高车速", value: maxSpeedLabel, unit: "km/h"),
+            leanRow(),
+            dataRow(icon: "waveform.path.ecg", title: "最大 G 值", value: maxGLabel, unit: "g"),
+            dataRow(icon: "mountain.2.fill", title: "最高海拔", value: maxAltitudeLabel, unit: "m"),
+            dataRow(icon: "mountain.2", title: "累计爬升", value: gainLabel, unit: "m")
+        ]
+        let dataStack = UIStackView()
+        dataStack.axis = .vertical
+        for (index, row) in rows.enumerated() {
+            dataStack.addArrangedSubview(row)
+            if index < rows.count - 1 { dataStack.addArrangedSubview(makeSeparator()) }
+        }
+        dataCard.rd_fill(with: dataStack,
+                         insets: UIEdgeInsets(top: 4, left: 20, bottom: 16, right: 20))
+
+        // 曲线
+        speedCard.rd_fill(with: chartCardContent(title: "速度曲线", unit: "km/h", chart: speedChart),
+                          insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
+        altitudeCard.rd_fill(with: chartCardContent(title: "海拔曲线", unit: "m", chart: altitudeChart),
+                             insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
+
+        // 底部按钮
+        backToListButton.setTitle("返回列表", for: .normal)
+        shareDataButton.setTitle("分享数据", for: .normal)
+        let actions = UIStackView(arrangedSubviews: [backToListButton, shareDataButton])
+        actions.axis = .horizontal
+        actions.distribution = .fillEqually
+        actions.spacing = 12
+        [backToListButton, shareDataButton].forEach {
+            $0.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
+            $0.layer.cornerRadius = Theme.mediumRadius
+            NSLayoutConstraint.activate([$0.heightAnchor.constraint(equalToConstant: 52)])
+        }
+
+        [dateStack, mapCard, vehicleNameLabel, heroCard, dataCard,
+         speedCard, altitudeCard, actions].forEach { contentStack.addArrangedSubview($0) }
+    }
+
+    private func makeDataValueLabel() -> UILabel {
+        let label = UIView.rd_label("", size: 20, weight: .bold)
+        dataValueLabels.append(label)
+        return label
+    }
+
+    private func makeSeparator() -> UIView {
+        let line = UIView()
+        line.backgroundColor = Theme.shared.border
+        line.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            line.heightAnchor.constraint(equalToConstant: 1.0 / UIScreen.main.scale)
+        ])
+        separatorViews.append(line)
+        return line
+    }
+
+    private func dataRow(icon: String, title: String, value: UILabel, unit: String) -> UIView {
+        let iconView = UIImageView(image: UIImage(systemName: icon))
+        iconView.contentMode = .scaleAspectFit
+        dataIconViews.append(iconView)
+
+        let nameLabel = UIView.rd_label(title, size: 15, weight: .semibold)
+        secondaryLabels.append(nameLabel)
+        let left = UIStackView(arrangedSubviews: [iconView, nameLabel])
+        left.axis = .horizontal
+        left.alignment = .center
+        left.spacing = 10
+
+        let unitLabel = UIView.rd_label(unit, size: 13, weight: .semibold,
+                                        color: Theme.shared.secondaryText)
+        secondaryLabels.append(unitLabel)
+        let right = UIStackView(arrangedSubviews: [value, unitLabel])
+        right.axis = .horizontal
+        right.alignment = .firstBaseline
+        right.spacing = 2
+
+        let row = UIStackView(arrangedSubviews: [left, right])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.distribution = .equalSpacing
+        row.isLayoutMarginsRelativeArrangement = true
+        row.layoutMargins = UIEdgeInsets(top: 14, left: 0, bottom: 14, right: 0)
+        NSLayoutConstraint.activate([
+            iconView.widthAnchor.constraint(equalToConstant: 20),
+            iconView.heightAnchor.constraint(equalToConstant: 20)
+        ])
+        return row
+    }
+
+    /// 最大倾斜角行：主数值 + 左倾/右倾分列卡片。
+    private func leanRow() -> UIView {
+        let top = dataRow(icon: "gyroscope", title: "最大倾斜角", value: maxLeanLabel, unit: "°")
+        let details = UIStackView(arrangedSubviews: [
+            leanColumn(title: "左倾", value: leftLeanLabel),
+            leanColumn(title: "右倾", value: rightLeanLabel)
+        ])
+        details.axis = .horizontal
+        details.distribution = .fillEqually
+        details.spacing = 12
+
+        let stack = UIStackView(arrangedSubviews: [top, details])
+        stack.axis = .vertical
+        stack.spacing = 8
+        return stack
+    }
+
+    private func leanColumn(title: String, value: UILabel) -> UIView {
+        let caption = UIView.rd_label(title, size: 12, color: Theme.shared.secondaryText)
+        secondaryLabels.append(caption)
+        let column = UIStackView(arrangedSubviews: [caption, value])
+        column.axis = .vertical
+        column.alignment = .center
+        column.spacing = 4
+        column.layer.cornerRadius = Theme.smallRadius
+        column.isLayoutMarginsRelativeArrangement = true
+        column.layoutMargins = UIEdgeInsets(top: 12, left: 8, bottom: 12, right: 8)
+        leanColumns.append(column)
+        return column
+    }
+
+    private func chartCardContent(title: String, unit: String, chart: ChartView) -> UIView {
+        let titleLabel = UIView.rd_label(title, size: 15, weight: .bold)
+        chartTitleLabels.append(titleLabel)
+        let unitLabel = UIView.rd_label(unit, size: 12, weight: .medium,
+                                        color: Theme.shared.secondaryText)
+        secondaryLabels.append(unitLabel)
+        let header = UIStackView(arrangedSubviews: [titleLabel, unitLabel])
+        header.axis = .horizontal
+        header.alignment = .center
+        header.distribution = .equalSpacing
+
+        let stack = UIStackView(arrangedSubviews: [header, chart])
+        stack.axis = .vertical
+        stack.spacing = 12
+        NSLayoutConstraint.activate([
+            chart.heightAnchor.constraint(equalToConstant: 120)
+        ])
+        return stack
+    }
+
+    private func setupInteractions() {
+        backButton.addTarget(self, action: #selector(closeDetail), for: .touchUpInside)
+        shareButton.addTarget(self, action: #selector(shareData), for: .touchUpInside)
+        backToListButton.addTarget(self, action: #selector(closeDetail), for: .touchUpInside)
+        shareDataButton.addTarget(self, action: #selector(shareData), for: .touchUpInside)
+        backButton.accessibilityLabel = "返回"
+        shareButton.accessibilityLabel = "分享"
+    }
+
+    // MARK: - 数据填充与轨迹回放
+
+    private func configureRecord() {
+        dateMainLabel.text = "\(record.formattedDate) 骑行"
+        dateSubLabel.text = Self.subDateFormatter.string(from: record.date)
+        vehicleNameLabel.text = record.vehicleName
+        distanceValueLabel.text = String(format: "%.1f", record.distance)
+
+        let values = [
+            "\(record.durationMinutes)",
+            String(format: "%.1f", record.averageSpeed),
+            String(format: "%.1f", record.maxSpeed),
+            String(format: "%.2f", record.maxG),
+            "\(Int(record.maxAltitude.rounded()))",
+            "+\(Int(record.elevationGain.rounded()))"
+        ]
+        zip(dataValueLabels, values).forEach { $0.0.text = $0.1 }
+
+        maxLeanLabel.text = "\(Int(record.maxLean.rounded()))"
+        leftLeanLabel.text = "\(Int(record.maxLeftLean.rounded()))°"
+        rightLeanLabel.text = "\(Int(record.maxRightLean.rounded()))°"
+
+        speedChart.values = record.speeds
+        altitudeChart.values = record.altitudes
+        renderRoute()
+    }
+
+    /// 橙色 MKPolyline + 起/终 MKPointAnnotation，按整条轨迹自适应缩放。
+    private func renderRoute() {
+        let coordinates = record.track.map {
+            CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
+        }
+        guard coordinates.count >= 2 else {
+            mapView.isHidden = true
+            mapHintLabel.isHidden = false
+            return
+        }
+        mapView.isHidden = false
+        mapHintLabel.isHidden = true
+
+        mapView.removeOverlays(mapView.overlays)
+        mapView.removeAnnotations(mapView.annotations)
+        mapView.addOverlay(MKPolyline(coordinates: coordinates, count: coordinates.count))
+
+        let start = MKPointAnnotation()
+        start.coordinate = coordinates[0]
+        start.title = "起"
+        let end = MKPointAnnotation()
+        end.coordinate = coordinates[coordinates.count - 1]
+        end.title = "终"
+        let annotations: [MKAnnotation] = [start, end]
+        mapView.addAnnotations(annotations)
+        mapView.showAnnotations(annotations, animated: false)
+
+        // 标注只覆盖首尾；这里再按全部轨迹点计算 region，保证弯道不被裁掉。
+        let latitudes = coordinates.map { $0.latitude }
+        let longitudes = coordinates.map { $0.longitude }
+        guard let minLat = latitudes.min(), let maxLat = latitudes.max(),
+              let minLon = longitudes.min(), let maxLon = longitudes.max() else { return }
+        let center = CLLocationCoordinate2D(latitude: (minLat + maxLat) / 2,
+                                            longitude: (minLon + maxLon) / 2)
+        let span = MKCoordinateSpan(
+            latitudeDelta: min(180, max(0.002, (maxLat - minLat) * 1.35)),
+            longitudeDelta: min(360, max(0.002, (maxLon - minLon) * 1.35))
+        )
+        mapView.setRegion(MKCoordinateRegion(center: center, span: span), animated: false)
+    }
+
+    // MARK: - MKMapViewDelegate
+
+    func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+        if let polyline = overlay as? MKPolyline {
+            let renderer = MKPolylineRenderer(polyline: polyline)
+            renderer.strokeColor = Theme.shared.orange
+            renderer.lineWidth = 5
+            renderer.lineCap = .round
+            renderer.lineJoin = .round
+            return renderer
+        }
+        return MKOverlayRenderer(overlay: overlay)
+    }
+
+    func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+        guard let point = annotation as? MKPointAnnotation else { return nil }
+        let identifier = "RideEndpointAnnotation"
+        let marker = mapView.dequeueReusableAnnotationView(withIdentifier: identifier) as? MKMarkerAnnotationView
+            ?? MKMarkerAnnotationView(annotation: point, reuseIdentifier: identifier)
+        marker.annotation = point
+        marker.glyphText = point.title
+        marker.markerTintColor = point.title == "起" ? Theme.shared.orange : .systemRed
+        marker.canShowCallout = true
+        return marker
+    }
+
+    // MARK: - 交互
+
+    @objc private func closeDetail() {
+        let tab = resolvedTabBarController()
+        if let navigationController, navigationController.viewControllers.count > 1 {
+            navigationController.popViewController(animated: true)
+        } else {
+            dismiss(animated: true)
+        }
+        // 无论 push 还是 present，返回后都切到记录 Tab。
+        tab?.selectedIndex = 1
+    }
+
+    @objc private func shareData() {
+        let summary = """
+        RideDeck 骑行数据
+        日期：\(record.formattedDate)
+        车辆：\(record.vehicleName)
+        里程：\(String(format: "%.2f", record.distance)) km
+        累计行驶时间：\(record.durationMinutes) min
+        平均车速：\(String(format: "%.1f", record.averageSpeed)) km/h
+        最高车速：\(String(format: "%.1f", record.maxSpeed)) km/h
+        最大倾斜角：\(Int(record.maxLean.rounded()))°（左 \(Int(record.maxLeftLean.rounded()))° / 右 \(Int(record.maxRightLean.rounded()))°）
+        最大 G 值：\(String(format: "%.2f", record.maxG)) g
+        最高海拔：\(Int(record.maxAltitude.rounded())) m
+        累计爬升：\(Int(record.elevationGain.rounded())) m
+        """
+        let activity = UIActivityViewController(activityItems: [summary], applicationActivities: nil)
+        // iPhone 上忽略；iPad 指定锚点避免崩溃。
+        if let popover = activity.popoverPresentationController {
+            popover.sourceView = shareDataButton
+            popover.sourceRect = shareDataButton.bounds
+        }
+        present(activity, animated: true)
+    }
+
+    /// 兼容 push / present / 嵌在 Nav 中的 present，找到承载的 TabBar。
+    private func resolvedTabBarController() -> UITabBarController? {
+        if let tabBarController { return tabBarController }
+        if let tab = navigationController?.tabBarController { return tab }
+        if let tab = presentingViewController?.tabBarController { return tab }
+        return presentingViewController as? UITabBarController
+    }
+
+    // MARK: - 主题
+
+    @objc private func themeChanged() { applyTheme() }
+
+    private func applyTheme() {
+        let theme = Theme.shared
+        view.backgroundColor = theme.background
+        headerView.backgroundColor = theme.background
+        titleLabel.textColor = theme.text
+
+        [backButton, shareButton].forEach {
+            $0.backgroundColor = theme.card
+            $0.tintColor = theme.text
+            $0.layer.borderWidth = 1.0 / UIScreen.main.scale
+            $0.layer.borderColor = theme.border.cgColor
+        }
+
+        [mapCard, heroCard, dataCard].forEach { $0.rd_applyCardStyle() }
+        mapCard.layer.cornerRadius = Theme.mediumRadius
+        [speedCard, altitudeCard].forEach { $0.rd_applyCardStyle(radius: 20) }
+
+        dateMainLabel.textColor = theme.text
+        dateSubLabel.textColor = theme.lightText
+        vehicleNameLabel.textColor = theme.text
+        distanceValueLabel.textColor = theme.orange
+        secondaryLabels.forEach { $0.textColor = theme.secondaryText }
+        dataIconViews.forEach { $0.tintColor = theme.secondaryText }
+        separatorViews.forEach { $0.backgroundColor = theme.border }
+        leanColumns.forEach { $0.backgroundColor = theme.background }
+        chartTitleLabels.forEach { $0.textColor = theme.text }
+
+        // 与原型一致：时间/速度绿，倾角/G 橙，海拔/爬升蓝。
+        let dataColors: [UIColor] = [theme.green, theme.green, theme.green,
+                                     theme.orange, theme.blue, theme.blue]
+        zip(dataValueLabels, dataColors).forEach { $0.0.textColor = $0.1 }
+        maxLeanLabel.textColor = theme.orange
+        leftLeanLabel.textColor = theme.orange
+        rightLeanLabel.textColor = theme.orange
+
+        speedChart.lineColor = theme.green
+        altitudeChart.lineColor = theme.chartBlue
+
+        backToListButton.rd_applyCardStyle(radius: Theme.mediumRadius)
+        backToListButton.setTitleColor(theme.text, for: .normal)
+        shareDataButton.backgroundColor = theme.text
+        shareDataButton.layer.borderWidth = 0
+        shareDataButton.layer.shadowOpacity = 0
+        shareDataButton.setTitleColor(theme.background, for: .normal)
+
+        mapView.tintColor = theme.orange
+        mapView.overlays.compactMap { mapView.renderer(for: $0) as? MKPolylineRenderer }
+            .forEach { $0.strokeColor = theme.orange }
+    }
+}

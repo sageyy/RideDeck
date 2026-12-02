@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleDisplayName</key>
+	<string>RideDeck</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>RideDeck</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>location</string>
+		<string>bluetooth-central</string>
+	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>RideDeck 需要位置权限，在骑行中记录速度、里程、海拔与轨迹。</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>RideDeck 需要在后台持续记录骑行轨迹与速度；仅在骑行记录期间使用。</string>
+	<key>NSMotionUsageDescription</key>
+	<string>RideDeck 使用运动与姿态数据计算倾角、G 值和骑行状态。</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>RideDeck 使用蓝牙读取仪表连接状态与设备数据。</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>RideDeck 使用蓝牙与骑行仪表通信。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>RideDeck 使用局域网发现并连接车机投屏与音频服务。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>CarPlay 音频链路可能使用麦克风回传语音，RideDeck 仅在建立音频会话时请求。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>RideDeck 读取相册图片用于车辆照片设置。</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_airplay._tcp</string>
+		<string>_tds-carkit._tcp</string>
+		<string>_carplay-ctrl._tcp</string>
+	</array>
+	<key>NSAllowsLocalNetworking</key>
+	<true/>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+</dict>
+</plist>
