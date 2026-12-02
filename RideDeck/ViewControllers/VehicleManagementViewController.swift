@@ -265,7 +265,8 @@ final class VehicleEditViewController: RDSettingsPageHost,
         let brands = VehicleBrand.allCases
         guard brands.indices.contains(sender.selectedSegmentIndex) else { return }
         draft.brand = brands[sender.selectedSegmentIndex]
-        // 品牌决定是否显示手把按键分组。
+        // 品牌决定是否显示手把按键分组；先收起键盘，页面才会立即重建。
+        view.endEditing(true)
         reloadPage()
     }
 
