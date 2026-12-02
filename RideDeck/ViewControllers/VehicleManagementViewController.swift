@@ -164,7 +164,10 @@ final class VehicleEditViewController: RDSettingsPageHost,
     private var awaitingWiFiReturn = false
     private var awaitingBluetoothReturn = false
     private var readingWiFi = false
-    private var wifiReadRetried = false
+    /// 本次绑定 Wi-Fi 已读取的次数，用于 0.5/1.2/2.0 秒的分级重试。
+    private var wifiReadAttempt = 0
+    /// 是否已经为读取 Wi-Fi 名称请求过临时精确位置（每次进入绑定流程只请求一次）。
+    private var requestedFullAccuracy = false
     private var learningAlert: UIAlertController?
 
     init(vehicle: Vehicle?) {
@@ -369,6 +372,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
     }
 
     private func beginHandlebarLearning(_ key: HandlebarKey) {
+        log("[手把] 开始学习 \(key.title)")
         HandlebarKeyService.shared.beginLearning(key)
         let alert = UIAlertController(title: "学习\(key.title)",
                                       message: "请按下手把上的\(key.title)。\n如果按键在 iPhone 上表现为音量或播放控制，会在这里被记录。",
@@ -387,31 +391,44 @@ final class VehicleEditViewController: RDSettingsPageHost,
 
     /// 打开系统 Wi-Fi 列表；返回 App 时自动读取当前网络并提示输入密码。
     private func bindWiFiFromSystem() {
-        let status = CLLocationManager().authorizationStatus
+        let manager = CLLocationManager()
+        let status = manager.authorizationStatus
+        let precise = manager.accuracyAuthorization != .reducedAccuracy
+        log("[Wi-Fi] 绑定请求：定位 \(describe(status))，\(precise ? "精确位置" : "大致位置")")
         switch status {
         case .denied, .restricted:
-            showAlert("定位权限未开启",
-                      "读取当前 Wi-Fi 名称需要定位权限。请到“设置 → 隐私与安全性 → 定位服务”允许 RideDeck，再重试。")
+            showWiFiManualAlert(title: "定位权限未开启",
+                                message: "读取当前 Wi-Fi 名称需要定位权限，iOS 14 起还要求“精确位置”。请到“设置 → 隐私与安全性 → 定位服务”允许 RideDeck，或直接手动填写 Wi-Fi 名称。")
             return
         case .notDetermined:
             LocationService.shared.requestAuthorization()
-            showAlert("需要定位权限", "允许定位后才能读取当前 Wi-Fi 名称；允许后请再点一次“绑定 Wi-Fi”。")
+            showAlert("需要定位权限",
+                      "允许定位后才能读取当前 Wi-Fi 名称；允许后请再点一次“绑定 Wi-Fi”，也可以直接手动填写。")
             return
         default:
             break
         }
+        if !precise {
+            log("[Wi-Fi] 定位仅“大致位置”，可能读不到 Wi-Fi 名称")
+        }
         awaitingWiFiReturn = true
+        wifiReadAttempt = 0
+        requestedFullAccuracy = false
         openSystemSettings("App-Prefs:root=WIFI")
     }
 
     /// 打开系统蓝牙列表；返回 App 时扫描附近设备供选择。
     private func bindBluetoothFromSystem() {
+        log("[蓝牙] 打开系统蓝牙设置页")
         awaitingBluetoothReturn = true
         openSystemSettings("App-Prefs:root=Bluetooth")
     }
 
     @objc private func appDidBecomeActive() {
-        if awaitingWiFiReturn { readCurrentWiFi() }
+        if awaitingWiFiReturn {
+            log("[Wi-Fi] 已回到 App，开始读取当前网络")
+            readCurrentWiFi()
+        }
         if awaitingBluetoothReturn {
             awaitingBluetoothReturn = false
             scanBluetoothDevices()
@@ -420,9 +437,11 @@ final class VehicleEditViewController: RDSettingsPageHost,
 
     private func openSystemSettings(_ path: String) {
         guard let url = URL(string: path) else { return }
+        log("[系统] 打开设置页 \(path)")
         UIApplication.shared.open(url, options: [:]) { [weak self] opened in
             guard !opened else { return }
             DispatchQueue.main.async {
+                self?.log("[系统] 无法直接打开设置页 \(path)")
                 self?.showAlert("请手动打开系统设置",
                                 "系统不允许直接跳转，请前往“设置 → 无线局域网 / 蓝牙”完成连接，再回到 RideDeck 重新点一次。")
             }
@@ -432,31 +451,99 @@ final class VehicleEditViewController: RDSettingsPageHost,
     private func readCurrentWiFi() {
         guard !readingWiFi else { return }
         readingWiFi = true
+        wifiReadAttempt += 1
+        let manager = CLLocationManager()
+        let auth = manager.authorizationStatus
+        let precise = manager.accuracyAuthorization != .reducedAccuracy
+        if !precise, !requestedFullAccuracy,
+           auth == .authorizedWhenInUse || auth == .authorizedAlways {
+            requestedFullAccuracy = true
+            log("[Wi-Fi] 请求临时精确定位，用于读取 Wi-Fi 名称")
+            LocationService.shared.requestTemporaryFullAccuracy(purposeKey: "WiFiName")
+        }
+        log("[Wi-Fi] 第 \(wifiReadAttempt) 次读取当前网络（定位 \(describe(auth))，\(precise ? "精确位置" : "大致位置")）")
         NEHotspotNetwork.fetchCurrent { [weak self] network in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.readingWiFi = false
-                self.awaitingWiFiReturn = false
-                guard let ssid = network?.ssid, !ssid.isEmpty else {
-                    // 刚从系统设置切回来时，网络信息可能还没就绪，给一次短暂重试。
-                    if !self.wifiReadRetried {
-                        self.wifiReadRetried = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
-                            self?.readCurrentWiFi()
-                        }
-                        return
-                    }
-                    self.wifiReadRetried = false
-                    self.showAlert("未读取到 Wi-Fi 名称",
-                                   "请确认手机已连上 Wi-Fi、定位权限已允许；然后重新点“绑定 Wi-Fi”。")
+                if let ssid = network?.ssid, !ssid.isEmpty {
+                    self.awaitingWiFiReturn = false
+                    self.wifiReadAttempt = 0
+                    self.log("[Wi-Fi] 读取成功：\(ssid)")
+                    self.wifiSSIDField.text = ssid
+                    self.draft.wifiSSID = ssid
+                    self.promptWiFiPassword(ssid)
                     return
                 }
-                self.wifiReadRetried = false
-                self.wifiSSIDField.text = ssid
-                self.draft.wifiSSID = ssid
-                self.promptWiFiPassword(ssid)
+                let reason = self.wifiReadFailureReason(auth: auth, precise: precise)
+                self.log("[Wi-Fi] 第 \(self.wifiReadAttempt) 次读取为空：\(reason)")
+                // 刚从系统设置切回来时网络信息可能还没就绪，分级重试三次。
+                if self.awaitingWiFiReturn, self.wifiReadAttempt < 3 {
+                    let delay = [0.5, 1.2, 2.0][min(self.wifiReadAttempt - 1, 2)]
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                        self?.readCurrentWiFi()
+                    }
+                    return
+                }
+                self.awaitingWiFiReturn = false
+                self.wifiReadAttempt = 0
+                self.showWiFiManualAlert(title: "未读取到 Wi-Fi 名称", message: reason)
             }
         }
+    }
+
+    private func wifiReadFailureReason(auth: CLAuthorizationStatus, precise: Bool) -> String {
+        switch auth {
+        case .denied, .restricted:
+            return "定位权限未开启。请到“设置 → 隐私与安全性 → 定位服务”允许 RideDeck，或手动填写 Wi-Fi 名称。"
+        case .notDetermined:
+            return "还没有允许定位。允许定位后重试，或手动填写 Wi-Fi 名称。"
+        default:
+            break
+        }
+        if !precise {
+            return "定位只有“大致位置”，iOS 不允许读取 Wi-Fi 名称。请在定位设置里打开“精确位置”，或手动填写。"
+        }
+        return "手机可能没有连上 Wi-Fi，或当前签名缺少 Wi-Fi 信息权限（Access WiFi Information）。请确认已连上仪表热点，或手动填写。"
+    }
+
+    /// 读不到名称时的兜底：允许手动填写，或去开启精确定位后重试。
+    private func showWiFiManualAlert(title: String, message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "手动填写", style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.log("[Wi-Fi] 用户选择手动填写 Wi-Fi 名称")
+            self.reloadPage()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                self?.wifiSSIDField.becomeFirstResponder()
+            }
+        })
+        alert.addAction(UIAlertAction(title: "重新读取", style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.awaitingWiFiReturn = true
+            self.wifiReadAttempt = 0
+            self.readCurrentWiFi()
+        })
+        alert.addAction(UIAlertAction(title: "打开定位设置", style: .default) { [weak self] _ in
+            self?.openSystemSettings("App-Prefs:root=PRIVACY&path=LOCATION")
+        })
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func describe(_ status: CLAuthorizationStatus) -> String {
+        switch status {
+        case .authorizedAlways: return "始终允许"
+        case .authorizedWhenInUse: return "使用期间允许"
+        case .denied: return "已拒绝"
+        case .restricted: return "受限制"
+        case .notDetermined: return "未决定"
+        @unknown default: return "未知"
+        }
+    }
+
+    private func log(_ message: String) {
+        DiagnosticLogStore.shared.append(message)
     }
 
     private func promptWiFiPassword(_ ssid: String) {
@@ -476,6 +563,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
             self.wifiPasswordField.text = password
             self.draft.wifiSSID = ssid
             self.draft.wifiPassword = password
+            self.log("[Wi-Fi] 已保存到车辆：\(ssid)，密码 \(password.isEmpty ? "空" : "已填写")")
             self.reloadPage()
         })
         present(alert, animated: true)
@@ -483,8 +571,10 @@ final class VehicleEditViewController: RDSettingsPageHost,
 
     private func scanBluetoothDevices() {
         bluetoothHintLabel.text = "正在扫描附近的蓝牙设备…"
+        log("[蓝牙] 开始扫描附近设备")
         InstrumentBluetoothService.shared.scanForBinding { [weak self] devices in
             guard let self else { return }
+            self.log("[蓝牙] 扫描结束：\(devices.count) 台")
             self.bluetoothHintLabel.text = devices.isEmpty
                 ? "未发现设备：请确认仪表已开机、蓝牙权限已允许。" : "已发现 \(devices.count) 台，点“绑定蓝牙”可重新扫描。"
             guard !devices.isEmpty else { return }
@@ -515,6 +605,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
 
     @objc private func save() {
         guard syncDraftFromFields(), storePendingImage() else { return }
+        log("[车辆] 保存 \(draft.name)：Wi-Fi \(draft.wifiSSID ?? "无")，蓝牙 \(draft.bluetoothName ?? "无")，品牌 \(draft.brand?.displayName ?? "未选")")
         if isNew { VehicleStore.shared.add(draft) } else { VehicleStore.shared.update(draft) }
         navigationController?.popViewController(animated: true)
     }

@@ -65,7 +65,7 @@ final class DiagnosticLogStore {
     /// Keep the on-disk session log bounded. Export already tail-truncates, so trimming the
     /// oldest bytes loses nothing that would be shown to the user.
     private var writtenBytesSinceTrim = 0
-    private static let trimCheckBytes = 256 * 1024
+    private static let trimCheckBytes = 64 * 1024
     private static let maxLogBytes = 2 * 1024 * 1024
     private static let keptLogBytes = 1 * 1024 * 1024
 
@@ -95,6 +95,9 @@ final class DiagnosticLogStore {
         fileManager.createFile(atPath: currentURL.path, contents: nil)
         handle = try? FileHandle(forWritingTo: currentURL)
         writeLocked("[session] \(sessionHeader())")
+        writeLocked(String(format: "[log] 单文件上限 %.0f MB，超出后保留最近 %.0f MB；崩溃报告最多 20 份",
+                           Double(Self.maxLogBytes) / 1024 / 1024,
+                           Double(Self.keptLogBytes) / 1024 / 1024))
         pruneCrashReportsLocked()
         lock.unlock()
     }
@@ -158,10 +161,22 @@ final class DiagnosticLogStore {
         return "[CarWithin] version=\(version) build=\(build) device=\(model) iOS=\(UIDevice.current.systemVersion) time=\(timestamp())"
     }
 
-    func currentLogText() -> String {
+    func currentLogText(limit: Int = 0) -> String {
         lock.lock()
         defer { lock.unlock() }
-        return tail(readTextLocked(currentURL))
+        let text = readTextLocked(currentURL)
+        return limit > 0 ? tail(text, limit: limit) : text
+    }
+
+    /// 设置页展示用：当前日志体积与硬上限。
+    func logSizeDescription() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        let bytes = (try? fileManager.attributesOfItem(atPath: currentURL.path)[.size] as? NSNumber)?.intValue ?? 0
+        return String(format: "%.0f KB（超过 %.0f MB 自动保留最近 %.0f MB）",
+                      Double(bytes) / 1024,
+                      Double(Self.maxLogBytes) / 1024 / 1024,
+                      Double(Self.keptLogBytes) / 1024 / 1024)
     }
 
     func previousLogText() -> String {

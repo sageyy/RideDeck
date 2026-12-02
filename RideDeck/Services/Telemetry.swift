@@ -110,6 +110,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.requestWhenInUseAuthorization()
     }
 
+    /// iOS 14+：定位为「大致位置」时请求一次临时精确位置，读取 Wi-Fi 名称需要它。
+    func requestTemporaryFullAccuracy(purposeKey: String) {
+        manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: purposeKey)
+    }
+
     func setBackgroundRecordingEnabled(_ enabled: Bool) {
         manager.allowsBackgroundLocationUpdates = enabled
     }

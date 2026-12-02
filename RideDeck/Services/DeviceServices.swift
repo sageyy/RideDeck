@@ -143,7 +143,7 @@ final class InstrumentWiFiService {
     var onStatus: ((Bool, String) -> Void)?
 
     var ssid: String {
-        get { UserDefaults.standard.string(forKey: ssidKey) ?? "RideDeck_Dashboard" }
+        get { UserDefaults.standard.string(forKey: ssidKey) ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: ssidKey) }
     }
 
@@ -155,29 +155,38 @@ final class InstrumentWiFiService {
     func configure(ssid: String, password: String) {
         self.ssid = ssid
         self.password = password
+        DiagnosticLogStore.shared.append("[Wi-Fi] 仪表网络已配置：\(ssid.isEmpty ? "未填写名称（沿用当前网络）" : ssid)，密码 \(password.isEmpty ? "空" : "已填写")")
     }
 
     func toggle() {
         if isConnected {
+            DiagnosticLogStore.shared.append("[Wi-Fi] 断开仪表网络 \(ssid)")
             NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid)
             update(false, "Wi-Fi未连")
-        } else {
-            let configuration = password.isEmpty
-                ? NEHotspotConfiguration(ssid: ssid)
-                : NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
-            configuration.joinOnce = false
-            NEHotspotConfigurationManager.shared.apply(configuration) { [weak self] error in
-                DispatchQueue.main.async {
-                    if let error {
-                        self?.update(false, "Wi-Fi连接失败")
-                        NSLog("RideDeck Wi-Fi 连接失败: \(error.localizedDescription)")
-                    } else {
-                        self?.update(true, "Wi-Fi已连")
-                    }
+            return
+        }
+        guard !ssid.isEmpty else {
+            DiagnosticLogStore.shared.append("[Wi-Fi] 未配置仪表 Wi-Fi 名称，跳过自动加入")
+            update(false, "Wi-Fi未配置")
+            return
+        }
+        let configuration = password.isEmpty
+            ? NEHotspotConfiguration(ssid: ssid)
+            : NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
+        configuration.joinOnce = false
+        DiagnosticLogStore.shared.append("[Wi-Fi] 请求加入仪表网络 \(ssid)")
+        NEHotspotConfigurationManager.shared.apply(configuration) { [weak self] error in
+            DispatchQueue.main.async {
+                if let error {
+                    DiagnosticLogStore.shared.append("[Wi-Fi] 加入 \(ssid) 失败：\(error.localizedDescription)")
+                    self?.update(false, "Wi-Fi连接失败")
+                } else {
+                    DiagnosticLogStore.shared.append("[Wi-Fi] 已加入 \(ssid)")
+                    self?.update(true, "Wi-Fi已连")
                 }
             }
-            update(false, "Wi-Fi连接中")
         }
+        update(false, "Wi-Fi连接中")
     }
 
     private func update(_ connected: Bool, _ text: String) {

@@ -92,6 +92,8 @@ final class SettingsViewController: RDSettingsPageHost {
     private let backgroundSwitch = UISwitch()
     private let rightHandDriveSwitch = UISwitch()
     private let carPlayAudioSwitch = UISwitch()
+    private let followScreenSwitch = UISwitch()
+    private let autoStartSwitch = UISwitch()
     private let appearanceMenu = ChoiceMenu(items: ["跟随系统", "白天", "夜间"])
     private let resolutionMenu = ChoiceMenu(items: ["480P", "720P", "1080P"])
     private var identityReady = false
@@ -114,6 +116,8 @@ final class SettingsViewController: RDSettingsPageHost {
         backgroundSwitch.addTarget(self, action: #selector(backgroundChanged(_:)), for: .valueChanged)
         rightHandDriveSwitch.addTarget(self, action: #selector(rightHandDriveChanged(_:)), for: .valueChanged)
         carPlayAudioSwitch.addTarget(self, action: #selector(carPlayAudioChanged(_:)), for: .valueChanged)
+        followScreenSwitch.addTarget(self, action: #selector(followScreenChanged(_:)), for: .valueChanged)
+        autoStartSwitch.addTarget(self, action: #selector(autoStartChanged(_:)), for: .valueChanged)
         appearanceMenu.addTarget(self, action: #selector(appearanceChanged(_:)), for: .valueChanged)
         resolutionMenu.addTarget(self, action: #selector(resolutionChanged(_:)), for: .valueChanged)
         identityReady = (try? AccessoryIdentityStore.load()) != nil
@@ -165,7 +169,7 @@ final class SettingsViewController: RDSettingsPageHost {
                 .info("Wi-Fi 预设", current.wifiSSID ?? "未设置"),
                 .info("蓝牙绑定", current.bluetoothName ?? "未设置")
             ]),
-            SettingsSection("输出与投屏", [
+            SettingsSection("输出与投屏", footer: "跟随车机：按车机浏览器上报的屏幕尺寸自动调整画面，画面上限只限制最大分辨率。", [
                 .action("当前输出",
                         icon: ("airplayvideo", theme.orange),
                         detail: { CarPlayService.shared.statusMessage }) {
@@ -174,12 +178,15 @@ final class SettingsViewController: RDSettingsPageHost {
                 .page("输出设置", icon: ("slider.horizontal.3", .systemGray)) {
                     RDOutputSettingsViewController()
                 },
-                .control("CarPlay 画面", icon: ("rectangle.on.rectangle", .systemGreen), resolutionMenu),
+                .control("跟随车机分辨率", icon: ("rectangle.on.rectangle.angled", .systemBlue), followScreenSwitch),
+                .info("当前画布", CarPlayService.shared.displayDescription),
+                .control("画面上限", icon: ("rectangle.on.rectangle", .systemGreen), resolutionMenu),
                 .control("CarPlay 外观", icon: ("circle.lefthalf.filled", .systemIndigo), appearanceMenu),
                 .control("CarPlay 声音", icon: ("speaker.wave.2", .systemOrange), carPlayAudioSwitch),
                 .control("驾驶位", icon: ("steeringwheel", .systemTeal), rightHandDriveSwitch)
             ]),
-            SettingsSection("启动与后台", footer: "RideDeck 不会在启动时自动拉起 CarPlay；投屏只由主页按钮和骑行 HUD 手动触发。", [
+            SettingsSection("启动与后台", footer: "“打开 App 自动启动”会在启动后自动执行一次一键启动；车辆或连接未配置时只记录日志，不弹引导。", [
+                .control("打开 App 自动启动", icon: ("bolt.fill", .systemYellow), autoStartSwitch),
                 .control("锁屏与后台继续记录", icon: ("lock.fill", .systemPurple), backgroundSwitch),
                 .control("骑行实时轨迹", icon: ("map", theme.green), liveTrackSwitch),
                 .info("实时轨迹说明", settings.liveTrackEnabled ? "已开启：骑行中绘制轨迹" : "已关闭：骑行中不采样轨迹")
@@ -210,6 +217,8 @@ final class SettingsViewController: RDSettingsPageHost {
         backgroundSwitch.setOn(settings.backgroundRecording, animated: false)
         rightHandDriveSwitch.setOn(settings.rightHandDrive, animated: false)
         carPlayAudioSwitch.setOn(settings.carPlayAudioEnabled, animated: false)
+        followScreenSwitch.setOn(settings.followDashboardScreen, animated: false)
+        autoStartSwitch.setOn(settings.autoStartOnLaunch, animated: false)
         appearanceMenu.selectedSegmentIndex = settings.carPlayAppearance
         resolutionMenu.selectedSegmentIndex = settings.resolutionIndex
     }
@@ -253,6 +262,16 @@ final class SettingsViewController: RDSettingsPageHost {
         SettingsStore.shared.carPlayAudioEnabled = sender.isOn
     }
 
+    @objc private func followScreenChanged(_ sender: UISwitch) {
+        SettingsStore.shared.followDashboardScreen = sender.isOn
+        reloadPage()
+    }
+
+    @objc private func autoStartChanged(_ sender: UISwitch) {
+        SettingsStore.shared.autoStartOnLaunch = sender.isOn
+        DiagnosticLogStore.shared.append("[设置] 打开 App 自动启动：\(sender.isOn ? "开" : "关")")
+    }
+
     @objc private func appearanceChanged(_ sender: ChoiceMenu) {
         SettingsStore.shared.carPlayAppearance = sender.selectedSegmentIndex
         CarPlayService.shared.setNightMode(from: sender.selectedSegmentIndex)
@@ -293,6 +312,7 @@ final class SettingsViewController: RDSettingsPageHost {
 final class RDOutputSettingsViewController: RDSettingsPageHost {
     private let resolutionMenu = ChoiceMenu(items: ["480P", "720P", "1080P"])
     private let audioSwitch = UISwitch()
+    private let followSwitch = UISwitch()
 
     init() { super.init(title: "输出设置") }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -301,14 +321,18 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         super.viewDidLoad()
         resolutionMenu.selectedSegmentIndex = SettingsStore.shared.resolutionIndex
         audioSwitch.setOn(SettingsStore.shared.carPlayAudioEnabled, animated: false)
+        followSwitch.setOn(SettingsStore.shared.followDashboardScreen, animated: false)
         resolutionMenu.addTarget(self, action: #selector(resolutionChanged(_:)), for: .valueChanged)
         audioSwitch.addTarget(self, action: #selector(audioChanged(_:)), for: .valueChanged)
+        followSwitch.addTarget(self, action: #selector(followChanged(_:)), for: .valueChanged)
     }
 
     override func buildSections() -> [SettingsSection] {
         [
-            SettingsSection("投屏输出", footer: "设置仅影响下一次连接。", [
-                .control("画面", icon: ("rectangle.on.rectangle", Theme.shared.green), resolutionMenu),
+            SettingsSection("投屏输出", footer: "设置仅影响下一次连接。跟随车机时，画面上限用于限制最大分辨率。", [
+                .control("跟随车机分辨率", icon: ("rectangle.on.rectangle.angled", .systemBlue), followSwitch),
+                .info("当前画布", CarPlayService.shared.displayDescription),
+                .control("画面上限", icon: ("rectangle.on.rectangle", Theme.shared.green), resolutionMenu),
                 .control("声音", icon: ("speaker.wave.2", .systemOrange), audioSwitch),
                 .info("当前状态", CarPlayService.shared.statusMessage)
             ])
@@ -317,9 +341,15 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
 
     @objc private func resolutionChanged(_ sender: ChoiceMenu) {
         SettingsStore.shared.resolutionIndex = sender.selectedSegmentIndex
+        reloadPage()
     }
 
     @objc private func audioChanged(_ sender: UISwitch) {
         SettingsStore.shared.carPlayAudioEnabled = sender.isOn
+    }
+
+    @objc private func followChanged(_ sender: UISwitch) {
+        SettingsStore.shared.followDashboardScreen = sender.isOn
+        reloadPage()
     }
 }

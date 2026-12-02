@@ -34,6 +34,7 @@ final class LogViewController: RDSettingsPageHost {
                 .view(logView)
             ]),
             SettingsSection("操作", [
+                .info("日志大小", DiagnosticLogStore.shared.logSizeDescription()),
                 .info("最近崩溃", DiagnosticLogStore.shared.latestCrashSummary()),
                 .action("复制日志",
                         icon: ("doc.on.doc.fill", theme.blue),
@@ -65,7 +66,8 @@ final class LogViewController: RDSettingsPageHost {
     }
 
     private func refreshLogText() {
-        let text = DiagnosticLogStore.shared.currentLogText()
+        // 界面只渲染最近一段：文件本身有 2 MB 上限，这里再限一次，避免大日志卡住主线程。
+        let text = DiagnosticLogStore.shared.currentLogText(limit: 40_000)
         logView.text = text.isEmpty ? "暂无日志。" : text
         if !text.isEmpty {
             let location = max(0, text.utf16.count - 1)

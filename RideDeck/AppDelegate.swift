@@ -6,9 +6,22 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         DiagnosticLogStore.shared.startSession()
         CrashReporter.install()
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
+        DiagnosticLogStore.shared.append("[启动] App 启动 version=\(version)，自动启动=\(SettingsStore.shared.autoStartOnLaunch ? "开" : "关")")
         // 首次启动时若 Documents/IdentityImport 里有证书，自动导入到 Keychain，CarPlay 才能启动。
         if (try? AccessoryIdentityStore.load()) == nil {
-            _ = try? AccessoryIdentityStore.importFromDocuments()
+            if (try? AccessoryIdentityStore.loadFromBundle()) == nil {
+                do {
+                    _ = try AccessoryIdentityStore.importFromDocuments()
+                    DiagnosticLogStore.shared.append("[启动] 已从 Documents/IdentityImport 导入 MFi 身份")
+                } catch {
+                    DiagnosticLogStore.shared.append("[启动] 未找到 MFi 身份：\(error.localizedDescription)")
+                }
+            } else {
+                DiagnosticLogStore.shared.append("[启动] 使用 App 内置的 MFi 身份")
+            }
+        } else {
+            DiagnosticLogStore.shared.append("[启动] 使用 Keychain 中的 MFi 身份")
         }
         RideRecorder.shared.prepare()
         LocationService.shared.setBackgroundRecordingEnabled(SettingsStore.shared.backgroundRecording)

@@ -51,6 +51,11 @@
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>RideDeck 需要位置权限，在骑行中记录速度、里程、海拔与轨迹。</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>WiFiName</key>
+		<string>iOS 只有获得精确位置时才允许读取当前 Wi-Fi 名称，用于把仪表热点自动填入车辆。</string>
+	</dict>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>RideDeck 需要在后台持续记录骑行轨迹与速度；仅在骑行记录期间使用。</string>
 	<key>NSMotionUsageDescription</key>

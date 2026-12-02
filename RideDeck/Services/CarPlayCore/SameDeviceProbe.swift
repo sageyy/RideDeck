@@ -66,7 +66,20 @@ final class SameDeviceProbe {
         stage(CWL("CarPlay 控制连接已建立，正在协商会话"))
     }
     private func requestSession(_ configuration: ReceiverConfiguration) throws {
-        let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
+        // 未绑定 Wi-Fi 名称时不要伪造一个 SSID：省略 wireless 组，iOS 会沿用手机当前网络。
+        var wifi: AccessoryMessages.WiFi?
+        if configuration.ssid.isEmpty {
+            stage(CWL("未绑定 Wi-Fi 名称，沿用手机当前网络"))
+        } else {
+            do {
+                wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid,
+                                                  password: configuration.password,
+                                                  channel: configuration.wifiChannel)
+            } catch {
+                stage(CWL("Wi-Fi 参数无效（名称 {1}），改用手机当前网络",
+                          [String(describing: configuration.ssid)]))
+            }
+        }
         try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
             deviceID: configuration.deviceID, wifi: wifi))
     }

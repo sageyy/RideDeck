@@ -16,6 +16,8 @@ final class SettingsStore {
         static let carPlayAudio = "ridedeck.settings.carPlayAudio"
         static let carPlayAppearance = "ridedeck.settings.carPlayAppearance"
         static let resolution = "ridedeck.settings.resolution"
+        static let followDashboardScreen = "ridedeck.settings.followDashboardScreen"
+        static let autoStartOnLaunch = "ridedeck.settings.autoStartOnLaunch"
     }
 
     private let defaults = UserDefaults.standard
@@ -28,7 +30,9 @@ final class SettingsStore {
             Key.rightHandDrive: false,
             Key.carPlayAudio: true,
             Key.carPlayAppearance: 0,
-            Key.resolution: 1
+            Key.resolution: 1,
+            Key.followDashboardScreen: true,
+            Key.autoStartOnLaunch: false
         ])
     }
 
@@ -78,6 +82,19 @@ final class SettingsStore {
         case 2: return (1920, 1080)
         default: return (1280, 720)
         }
+    }
+
+    /// 与 CarWithin 的「跟随车机」一致：用浏览器接收页上报的屏幕尺寸作为画布，
+    /// `resolution` 退化为最高分辨率上限。关闭后固定使用 `resolution`。
+    var followDashboardScreen: Bool {
+        get { defaults.bool(forKey: Key.followDashboardScreen) }
+        set { set(newValue, Key.followDashboardScreen) }
+    }
+
+    /// 打开 App 后自动执行一次「一键启动」。
+    var autoStartOnLaunch: Bool {
+        get { defaults.bool(forKey: Key.autoStartOnLaunch) }
+        set { set(newValue, Key.autoStartOnLaunch) }
     }
 
     private func set(_ value: Any, _ key: String) {

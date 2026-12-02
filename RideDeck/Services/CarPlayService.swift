@@ -1,7 +1,7 @@
 import UIKit
 
 /// CarPlay 会话封装：复用 CarWithin 已验证的会话/投屏/触控核心，
-/// 生命周期完全由主页投屏卡片与骑行 HUD 手动触发，App 启动不会自动拉起会话。
+/// 生命周期完全由主页投屏卡片、骑行 HUD、设置页或（开启后）启动时自动触发。
 final class CarPlayService {
     static let shared = CarPlayService()
 
@@ -11,31 +11,64 @@ final class CarPlayService {
     private var configuration: ReceiverConfiguration?
     private var surface: H264Surface?
 
+    /// 最近一条接收器/探测日志；失败提示直接引用它，避免只说“连接失败”。
+    private var lastReceiverLog = "无"
+    private var sessionActive = false
+    private var restarting = false
+    private var adaptationWork: DispatchWorkItem?
+
+    /// 最近一次车机上报的屏幕（「跟随车机」的依据）。
+    private(set) var currentScreen: CarScreen?
+
     private(set) var isConnected = false
     private(set) var statusMessage = "未连接"
     /// 最近一次启动失败的原因；主页据此给出明确提示，不再“点了没反应”。
     private(set) var lastError: String?
     var onStatus: ((Bool, String) -> Void)?
 
+    private func log(_ message: String) {
+        lastReceiverLog = message
+        DiagnosticLogStore.shared.append("[CarPlay] \(message)")
+    }
+
     private init() {
         receiver.onLog = { [weak self] message in
+            self?.lastReceiverLog = message
             DiagnosticLogStore.shared.append(message)
         }
         receiver.onControlConnected = { [weak self] in
-            self?.update(true, "已连接")
+            guard let self else { return }
+            self.log("CarPlay 控制连接已建立")
+            self.update(true, "已连接")
         }
         receiver.onCarPlayDisconnected = { [weak self] in
+            guard let self else { return }
+            self.log("CarPlay 会话已断开")
             HandlebarKeyService.shared.setCarPlayActive(false)
-            self?.update(false, "CarPlay 已断开")
+            self.update(false, "CarPlay 已断开")
         }
         receiver.onFailure = { [weak self] in
+            guard let self else { return }
             HandlebarKeyService.shared.setCarPlayActive(false)
-            self?.lastError = "连接失败，请查看日志"
-            self?.update(false, "连接失败，请查看日志")
+            self.sessionActive = false
+            self.fail("连接失败：\(self.lastReceiverLog)")
         }
-        receiver.onVideoOutputState = { [weak self] state in
-            DiagnosticLogStore.shared.append("投屏输出：\(state)")
-            _ = self
+        receiver.onVideoOutputState = { state in
+            DiagnosticLogStore.shared.append("[投屏] \(state)")
+        }
+        receiver.onBrowserDisplay = { [weak self] display, viewer in
+            self?.browserReported(display, viewer: viewer)
+        }
+        // 同机 iAP2 探测是真正决定“能不能连上”的一环，逐条落到日志里。
+        probe.onLog = { message in
+            DiagnosticLogStore.shared.append("[iAP2] \(message)")
+        }
+        probe.onFinished = { [weak self] message in
+            guard let self else { return }
+            self.log("iAP2 探测结束：\(message)")
+            if !self.isConnected {
+                self.fail(message)
+            }
         }
     }
 
@@ -58,42 +91,57 @@ final class CarPlayService {
         return surface!
     }
 
-    func connect() {
-        lastError = nil
-        do {
-            identity = try AccessoryIdentityStore.load()
-        } catch {
-            do { identity = try AccessoryIdentityStore.loadFromBundle() }
-            catch {
-                fail("缺少 MFi 身份，无法连接")
-                DiagnosticLogStore.shared.append("RideDeck MFi 身份不可用：\(error.localizedDescription)")
-                return
-            }
-        }
-        guard let identity else { return }
+    // MARK: - 连接
 
-        let address = ReceiverConfiguration.wifiIPv4Address() ?? ReceiverConfiguration.localIPv4Addresses().first ?? "127.0.0.1"
+    func connect() {
+        // 重复点按或 HUD/主页同时触发时，先停掉旧会话，否则 9888/7000 会 Address already in use。
+        if sessionActive {
+            log("检测到已有会话，先停止再重启")
+            teardown()
+        }
+        lastError = nil
+        lastReceiverLog = "无"
+
+        guard let identity = loadIdentity() else { return }
+        self.identity = identity
+
+        let settings = SettingsStore.shared
+        let wifiAddress = ReceiverConfiguration.wifiIPv4Address()
+        let others = ReceiverConfiguration.localIPv4Addresses()
+        log("本机地址：Wi-Fi \(wifiAddress ?? "无")；其他 \(others.isEmpty ? "无" : others.joined(separator: ", "))")
+        guard let address = wifiAddress else {
+            fail("尚未连接 Wi-Fi：请先在系统设置连接仪表热点或同一局域网，再回到 RideDeck 重试")
+            log("没有可用的 Wi-Fi 地址，CarPlay 会话无法让车机回连")
+            return
+        }
+
+        currentScreen = settings.followDashboardScreen ? CarScreenStore.preferred() : nil
+        let plan = displayPlan(for: currentScreen)
         var config = ReceiverConfiguration(name: "RideDeck",
                                            address: address,
                                            ssid: InstrumentWiFiService.shared.ssid,
                                            password: InstrumentWiFiService.shared.password,
                                            port: 7000,
                                            deviceID: ReceiverConfiguration.persistentDeviceID())
-        let settings = SettingsStore.shared
-        let resolution = settings.resolution
-        config.width = resolution.width
-        config.height = resolution.height
+        config.width = plan.width
+        config.height = plan.height
+        config.maxFPS = plan.fps
         config.videoOutputPort = 9888
         config.secureVideoOutputPort = 9889
         config.browserAudio = settings.carPlayAudioEnabled
         config.audioEnabled = settings.carPlayAudioEnabled
         config.rightHandDrive = settings.rightHandDrive
         do {
-            try config.validate(requiresLocalAddress: false)
+            try config.validate(requiresLocalAddress: true)
         } catch {
+            log("配置校验失败：\(error.localizedDescription)")
             fail(error.localizedDescription)
             return
         }
+        let source = settings.followDashboardScreen ? "跟随车机" : "固定分辨率"
+        let ssidText = config.ssid.isEmpty ? "未绑定（沿用当前网络）" : config.ssid
+        log("画布 \(config.width)×\(config.height)@\(config.maxFPS)，来源 \(source)，地址 \(address)，RTSP \(config.port)，投屏 \(config.videoOutputPort ?? 0)/\(config.secureVideoOutputPort ?? 0)，Wi-Fi 名称 \(ssidText)，音频 \(config.audioEnabled ? "开" : "关")")
+
         configuration = config
         update(false, "正在连接")
         _ = screenView
@@ -102,27 +150,130 @@ final class CarPlayService {
         receiver.onListening = { [weak self] port in
             guard let self, var live = self.configuration else { return }
             live.port = port
+            self.log("RTSP 监听端口 \(port)，开始本机 iAP2 探测")
             self.probe.start(configuration: live, identity: identity)
         }
         receiver.onVideo = { [weak self] data, codec in
             guard let self, let surface = self.surface else { return }
             try? surface.enqueue(accessUnit: data, codec: codec)
         }
+        sessionActive = true
         receiver.start(configuration: config, identity: identity)
         setNightMode(from: settings.carPlayAppearance)
         HandlebarKeyService.shared.setCarPlayActive(true)
     }
 
     func disconnect() {
-        probe.stop()
-        receiver.stop()
-        surface?.reset()
-        HandlebarKeyService.shared.setCarPlayActive(false)
+        log("手动断开")
+        teardown()
         lastError = nil
         update(false, "未连接")
     }
 
-    func toggle() { isConnected ? disconnect() : connect() }
+    func toggle() {
+        isConnected ? disconnect() : connect()
+    }
+
+    private func teardown() {
+        adaptationWork?.cancel()
+        adaptationWork = nil
+        probe.stop()
+        receiver.stop()
+        surface?.reset()
+        sessionActive = false
+        HandlebarKeyService.shared.setCarPlayActive(false)
+    }
+
+    private func loadIdentity() -> AccessoryIdentity? {
+        if let stored = try? AccessoryIdentityStore.load() {
+            log("使用 Keychain 中的 MFi 身份")
+            return stored
+        }
+        do {
+            let bundled = try AccessoryIdentityStore.loadFromBundle()
+            log("使用 App 内置的 MFi 身份")
+            return bundled
+        } catch {
+            log("MFi 身份不可用：\(error.localizedDescription)")
+            fail("缺少 MFi 身份，无法连接")
+            return nil
+        }
+    }
+
+    // MARK: - 跟随车机分辨率
+
+    /// 与 CarWithin 的 `planDisplay` 一致：先取车机上报尺寸，再按上限面积等比缩到偶数像素。
+    private func displayPlan(for screen: CarScreen?) -> (width: Int, height: Int, fps: Int) {
+        let settings = SettingsStore.shared
+        let cap = settings.resolution
+        var width = cap.width
+        var height = cap.height
+        if settings.followDashboardScreen, let screen {
+            width = screen.width
+            height = screen.height
+        }
+        let scale = min(1.0,
+                        (Double(cap.width * cap.height) / Double(max(width * height, 1))).squareRoot(),
+                        3840.0 / Double(max(width, height)))
+        width = max(320, Int(Double(width) * scale) / 2 * 2)
+        height = max(320, Int(Double(height) * scale) / 2 * 2)
+        var fps = 60
+        if let screen, screen.refreshHz > 0, screen.refreshHz < 45 { fps = 30 }
+        return (width, height, fps)
+    }
+
+    /// 车机浏览器上报屏幕后，等刷新率等字段稳定再决定是否重启。
+    private func browserReported(_ display: BrowserDisplay?, viewer: UUID?) {
+        guard let display else { return }
+        let screen = CarScreenStore.record(display)
+        currentScreen = screen
+        log("车机屏幕上报 \(screen.title)（像素比 \(String(format: "%g", display.devicePixelRatio))，\(display.fullscreen ? "全屏" : "窗口")，H.265 \(display.supportsH265 ? "可硬解" : "不可硬解")）")
+        guard SettingsStore.shared.followDashboardScreen, sessionActive, !restarting else { return }
+        scheduleAdaptation()
+    }
+
+    private func scheduleAdaptation() {
+        adaptationWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.adaptToScreen() }
+        adaptationWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    private func adaptToScreen() {
+        guard SettingsStore.shared.followDashboardScreen, sessionActive,
+              let screen = currentScreen, let live = configuration, !restarting else { return }
+        let plan = displayPlan(for: screen)
+        // 4% 以内视为四舍五入或浏览器地址栏变化，不重启。
+        func near(_ a: Int, _ b: Int) -> Bool { abs(a - b) * 25 <= max(a, b) }
+        let sizeChanged = !(near(plan.width, live.width) && near(plan.height, live.height))
+        let fpsChanged = plan.fps != live.maxFPS
+        guard sizeChanged || fpsChanged else { return }
+        restart(reason: "跟随车机 \(live.width)×\(live.height)@\(live.maxFPS) → \(plan.width)×\(plan.height)@\(plan.fps)")
+    }
+
+    private func restart(reason: String) {
+        guard !restarting else { return }
+        restarting = true
+        log("重启会话：\(reason)")
+        teardown()
+        update(false, "正在按车机屏幕重连")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self else { return }
+            self.restarting = false
+            self.connect()
+        }
+    }
+
+    /// 设置页展示用：当前会话或将要使用的画布尺寸。
+    var displayDescription: String {
+        if let config = configuration {
+            return "\(config.width)×\(config.height)@\(config.maxFPS)"
+        }
+        let plan = displayPlan(for: SettingsStore.shared.followDashboardScreen ? CarScreenStore.preferred() : nil)
+        return "\(plan.width)×\(plan.height)@\(plan.fps)"
+    }
+
+    // MARK: - 手把按键
 
     /// 手把按键动作入口：无动作直接忽略，退出 CarPlay 断开本机会话，其余转成 HID 控制。
     /// 映射按当前车辆保存（见 `Vehicle.handlebarAction(for:)`）。

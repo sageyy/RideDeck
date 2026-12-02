@@ -65,6 +65,8 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let dashLayer = CAShapeLayer()
     /// 从配置页返回主页后继续“一键启动”的引导。
     private var resumeStartAfterSetup = false
+    /// 启动时自动执行过一键启动后不再重复。
+    private var didAutoStart = false
 
     // MARK: - 最近骑行
 
@@ -111,6 +113,17 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 self?.startOneTap()
             }
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard SettingsStore.shared.autoStartOnLaunch, !didAutoStart else { return }
+        didAutoStart = true
+        DiagnosticLogStore.shared.append("[启动] 已开启“打开 App 自动启动”，0.8 秒后尝试连接")
+        // 等 Tab 转场结束再启动，避免和首帧渲染抢资源。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            self?.startOneTapFlow(automatic: true)
         }
     }
 
@@ -476,13 +489,21 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     @objc private func toggleWiFi() { InstrumentWiFiService.shared.toggle() }
 
     /// 一键启动：先检查车辆与连接配置，缺什么就引导去补；都就绪后再拉起链路与 CarPlay。
-    @objc private func startOneTap() {
+    @objc private func startOneTap() { startOneTapFlow(automatic: false) }
+
+    /// 一键启动：先补齐车辆/连接/手把配置，再真正连接。
+    /// `automatic` 为真时（设置里开启启动自动连接）只记录缺失项，不弹引导打断用户。
+    private func startOneTapFlow(automatic: Bool) {
         guard !CarPlayService.shared.isConnected else {
+            DiagnosticLogStore.shared.append("[启动] 已连接，本次点击视为断开")
             CarPlayService.shared.disconnect()
             return
         }
         let vehicle = VehicleStore.shared.selectedVehicle
+        DiagnosticLogStore.shared.append("[启动] 开始（\(automatic ? "自动" : "手动")）：车辆 \(vehicle.name)，品牌 \(vehicle.brand?.displayName ?? "未选")，Wi-Fi \(vehicle.wifiSSID ?? "无")，蓝牙 \(vehicle.bluetoothName ?? "无")")
         if !isVehicleConfigured(vehicle) {
+            DiagnosticLogStore.shared.append("[启动] 车辆尚未配置，停在车辆引导")
+            guard !automatic else { return }
             presentSetupGuide(title: "先添加并配置车辆",
                               message: "当前还是预置车型“\(vehicle.name)”，还没有绑定任何仪表。先添加你的车辆，选好品牌并绑定仪表 Wi-Fi / 蓝牙。",
                               actionTitle: "去配置车辆",
@@ -491,6 +512,8 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             return
         }
         if !hasConnectionBinding(vehicle) {
+            DiagnosticLogStore.shared.append("[启动] 没有 Wi-Fi/蓝牙绑定，停在绑定引导")
+            guard !automatic else { return }
             presentSetupGuide(title: "先绑定仪表连接",
                               message: "“\(vehicle.name)”还没有绑定 Wi-Fi 或蓝牙。点“去绑定连接”，在车辆页用系统设置连接仪表网络。",
                               actionTitle: "去绑定连接",
@@ -499,6 +522,8 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             return
         }
         if vehicle.isCfmoto && !vehicle.hasLearnedHandlebarKey {
+            DiagnosticLogStore.shared.append("[启动] 春风车型未学习手把按键，停在手把引导")
+            guard !automatic else { return }
             presentSetupGuide(title: "学习手把按键",
                               message: "“\(vehicle.name)”是春风车型，还没有学习手把按键。去车辆页逐个点“学习”并按下手把按键，学会后手把就能控制投屏。",
                               actionTitle: "去学习手把按键",
@@ -538,26 +563,35 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     /// 配置就绪后的实际启动：套用绑定并启动 CarPlay。
     private func performStart(_ vehicle: Vehicle) {
         if let ssid = vehicle.wifiSSID, !ssid.isEmpty, !InstrumentWiFiService.shared.isConnected {
+            DiagnosticLogStore.shared.append("[启动] 请求加入仪表 Wi-Fi \(ssid)")
             InstrumentWiFiService.shared.configure(ssid: ssid, password: vehicle.wifiPassword ?? "")
             InstrumentWiFiService.shared.toggle()
+        } else if let ssid = vehicle.wifiSSID, !ssid.isEmpty {
+            DiagnosticLogStore.shared.append("[启动] 仪表 Wi-Fi 已连接：\(ssid)")
         }
         if let name = vehicle.bluetoothName, !name.isEmpty, !InstrumentBluetoothService.shared.isConnected {
+            DiagnosticLogStore.shared.append("[启动] 请求连接仪表蓝牙 \(name)")
             InstrumentBluetoothService.shared.configure(name: name, identifier: vehicle.bluetoothIdentifier)
             InstrumentBluetoothService.shared.toggle()
+        } else if let name = vehicle.bluetoothName, !name.isEmpty {
+            DiagnosticLogStore.shared.append("[启动] 仪表蓝牙已连接：\(name)")
         }
+        DiagnosticLogStore.shared.append("[启动] 调用 CarPlay 连接")
         CarPlayService.shared.connect()
         refreshCarPlay()
         // connect() 里缺少身份/配置时会立刻失败；稍等一拍再提示，避免和状态刷新打架。
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, !CarPlayService.shared.isConnected,
                   let error = CarPlayService.shared.lastError else { return }
+            DiagnosticLogStore.shared.append("[启动] 启动失败：\(error)")
             self.presentStartFailure(error)
         }
     }
 
     private func presentStartFailure(_ message: String) {
+        let hint = message.contains("身份") ? "\n\n可在“设置 → 关于与诊断 → 导入 MFi 身份”中导入证书后重试。" : ""
         let alert = UIAlertController(title: "无法启动 CarPlay",
-                                      message: message + "\n\n如提示缺少身份，可在“设置 → 关于与诊断 → 导入 MFi 身份”中导入证书后重试。",
+                                      message: message + hint,
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "好", style: .default))
         alert.addAction(UIAlertAction(title: "查看日志", style: .default) { [weak self] _ in
