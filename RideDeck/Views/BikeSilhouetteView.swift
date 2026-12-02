@@ -42,7 +42,7 @@ final class BikeSilhouetteView: UIView {
         let scale = min(rect.width / canvas.width, rect.height / canvas.height)
         strokeColor = Theme.shared.text.withAlphaComponent(Theme.shared.isDark ? 0.9 : 0.85)
 
-        context.save()
+        context.saveGState()
         context.translateBy(x: rect.midX, y: rect.midY)
         context.scaleBy(x: scale, y: scale)
         context.translateBy(x: -canvas.width / 2, y: -canvas.height / 2)
@@ -54,7 +54,7 @@ final class BikeSilhouetteView: UIView {
         case .adv:     drawADV()
         }
 
-        context.restore()
+        context.restoreGState()
     }
 
     // MARK: - 绘图原语

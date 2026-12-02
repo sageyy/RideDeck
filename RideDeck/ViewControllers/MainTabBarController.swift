@@ -126,7 +126,7 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
     private func applyTheme() {
         let theme = Theme.shared
         tabBar.isTranslucent = true
-        tabBar.setBackgroundImage(UIImage(), for: .default)
+        tabBar.backgroundImage = UIImage()
         tabBar.shadowImage = UIImage()
         tabBar.backgroundColor = theme.navBackground
         tabBar.tintColor = theme.text
