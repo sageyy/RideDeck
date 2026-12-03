@@ -53,7 +53,8 @@ final class ChartView: UIView {
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === scrubGesture else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
         let velocity = scrubGesture.velocity(in: self)
-        return abs(velocity.x) > abs(velocity.y)
+        let direction = velocity == .zero ? scrubGesture.translation(in: self) : velocity
+        return abs(direction.x) > abs(direction.y)
     }
 
     @objc private func scrub(_ gesture: UIPanGestureRecognizer) {

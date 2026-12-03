@@ -381,6 +381,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         let titleLabel = UIView.rd_label(title, size: 15, weight: .bold)
         chartTitleLabels.append(titleLabel)
         let unitLabel = UIView.rd_label(unit, size: 14, weight: .semibold)
+        chartTitleLabels.append(unitLabel)
         unitLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
         unitLabel.textAlignment = .right
         unitLabel.isAccessibilityElement = false
