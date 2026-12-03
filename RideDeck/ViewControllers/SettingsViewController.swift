@@ -91,14 +91,9 @@ final class SettingsViewController: RDSettingsPageHost {
     private let liveTrackSwitch = UISwitch()
     private let autoJoinWiFiSwitch = UISwitch()
     private let backgroundSwitch = UISwitch()
-    private let rightHandDriveSwitch = UISwitch()
-    private let carPlayAudioSwitch = UISwitch()
-    private let followScreenSwitch = UISwitch()
     private let autoStartSwitch = UISwitch()
     private let keepAliveSwitch = UISwitch()
     private let autoReconnectSwitch = UISwitch()
-    private let appearanceMenu = ChoiceMenu(items: ["跟随系统", "白天", "夜间"])
-    private let resolutionMenu = ChoiceMenu(items: ReceiverConfiguration.resolutions.map(\.label))
     private var identityReady = false
 
     init() { super.init(title: "设置") }
@@ -117,14 +112,9 @@ final class SettingsViewController: RDSettingsPageHost {
         liveTrackSwitch.addTarget(self, action: #selector(liveTrackChanged(_:)), for: .valueChanged)
         autoJoinWiFiSwitch.addTarget(self, action: #selector(autoJoinWiFiChanged(_:)), for: .valueChanged)
         backgroundSwitch.addTarget(self, action: #selector(backgroundChanged(_:)), for: .valueChanged)
-        rightHandDriveSwitch.addTarget(self, action: #selector(rightHandDriveChanged(_:)), for: .valueChanged)
-        carPlayAudioSwitch.addTarget(self, action: #selector(carPlayAudioChanged(_:)), for: .valueChanged)
-        followScreenSwitch.addTarget(self, action: #selector(followScreenChanged(_:)), for: .valueChanged)
         autoStartSwitch.addTarget(self, action: #selector(autoStartChanged(_:)), for: .valueChanged)
         keepAliveSwitch.addTarget(self, action: #selector(keepAliveChanged(_:)), for: .valueChanged)
         autoReconnectSwitch.addTarget(self, action: #selector(autoReconnectChanged(_:)), for: .valueChanged)
-        appearanceMenu.addTarget(self, action: #selector(appearanceChanged(_:)), for: .valueChanged)
-        resolutionMenu.addTarget(self, action: #selector(resolutionChanged(_:)), for: .valueChanged)
         identityReady = (try? AccessoryIdentityStore.load()) != nil || (try? AccessoryIdentityStore.loadFromBundle()) != nil
 
         NotificationCenter.default.addObserver(self,
@@ -174,7 +164,7 @@ final class SettingsViewController: RDSettingsPageHost {
                 .info("Wi-Fi 预设", current.wifiSSID ?? "未设置"),
                 .info("蓝牙绑定", current.bluetoothName ?? "未设置")
             ]),
-            SettingsSection("输出与投屏", footer: "跟随车机：按车机浏览器上报的屏幕尺寸自动调整画面，画面上限只限制最大分辨率。", [
+            SettingsSection("输出与投屏", footer: "每辆车保存自己的输出方式、仪表 IP、画面和声音，切换车辆后自动读取。", [
                 .action("当前输出",
                         icon: ("airplayvideo", theme.orange),
                         detail: { CarPlayService.shared.statusMessage }) {
@@ -183,15 +173,10 @@ final class SettingsViewController: RDSettingsPageHost {
                 .page("蚂蚁 ANT BMS", icon: ("battery.100", .systemGreen)) {
                     CarPlayService.shared.bms.settingsPage()
                 },
-                .page("输出设置", icon: ("slider.horizontal.3", .systemGray)) {
-                    RDOutputSettingsViewController()
-                },
-                .control("跟随车机分辨率", icon: ("rectangle.on.rectangle.angled", .systemBlue), followScreenSwitch),
-                .info("当前画布", CarPlayService.shared.displayDescription),
-                .control("画面上限", icon: ("rectangle.on.rectangle", .systemGreen), resolutionMenu),
-                .control("CarPlay 外观", icon: ("circle.lefthalf.filled", .systemIndigo), appearanceMenu),
-                .control("CarPlay 声音", icon: ("speaker.wave.2", .systemOrange), carPlayAudioSwitch),
-                .control("驾驶位", icon: ("steeringwheel", .systemTeal), rightHandDriveSwitch)
+                .page("当前车辆的输出设置", icon: ("slider.horizontal.3", .systemGray),
+                      detail: { SettingsStore.shared.vehicleOutput.effectiveOutput.title }) {
+                    RDOutputSettingsViewController(vehicle: current)
+                }
             ]),
             SettingsSection("启动与后台", footer: "“打开 App 自动启动”会在启动后自动执行一次一键启动；车辆或连接未配置时只记录日志，不弹引导。", [
                 .control("打开 App 自动启动", icon: ("bolt.fill", .systemYellow), autoStartSwitch),
@@ -225,14 +210,9 @@ final class SettingsViewController: RDSettingsPageHost {
         liveTrackSwitch.setOn(settings.liveTrackEnabled, animated: false)
         autoJoinWiFiSwitch.setOn(settings.autoJoinDashboardWiFi, animated: false)
         backgroundSwitch.setOn(settings.backgroundRecording, animated: false)
-        rightHandDriveSwitch.setOn(settings.rightHandDrive, animated: false)
-        carPlayAudioSwitch.setOn(settings.carPlayAudioEnabled, animated: false)
-        followScreenSwitch.setOn(settings.followDashboardScreen, animated: false)
         autoStartSwitch.setOn(settings.autoStartOnLaunch, animated: false)
         keepAliveSwitch.setOn(settings.keepAliveCarPlay, animated: false)
         autoReconnectSwitch.setOn(settings.autoReconnectCarPlay, animated: false)
-        appearanceMenu.selectedSegmentIndex = settings.carPlayAppearance
-        resolutionMenu.selectedSegmentIndex = settings.resolutionIndex
     }
 
     /// 输入框结束编辑或点击连接时把配置写入服务，避免离开页面丢失输入。
@@ -270,19 +250,6 @@ final class SettingsViewController: RDSettingsPageHost {
         LocationService.shared.setBackgroundRecordingEnabled(sender.isOn)
     }
 
-    @objc private func rightHandDriveChanged(_ sender: UISwitch) {
-        SettingsStore.shared.rightHandDrive = sender.isOn
-    }
-
-    @objc private func carPlayAudioChanged(_ sender: UISwitch) {
-        SettingsStore.shared.carPlayAudioEnabled = sender.isOn
-    }
-
-    @objc private func followScreenChanged(_ sender: UISwitch) {
-        SettingsStore.shared.followDashboardScreen = sender.isOn
-        reloadPage()
-    }
-
     @objc private func autoStartChanged(_ sender: UISwitch) {
         SettingsStore.shared.autoStartOnLaunch = sender.isOn
         DiagnosticLogStore.shared.append("[设置] 打开 App 自动启动：\(sender.isOn ? "开" : "关")")
@@ -296,15 +263,6 @@ final class SettingsViewController: RDSettingsPageHost {
     @objc private func autoReconnectChanged(_ sender: UISwitch) {
         SettingsStore.shared.autoReconnectCarPlay = sender.isOn
         DiagnosticLogStore.shared.append("[设置] 断开后自动重连：\(sender.isOn ? "开" : "关")")
-    }
-
-    @objc private func appearanceChanged(_ sender: ChoiceMenu) {
-        SettingsStore.shared.carPlayAppearance = sender.selectedSegmentIndex
-        CarPlayService.shared.setNightMode(from: sender.selectedSegmentIndex)
-    }
-
-    @objc private func resolutionChanged(_ sender: ChoiceMenu) {
-        SettingsStore.shared.resolutionIndex = sender.selectedSegmentIndex
     }
 
     @objc private func statusChanged(_ notification: Notification) {
@@ -336,6 +294,13 @@ final class SettingsViewController: RDSettingsPageHost {
 
 /// 输出设置子页：对应 CarWithin 的“输出设置”入口，但只保留 RideDeck 可用的投屏选项。
 final class RDOutputSettingsViewController: RDSettingsPageHost {
+    private let vehicle: Vehicle
+    private let store: VehicleOutputSettings
+    private let resolutionMenu = ChoiceMenu(items: ReceiverConfiguration.resolutions.map(\.label))
+    private let appearanceMenu = ChoiceMenu(items: ["跟随系统", "白天", "夜间"])
+    private let followScreenSwitch = UISwitch()
+    private let audioSwitch = UISwitch()
+    private let rightHandDriveSwitch = UISwitch()
     private let modeMenu = ChoiceMenu(items: DashboardOutput.allCases.map(\.title))
     private let connectionMenu = ChoiceMenu(items: ["本机 CarPlay", "iPad 接收模式", "发送到 iPad"])
     private let iconMenu = ChoiceMenu(items: ReceiverConfiguration.iconSizes.map(\.title))
@@ -351,16 +316,21 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     private let httpsSwitch = UISwitch()
     private let touchesSwitch = UISwitch()
     private let airPlayPicker = AVRoutePickerView()
-    private var store: SettingsStore { .shared }
     private var service: CarPlayService { .shared }
 
-    init() { super.init(title: "输出设置") }
+    private var isCurrentVehicle: Bool { vehicle.id == VehicleStore.shared.selectedVehicle.id }
+
+    init(vehicle: Vehicle) {
+        self.vehicle = vehicle
+        self.store = VehicleOutputSettings(vehicle: vehicle)
+        super.init(title: "车辆输出设置")
+    }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         for menu in [modeMenu, connectionMenu, iconMenu, aspectMenu, audioMenu, pxcMenu,
-                     performanceMenu, zeehoFPSMenu, zeehoVideoMenu, zeehoCanvasMenu] {
+                     performanceMenu, zeehoFPSMenu, zeehoVideoMenu, zeehoCanvasMenu, resolutionMenu, appearanceMenu] {
             menu.addTarget(self, action: #selector(selectionChanged(_:)), for: .valueChanged)
         }
         addressField.keyboardType = .numbersAndPunctuation
@@ -368,8 +338,9 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         portField.keyboardType = .numberPad
         addressField.addTarget(self, action: #selector(saveAddress), for: .editingDidEnd)
         portField.addTarget(self, action: #selector(savePort), for: .editingDidEnd)
-        httpsSwitch.addTarget(self, action: #selector(switchChanged(_:)), for: .valueChanged)
-        touchesSwitch.addTarget(self, action: #selector(switchChanged(_:)), for: .valueChanged)
+        for toggle in [httpsSwitch, touchesSwitch, followScreenSwitch, audioSwitch, rightHandDriveSwitch] {
+            toggle.addTarget(self, action: #selector(switchChanged(_:)), for: .valueChanged)
+        }
         airPlayPicker.prioritizesVideoDevices = true
         airPlayPicker.tintColor = .systemBlue
         NSLayoutConstraint.activate([airPlayPicker.widthAnchor.constraint(equalToConstant: 40),
@@ -395,23 +366,28 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
 
     override func buildSections() -> [SettingsSection] {
         let mode = store.effectiveOutput
-        let rows: [SettingsRow] = [
-            .action(service.isRunning ? "停止 CarPlay" : "启动 CarPlay", detail: { [weak self] in self?.service.statusMessage }) { [weak self] in
-                guard let self else { return }
-                self.view.endEditing(true); self.service.toggle()
-            },
-            .action("全屏查看 / 控制") { [weak self] in
-                let page = RDCarPlayDisplayViewController()
-                page.modalPresentationStyle = .fullScreen
-                self?.present(page, animated: true)
-            },
+        var rows: [SettingsRow] = [
+            .info("设置车辆", vehicle.name),
             .control("连接模式", connectionMenu),
             .control("输出方式", modeMenu),
-            .info("实际输出", mode.title),
-            .info("当前画布", service.displayDescription),
-            .action("输出状态", detail: { [weak self] in self?.service.outputStatus }) {}
+            .info("实际输出", mode.title)
         ]
-        var sections = [SettingsSection("CarPlay", footer: "投屏参数在下次启动时生效。传到 iPad 时，两台设备必须在同一 Wi-Fi 上。", rows)]
+        if isCurrentVehicle {
+            rows += [
+                .action("启动 / 停止 CarPlay", detail: { [weak self] in self?.service.statusMessage }) { [weak self] in
+                    guard let self else { return }
+                    self.view.endEditing(true); self.service.toggle()
+                },
+                .action("全屏查看 / 控制") { [weak self] in
+                    let page = RDCarPlayDisplayViewController()
+                    page.modalPresentationStyle = .fullScreen
+                    self?.present(page, animated: true)
+                },
+                .info("当前画布", service.displayDescription),
+                .action("输出状态", detail: { [weak self] in self?.service.outputStatus }) {}
+            ]
+        }
+        var sections = [SettingsSection("CarPlay", footer: "仅保存到这辆车，下次连接时生效。发送到 iPad 时，两台设备必须在同一 Wi-Fi 上。", rows)]
         if store.connectionMode == 2 {
             var targets: [SettingsRow] = [.action("重新搜索 iPad") { [weak self] in self?.service.discoverReceivers() }]
             if service.remoteTargets.isEmpty { targets.append(.info("接收端", "等待发现；请先在 iPad 上启动接收")) }
@@ -427,21 +403,30 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
             return sections
         }
         sections.append(SettingsSection("画面与音频", [
-            .control("固定画面比例", aspectMenu), .control("CarPlay 图标大小", iconMenu), .control("音频路由", audioMenu)
+            .control("跟随车机分辨率", followScreenSwitch),
+            .control("画面上限", resolutionMenu),
+            .control("固定画面比例", aspectMenu),
+            .control("CarPlay 图标大小", iconMenu),
+            .control("CarPlay 外观", appearanceMenu),
+            .control("右侧驾驶位", rightHandDriveSwitch),
+            .control("CarPlay 声音", audioSwitch),
+            .control("音频路由", audioMenu)
         ]))
         if mode == .browser || mode == .airPlay {
             var rows: [SettingsRow] = [.field("HTTP 端口", portField, placeholder: "9888")]
             if mode == .browser {
                 rows += [.control("启用 HTTPS", httpsSwitch), .control("浏览器性能", performanceMenu),
                          .control("显示触点", touchesSwitch),
-                         .action("复制浏览器地址", detail: { [weak self] in self?.service.browserURL?.absoluteString ?? "启动后可用" }) { [weak self] in
-                             UIPasteboard.general.string = self?.service.browserURL?.absoluteString
-                         },
-                         .page("HTTPS 证书与域名") { RDHTTPSSettingsViewController() },
-                         .action("复制 HTTPS 证书安装页") { [weak self] in
-                             UIPasteboard.general.string = self?.service.browserURL?.appendingPathComponent("https-setup").absoluteString
-                         }]
-            } else { rows.append(.control("选择 AirPlay 设备", airPlayPicker)) }
+                         .page("共享 HTTPS 证书与域名") { RDHTTPSSettingsViewController() }]
+                if isCurrentVehicle {
+                    rows += [.action("复制浏览器地址", detail: { [weak self] in self?.service.browserURL?.absoluteString ?? "启动后可用" }) { [weak self] in
+                                 UIPasteboard.general.string = self?.service.browserURL?.absoluteString
+                             },
+                             .action("复制 HTTPS 证书安装页") { [weak self] in
+                                 UIPasteboard.general.string = self?.service.browserURL?.appendingPathComponent("https-setup").absoluteString
+                             }]
+                }
+            } else if isCurrentVehicle { rows.append(.control("选择 AirPlay 设备", airPlayPicker)) }
             sections.append(SettingsSection(mode.title, footer: "HTTPS 使用本机证书，浏览器接收端须信任证书后才能使用 WebCodecs。", rows))
         }
         if mode.instrument || mode == .carLife || mode == .carLink {
@@ -456,6 +441,11 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     }
 
     private func syncFields() {
+        resolutionMenu.selectedSegmentIndex = store.resolutionIndex
+        appearanceMenu.selectedSegmentIndex = store.carPlayAppearance
+        followScreenSwitch.isOn = store.followDashboardScreen
+        audioSwitch.isOn = store.carPlayAudioEnabled
+        rightHandDriveSwitch.isOn = store.rightHandDrive
         modeMenu.selectedSegmentIndex = store.dashboardOutput.rawValue
         connectionMenu.selectedSegmentIndex = store.connectionMode
         iconMenu.selectedSegmentIndex = store.iconSizeIndex
@@ -487,6 +477,8 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
             store.connectionMode = index
             if index == 2 { service.discoverReceivers() }
             else { service.stopDiscoveringReceivers() }
+        case resolutionMenu: store.resolutionIndex = index
+        case appearanceMenu: store.carPlayAppearance = index
         case iconMenu: store.iconSizeIndex = index
         case aspectMenu: store.aspectRatioIndex = index
         case audioMenu: store.audioRouteIndex = index
@@ -509,7 +501,10 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     }
     @objc private func switchChanged(_ sender: UISwitch) {
         if sender === httpsSwitch { store.browserHTTPS = sender.isOn }
-        else { store.showTouches = sender.isOn }
+        else if sender === touchesSwitch { store.showTouches = sender.isOn }
+        else if sender === followScreenSwitch { store.followDashboardScreen = sender.isOn }
+        else if sender === audioSwitch { store.carPlayAudioEnabled = sender.isOn }
+        else if sender === rightHandDriveSwitch { store.rightHandDrive = sender.isOn }
     }
     @objc private func statusChanged() { refreshPageDetails() }
 }

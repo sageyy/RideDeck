@@ -49,7 +49,7 @@ enum DashboardOutput: Int, CaseIterable {
         }
     }
 
-    func configure(_ config: inout ReceiverConfiguration, settings: SettingsStore) {
+    func configure(_ config: inout ReceiverConfiguration, settings: VehicleOutputSettings) {
         let target = settings.outputAddress(for: self)
         let gateway = PxcConnection.gateway(for: config.address)
         if self == .browser || self == .airPlay {
@@ -61,7 +61,7 @@ enum DashboardOutput: Int, CaseIterable {
         }
         if self == .airPlay { config.airPlayStreamID = UUID() }
         if pxc {
-            config.cfmotoProfile = self == .zhangxue ? .adaptiveZhangxue : settings.cfmotoProfile
+            config.cfmotoProfile = settings.pxcProfile(for: self)
             config.cfmotoAddress = target.isEmpty ? nil : target
         }
         if let zeeho {

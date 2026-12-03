@@ -38,6 +38,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
     private let liveSpeedLabel = UIView.rd_label("0", size: 15, weight: .heavy)
     private let liveDistanceLabel = UIView.rd_label("0.0", size: 15, weight: .heavy)
+    private let liveLeanTitleLabel = UIView.rd_label("参考倾角", size: 13, weight: .semibold)
     private let liveLeanLabel = UIView.rd_label("0", size: 15, weight: .heavy)
 
     // MARK: - 实时四宫格
@@ -269,7 +270,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         live.spacing = 10
         live.addArrangedSubview(liveRow(title: "当前速度", value: liveSpeedLabel, unit: "km/h"))
         live.addArrangedSubview(liveRow(title: "本次里程", value: liveDistanceLabel, unit: "km"))
-        live.addArrangedSubview(liveRow(title: "实时倾角", value: liveLeanLabel, unit: "°"))
+        live.addArrangedSubview(liveRow(title: "参考倾角", value: liveLeanLabel, unit: "°", titleLabel: liveLeanTitleLabel))
 
         let stack = UIStackView(arrangedSubviews: [picker, bikeStage, live])
         stack.axis = .vertical
@@ -278,8 +279,8 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         heroCard.sendSubviewToBack(heroWatermark)
     }
 
-    private func liveRow(title: String, value: UILabel, unit: String) -> UIStackView {
-        let left = UIView.rd_label(title, size: 13, weight: .semibold,
+    private func liveRow(title: String, value: UILabel, unit: String, titleLabel: UILabel? = nil) -> UIStackView {
+        let left = titleLabel ?? UIView.rd_label(title, size: 13, weight: .semibold,
                                    color: Theme.shared.secondaryText)
         secondaryLabels.append(left)
         let row = UIStackView(arrangedSubviews: [left, valueStack(value, unit: unit, unitSize: 12)])
@@ -584,10 +585,13 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         let speed = max(0, snapshot.speed).rounded()
         liveSpeedLabel.text = "\(Int(speed))"
         liveDistanceLabel.text = String(format: "%.1f", max(0, snapshot.distance))
-        liveLeanLabel.text = "\(Int(max(0, snapshot.lean).rounded()))"
+        let telemetry = TelemetryService.shared
+        let angle = telemetry.hasLeanReading ? "\(Int(snapshot.lean.rounded()))" : "—"
+        liveLeanTitleLabel.text = telemetry.isCalibrated ? "实时倾角" : "参考倾角"
+        liveLeanLabel.text = angle
 
         qaSpeedLabel.text = "\(Int(speed))"
-        qaLeanLabel.text = "\(Int(max(0, snapshot.lean).rounded()))"
+        qaLeanLabel.text = angle
         qaGLabel.text = String(format: "%.2f", max(0, snapshot.gForce))
         qaAltLabel.text = "\(Int(snapshot.altitude.rounded()))"
     }

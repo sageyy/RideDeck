@@ -306,6 +306,13 @@ final class VehicleEditViewController: RDSettingsPageHost,
                                             keyRows))
         }
         if !isNew {
+            let vehicle = draft
+            sections.append(SettingsSection("车辆专属输出", [
+                .page("投屏输出设置", icon: ("airplayvideo", .systemOrange),
+                      detail: { VehicleOutputSettings(vehicle: vehicle).effectiveOutput.title }) {
+                    RDOutputSettingsViewController(vehicle: vehicle)
+                }
+            ]))
             sections.append(SettingsSection([
                 .action("设为当前车辆",
                         icon: ("checkmark.circle.fill", .systemGreen)) { [weak self] in

@@ -27,7 +27,10 @@ final class VehicleStore {
     }
 
     func select(_ vehicle: Vehicle) {
-        if selectedVehicle.id != vehicle.id, CarPlayService.shared.isRunning { CarPlayService.shared.disconnect() }
+        if selectedVehicle.id != vehicle.id {
+            if CarPlayService.shared.isRunning { CarPlayService.shared.disconnect() }
+            if !RideRecorder.shared.snapshot.isRecording { TelemetryService.shared.resetLeanReference() }
+        }
         UserDefaults.standard.set(vehicle.id.uuidString, forKey: selectedKey)
         applyBinding(for: vehicle)
     }
@@ -66,11 +69,19 @@ final class VehicleStore {
     }
 
     func delete(_ vehicle: Vehicle) {
-        var all = vehicles
-        all.removeAll { $0.id == vehicle.id }
+        let wasSelected = selectedVehicle.id == vehicle.id
+        var all = vehicles.filter { $0.id != vehicle.id }
+        if all.isEmpty { all = [Vehicle(name: "我的爱车", category: .sport)] }
+        if wasSelected {
+            if CarPlayService.shared.isRunning { CarPlayService.shared.disconnect() }
+            if !RideRecorder.shared.snapshot.isRecording { TelemetryService.shared.resetLeanReference() }
+            UserDefaults.standard.set(all[0].id.uuidString, forKey: selectedKey)
+        }
         RideStore.shared.removeImage(fileName: vehicle.imageFileName)
+        VehicleOutputPreferenceStore().remove(vehicleID: vehicle.id)
+        CarScreenStore.remove(vehicleID: vehicle.id)
         commit(all)
-        if selectedVehicle.id == vehicle.id { all.first.map(select) }
+        if wasSelected { applyBindingForSelectedVehicle() }
     }
 
     private func commit(_ all: [Vehicle]) {

@@ -37,8 +37,7 @@ final class CarPlayService {
     private var lastReceiverLog = "无"
     private var retryCount = 0
     private var manualJoinPending = false
-    private var requestedMode = 0
-    private var requestedOutput: DashboardOutput = .browser
+    private var activeOutputSettings: VehicleOutputSettings?
     private var adaptationCount = 0
     private var skippedLocalVideo = false
     private var browserLightMode = false
@@ -54,9 +53,10 @@ final class CarPlayService {
     var onStatus: ((Bool, String) -> Void)?
     private var settings: SettingsStore { .shared }
     private var wifi: InstrumentWiFiService { .shared }
-    private var mode: DashboardOutput { isRunning ? requestedOutput : settings.effectiveOutput }
+    private var outputSettings: VehicleOutputSettings { activeOutputSettings ?? settings.vehicleOutput }
+    private var mode: DashboardOutput { outputSettings.effectiveOutput }
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
-    private var connectionMode: Int { isRunning ? requestedMode : settings.connectionMode }
+    private var connectionMode: Int { outputSettings.connectionMode }
     private var canRun: Bool {
         UIApplication.shared.applicationState != .background || keepAlive.isRunning
             || (receiver != nil && pictureInPicture?.canKeepSessionInBackground == true)
@@ -126,19 +126,19 @@ final class CarPlayService {
             fail("缺少有效的 MFi 身份，请从设置导入后重试")
             return
         }
-        if connectionMode == 2 && settings.remoteReceiverID == nil {
+        if connectionMode == 2 && outputSettings.remoteReceiverID == nil {
             fail("请先在输出设置中发现并选择同一 Wi-Fi 下的 iPad 接收端")
             return
         }
         self.identity = identity
-        requestedMode = settings.connectionMode; requestedOutput = settings.effectiveOutput
+        activeOutputSettings = settings.vehicleOutput.snapshot()
         manualJoinPending = joinWiFi
-        if requestedMode == 2 && remoteTargets.isEmpty { discoverReceivers() }
-        if requestedMode == 0 { InstrumentBluetoothService.shared.connectIfBound() }
+        if connectionMode == 2 && remoteTargets.isEmpty { discoverReceivers() }
+        if connectionMode == 0 { InstrumentBluetoothService.shared.connectIfBound() }
         isRunning = true
         retryCount = 0; adaptationCount = 0; browserLightMode = false
         primaryViewer = nil
-        currentScreen = mode == .browser && settings.followDashboardScreen ? CarScreenStore.preferred() : nil
+        currentScreen = mode == .browser && outputSettings.followDashboardScreen ? CarScreenStore.preferred(vehicleID: outputSettings.vehicleID) : nil
         if settings.keepAliveCarPlay { keepAlive.start() }
         UIApplication.shared.isIdleTimerDisabled = true
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
@@ -167,7 +167,7 @@ final class CarPlayService {
             receiver?.requestKeyFrame(reason: "回到前台")
             skippedLocalVideo = false
         }
-        setNightMode(from: settings.carPlayAppearance)
+        setNightMode(from: outputSettings.carPlayAppearance)
         poll()
     }
 
@@ -195,7 +195,7 @@ final class CarPlayService {
     private func poll() {
         wifi.refresh()
         guard isRunning, canRun, retryID == nil else { return }
-        let target = settings.outputAddress(for: mode)
+        let target = outputSettings.outputAddress(for: mode)
         let sameSubnetTarget = connectionMode == 0 && mode.instrument ? target : ""
         let network = CarPlayNetwork.resolve(address: wifi.address, observedSSID: wifi.currentSSID ?? wifi.verifiedSSID,
                                              boundSSID: wifi.ssid, target: sameSubnetTarget,
@@ -225,7 +225,7 @@ final class CarPlayService {
             setStatus(false, hint)
             return
         }
-        if connectionMode == 2, !remoteTargets.contains(where: { $0.deviceID == settings.remoteReceiverID }) {
+        if connectionMode == 2, !remoteTargets.contains(where: { $0.deviceID == outputSettings.remoteReceiverID }) {
             setStatus(false, "正在等待已绑定的 iPad 接收端…")
             return
         }
@@ -240,7 +240,7 @@ final class CarPlayService {
             ssid: network.ssid, password: network.ssid == wifi.ssid && !wifi.isOpen ? wifi.password : "",
             wifiChannel: wifi.channel, deviceID: ReceiverConfiguration.persistentDeviceID())
         if connectionMode == 2 {
-            guard let target = remoteTargets.first(where: { $0.deviceID == settings.remoteReceiverID }) else {
+            guard let target = remoteTargets.first(where: { $0.deviceID == outputSettings.remoteReceiverID }) else {
                 fail("找不到之前选择的 iPad 接收端，请重新选择"); return
             }
             config = ReceiverConfiguration(name: target.name, address: target.address, ssid: config.ssid,
@@ -250,13 +250,13 @@ final class CarPlayService {
             let plan = displayPlan(for: currentScreen)
             config.width = plan.width; config.height = plan.height; config.maxFPS = plan.fps
             config.videoCodec = plan.codec
-            config.widthPhysicalMM = ReceiverConfiguration.iconSizes[safe: settings.iconSizeIndex]?.widthMM ?? CarPlayInfo.defaultWidthPhysicalMM
-            config.rightHandDrive = settings.rightHandDrive
+            config.widthPhysicalMM = ReceiverConfiguration.iconSizes[safe: outputSettings.iconSizeIndex]?.widthMM ?? CarPlayInfo.defaultWidthPhysicalMM
+            config.rightHandDrive = outputSettings.rightHandDrive
             config.oemIconPNG = Self.vehicleButtonIcon; config.oemIconLabel = "RideDeck"
-            let route = settings.audioRouteIndex
-            config.audioEnabled = settings.carPlayAudioEnabled && route != 1 && !mode.instrument && mode != .airPlay && mode != .carLife
+            let route = outputSettings.audioRouteIndex
+            config.audioEnabled = outputSettings.carPlayAudioEnabled && route != 1 && !mode.instrument && mode != .airPlay && mode != .carLife
             config.browserAudio = config.audioEnabled && route == 2 && mode == .browser
-            mode.configure(&config, settings: settings)
+            mode.configure(&config, settings: outputSettings)
             if mode.instrument, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
                 let rotation: Int
                 switch scene.interfaceOrientation {
@@ -312,7 +312,7 @@ final class CarPlayService {
         if mode == .airPlay { setOutput("正在准备 AirPlay 画面…") }
         receiver.start(configuration: config, identity: identity, advertise: true, preferredViewer: primaryViewer)
         if skippedLocalVideo && mode != .airPlay { receiver.reduceBackgroundLoad() }
-        setNightMode(from: settings.carPlayAppearance)
+        setNightMode(from: outputSettings.carPlayAppearance)
         attachBMS()
     }
 
@@ -390,13 +390,13 @@ final class CarPlayService {
         }
         receiver.onBrowserDisplay = { [weak self] display, viewer in
             guard let self, self.attempt == token, self.mode == .browser, let display else { return }
-            self.currentScreen = CarScreenStore.record(display)
+            self.currentScreen = CarScreenStore.record(display, vehicleID: self.outputSettings.vehicleID)
             self.primaryViewer = viewer
             self.scheduleAdaptation()
         }
         receiver.onBrowserStruggling = { [weak self] _, reason in
             guard let self, self.attempt == token, self.mode == .browser,
-                  self.settings.browserPerformance == .auto, !self.browserLightMode else { return }
+                  self.outputSettings.browserPerformance == .auto, !self.browserLightMode else { return }
             self.browserLightMode = true
             self.restart("浏览器性能不足：\(reason)，降低画质后重连")
         }
@@ -459,6 +459,7 @@ final class CarPlayService {
         pollTimer?.invalidate(); pollTimer = nil
         endAttempt()
         keepAlive.stop(); identity = nil; retryCount = 0
+        activeOutputSettings = nil; currentScreen = nil
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -478,16 +479,16 @@ final class CarPlayService {
     }
 
     private func displayPlan(for screen: CarScreen?) -> (width: Int, height: Int, fps: Int, codec: VideoCodec) {
-        let cap = settings.resolution
+        let cap = outputSettings.resolution
         if mode.pxc {
-            let profile = mode == .zhangxue ? CfmotoProfile.adaptiveZhangxue : settings.cfmotoProfile
+            let profile = outputSettings.pxcProfile(for: mode)
             let size = profile.negotiatedDisplaySize() ?? (profile.width, profile.height)
             return (size.width, size.height, profile.fps, .h264)
         }
         if let profile = mode.zeeho {
             if profile == .zeehoSEPlus {
-                let size = settings.zeehoCanvas.size
-                return (size.width, size.height, settings.zeehoFrameRate.sourceFPS, .h264)
+                let size = outputSettings.zeehoCanvas.size
+                return (size.width, size.height, outputSettings.zeehoFrameRate.sourceFPS, .h264)
             }
             return (profile.preferredSize.width, profile.preferredSize.height, 30, .h264)
         }
@@ -495,8 +496,8 @@ final class CarPlayService {
             return ninebot == .sevenInch ? (1024, 600, 30, .h264) : (848, 480, 30, .h264)
         }
         if mode == .tailing { return (800, 480, 30, .h264) }
-        let follows = mode == .browser && settings.followDashboardScreen
-        let ratio = ReceiverConfiguration.aspectRatios[safe: settings.aspectRatioIndex] ?? ReceiverConfiguration.aspectRatios[0]
+        let follows = mode == .browser && outputSettings.followDashboardScreen
+        let ratio = ReceiverConfiguration.aspectRatios[safe: outputSettings.aspectRatioIndex] ?? ReceiverConfiguration.aspectRatios[0]
         let target = follows ? screen : nil
         let widthLimit = mode == .browser ? 3840 : 1920, heightLimit = mode == .browser ? 3840 : 1080
         let area = browserLightMode ? min(cap.width * cap.height, 800 * 480) : cap.width * cap.height
@@ -533,7 +534,8 @@ final class CarPlayService {
 
     var displayDescription: String {
         if let config = configuration { return "\(config.width)×\(config.height)@\(config.maxFPS)" }
-        let plan = displayPlan(for: currentScreen)
+        let screen = currentScreen ?? CarScreenStore.preferred(vehicleID: outputSettings.vehicleID)
+        let plan = displayPlan(for: screen)
         return "\(plan.width)×\(plan.height)@\(plan.fps)"
     }
 

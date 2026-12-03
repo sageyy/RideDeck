@@ -10,6 +10,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private let mapLayer = UIView()
     private let mapView = MKMapView()
     private let carPlayLayer = UIView()
+    private let carPlayStatus = UIView.rd_label("正在连接 CarPlay…", size: 15, weight: .semibold, color: .white)
     private var isShowingCarPlay = false
 
     // MARK: - 顶部状态
@@ -45,7 +46,10 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private let fab = UIButton(type: .custom)
     private var isDockExpanded = false
 
-    private var trackCoordinates: [CLLocationCoordinate2D] = []
+    private var currentTrackSegment: [CLLocationCoordinate2D] = []
+    private var currentTrackOverlay: MKPolyline?
+    private let trackSegmentLimit = 64
+    private var placedMapCamera = false
     private var calibrationView: LeanCalibrationView?
 
     override var prefersStatusBarHidden: Bool { true }
@@ -94,13 +98,13 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         NotificationCenter.default.removeObserver(self)
         guard calibrationView != nil else { return }
         TelemetryService.shared.onCalibrationPhase = nil
-        TelemetryService.shared.onCalibrationOutcome = nil
+        TelemetryService.shared.onCalibrationFailure = nil
         TelemetryService.shared.cancelLeanCalibration()
     }
 
     // MARK: - 起骑校准
 
-    /// 起骑向导：放好手机 → 向左倾斜 → 向右倾斜，可跳过（跳过则用起骑姿态做近似）。
+    /// 起骑向导：先确认直立，再向左倾，取样完成后用户确认起骑。
     private func beginLeanCalibration() {
         let overlay = LeanCalibrationView()
         view.addSubview(overlay)
@@ -115,25 +119,22 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         UIView.animate(withDuration: 0.25) { overlay.alpha = 1 }
         overlay.onSkip = { [weak self, weak overlay] in
             guard let overlay else { return }
-            TelemetryService.shared.cancelLeanCalibration()
             self?.finishCalibration(overlay)
         }
-        overlay.onRetry = { TelemetryService.shared.beginLeanCalibration() }
+        overlay.onConfirmUpright = { TelemetryService.shared.confirmUpright() }
+        overlay.onStartRide = { [weak self, weak overlay] in
+            if let overlay { self?.finishCalibration(overlay) }
+        }
         calibrationView = overlay
 
         let telemetry = TelemetryService.shared
-        telemetry.onCalibrationPhase = { [weak self] phase, progress in
-            guard let self, self.calibrationView === overlay else { return }
+        telemetry.onCalibrationPhase = { [weak self, weak overlay] phase, progress in
+            guard let overlay, self?.calibrationView === overlay else { return }
             overlay.render(phase: phase, progress: progress)
         }
-        telemetry.onCalibrationOutcome = { [weak self] outcome in
-            guard let self, self.calibrationView === overlay else { return }
-            switch outcome {
-            case .success:
-                self.finishCalibration(overlay)
-            case .failed(let message):
-                overlay.render(failure: message)
-            }
+        telemetry.onCalibrationFailure = { [weak self, weak overlay] message in
+            guard let overlay, self?.calibrationView === overlay else { return }
+            overlay.render(failure: message)
         }
         telemetry.beginLeanCalibration()
     }
@@ -141,7 +142,8 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private func finishCalibration(_ overlay: LeanCalibrationView) {
         let telemetry = TelemetryService.shared
         telemetry.onCalibrationPhase = nil
-        telemetry.onCalibrationOutcome = nil
+        telemetry.onCalibrationFailure = nil
+        telemetry.cancelLeanCalibration()
         calibrationView = nil
         startRecordingIfNeeded()
         UIView.animate(withDuration: 0.22, animations: { overlay.alpha = 0 },
@@ -159,21 +161,25 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     // MARK: - 显示层搭建
 
     private func setupMapLayer() {
-        view.addSubview(mapLayer)
+        view.rd_fill(with: mapLayer)
         mapLayer.rd_fill(with: mapView)
         mapView.delegate = self
         mapView.showsUserLocation = true
         mapView.userTrackingMode = .follow
         mapView.pointOfInterestFilter = .excludingAll
+        if let coordinate = LocationService.shared.lastLocation?.coordinate { placeMapCamera(near: coordinate) }
     }
 
     /// CarPlay 画面层直接复用 Service 的 screenView（触控已由 H264Surface 回传）。
     private func setupCarPlayLayer() {
-        view.insertSubview(carPlayLayer, aboveSubview: mapLayer)
+        view.rd_fill(with: carPlayLayer)
         carPlayLayer.backgroundColor = .black
-        carPlayLayer.rd_fill(with: CarPlayService.shared.screenView)
+        carPlayLayer.clipsToBounds = true
+        carPlayLayer.rd_fill(with: carPlayStatus, insets: UIEdgeInsets(top: 0, left: 30, bottom: 0, right: 30))
+        carPlayStatus.textAlignment = .center
+        carPlayStatus.numberOfLines = 0
+        carPlayStatus.isUserInteractionEnabled = false
         carPlayLayer.isHidden = true
-        carPlayLayer.alpha = 0
     }
 
     // MARK: - 顶部控件
@@ -402,8 +408,9 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             if let point = notification.object as? TrackPoint { append(trackPoint: point) }
         case .carPlayStatusChanged:
             refreshLayerButton()
+            refreshCarPlayLayer()
         case .rideDeckSettingsChanged:
-            reloadTrackLayers()
+            if (notification.object as? String) == SettingsStore.liveTrackKey { loadExistingTrack() }
         case .rideDeckThemeChanged:
             applyTheme()
         default:
@@ -414,7 +421,9 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     /// HUD 数值与 REC 计时。
     private func refresh(with snapshot: RideSnapshot) {
         speedValueLabel.text = "\(Int(max(0, snapshot.speed).rounded()))"
-        leanValueLabel.text = "\(Int(max(0, snapshot.lean).rounded()))"
+        leanValueLabel.text = TelemetryService.shared.hasLeanReading ? "\(Int(snapshot.lean.rounded()))" : "—"
+        leanValueLabel.accessibilityLabel = TelemetryService.shared.isCalibrated ? "实时倾角" : "参考倾角"
+        calibrationView?.updateLeanCheck(degrees: snapshot.lean, calibrated: TelemetryService.shared.isCalibrated)
         gValueLabel.text = String(format: "%.2f", max(0, snapshot.gForce))
         altitudeValueLabel.text = "\(Int(snapshot.altitude.rounded()))"
 
@@ -434,7 +443,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
 
     /// 文案随当前显示层变化；连接状态变化时也刷新（图标染色）。
     private func refreshLayerButton() {
-        let title = isShowingCarPlay ? "切回 HUD" : "切到 CarPlay"
+        let title = isShowingCarPlay ? "切回地图" : "切到 CarPlay"
         let icon = isShowingCarPlay ? "map" : "airplayvideo"
         layerDockButton.setTitle(title, for: .normal)
         layerDockButton.setImage(UIImage(systemName: icon)?.withRenderingMode(.alwaysTemplate),
@@ -447,39 +456,52 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     // MARK: - 实时轨迹
 
     private func loadExistingTrack() {
+        mapView.removeOverlays(mapView.overlays.filter { $0 is MKPolyline })
+        currentTrackSegment.removeAll()
+        currentTrackOverlay = nil
         guard SettingsStore.shared.liveTrackEnabled else { return }
-        let points = RideRecorder.shared.currentTrack
-        guard points.count >= 2 else { return }
-        trackCoordinates = points.map {
+        let coordinates = RideRecorder.shared.currentTrack.map {
             CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
         }
-        mapView.addOverlay(MKPolyline(coordinates: trackCoordinates, count: trackCoordinates.count))
-        if let last = trackCoordinates.last {
-            mapView.setCenter(last, animated: false)
+        // Overlap the end point of each chunk to keep a continuous route.
+        var offset = 0
+        while coordinates.count - offset > trackSegmentLimit {
+            addTrackOverlay(Array(coordinates[offset..<offset + trackSegmentLimit]))
+            offset += trackSegmentLimit - 1
         }
+        currentTrackSegment = Array(coordinates.dropFirst(offset))
+        currentTrackOverlay = addTrackOverlay(currentTrackSegment)
     }
 
-    /// 设置里切换实时轨迹后，立即清掉/恢复地图上的橙色折线。
-    private func reloadTrackLayers() {
-        mapView.removeOverlays(mapView.overlays.filter { $0 is MKPolyline })
-        if SettingsStore.shared.liveTrackEnabled {
-            loadExistingTrack()
-        } else {
-            trackCoordinates.removeAll()
-        }
+    @discardableResult
+    private func addTrackOverlay(_ coordinates: [CLLocationCoordinate2D]) -> MKPolyline? {
+        guard coordinates.count >= 2 else { return nil }
+        let overlay = MKPolyline(coordinates: coordinates, count: coordinates.count)
+        mapView.addOverlay(overlay, level: .aboveRoads)
+        return overlay
     }
 
-    /// 每个新定位点追加一小段橙色折线，并让地图跟随当前位置。
     private func append(trackPoint: TrackPoint) {
         guard SettingsStore.shared.liveTrackEnabled else { return }
-        let coordinate = CLLocationCoordinate2D(latitude: trackPoint.latitude,
-                                                 longitude: trackPoint.longitude)
-        if let previous = trackCoordinates.last {
-            let segment = MKPolyline(coordinates: [previous, coordinate], count: 2)
-            mapView.addOverlay(segment)
+        let coordinate = CLLocationCoordinate2D(latitude: trackPoint.latitude, longitude: trackPoint.longitude)
+        if currentTrackSegment.count == trackSegmentLimit, let last = currentTrackSegment.last {
+            currentTrackSegment = [last] // leave the completed overlay on the map
+        } else if let currentTrackOverlay {
+            mapView.removeOverlay(currentTrackOverlay)
         }
-        trackCoordinates.append(coordinate)
-        mapView.setCenter(coordinate, animated: true)
+        currentTrackSegment.append(coordinate)
+        currentTrackOverlay = addTrackOverlay(currentTrackSegment)
+    }
+
+    func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
+        if let coordinate = userLocation.location?.coordinate { placeMapCamera(near: coordinate) }
+    }
+
+    private func placeMapCamera(near coordinate: CLLocationCoordinate2D) {
+        guard !placedMapCamera, CLLocationCoordinate2DIsValid(coordinate) else { return }
+        placedMapCamera = true
+        mapView.setRegion(MKCoordinateRegion(center: coordinate, latitudinalMeters: 700, longitudinalMeters: 700), animated: false)
+        mapView.setUserTrackingMode(.follow, animated: false)
     }
 
     func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
@@ -533,30 +555,38 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         }
     }
 
-    /// 只在需要显示 CarPlay 时建连；切换层不影响记录器状态。
+    /// The renderer is shared, so mount it only while this layer owns the display.
+    private func refreshCarPlayLayer() {
+        guard isShowingCarPlay else { return }
+        let service = CarPlayService.shared
+        let screen = service.screenView
+        if service.isConnected {
+            if screen.superview !== carPlayLayer { carPlayLayer.rd_fill(with: screen) }
+            carPlayStatus.isHidden = true
+        } else {
+            if screen.superview === carPlayLayer { screen.removeFromSuperview() }
+            carPlayStatus.isHidden = false
+            carPlayStatus.text = service.statusMessage
+        }
+    }
+
     private func switchToCarPlay() {
-        if !CarPlayService.shared.isConnected { CarPlayService.shared.connect() }
         isShowingCarPlay = true
         carPlayLayer.isHidden = false
-        carPlayLayer.layer.removeAllAnimations()
-        // 即使 CarPlay 画面铺满，控制层仍压在最上面。
-        [closeButton, statusStack, topPillStack, altitudePill, dock, fab].forEach {
-            view.bringSubviewToFront($0)
-        }
-        UIView.animate(withDuration: 0.25, animations: { self.carPlayLayer.alpha = 1 })
+        mapLayer.isHidden = true
+        if !CarPlayService.shared.isRunning { CarPlayService.shared.connect() }
+        refreshCarPlayLayer()
         refreshLayerButton()
     }
 
-    /// 仅隐藏 CarPlay 层；不 disconnect、不 pause、不 finish。
+    /// Hide only the display. The CarPlay session, GPS and route recording keep running.
     private func switchToMap() {
         isShowingCarPlay = false
-        carPlayLayer.layer.removeAllAnimations()
-        UIView.animate(withDuration: 0.25, animations: {
-            self.carPlayLayer.alpha = 0
-        }, completion: { [weak self] _ in
-            guard let self, !self.isShowingCarPlay else { return }
-            self.carPlayLayer.isHidden = true
-        })
+        mapLayer.isHidden = false
+        carPlayLayer.isHidden = true
+        let screen = CarPlayService.shared.screenView
+        if screen.superview === carPlayLayer { screen.removeFromSuperview() }
+        mapView.setUserTrackingMode(.follow, animated: false)
         refreshLayerButton()
     }
 

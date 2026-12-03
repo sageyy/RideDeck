@@ -24,36 +24,29 @@ struct CarScreen: Codable, Equatable {
 /// 「跟随车机」用过的屏幕，最新在前；只存尺寸与硬件能力，不含个人信息。
 enum CarScreenStore {
     private static let screensKey = "ridedeck.carScreens"
-    private static let defaultKey = "ridedeck.carScreenDefault"
     private static let maximum = 8
 
-    static func screens() -> [CarScreen] {
-        guard let data = UserDefaults.standard.data(forKey: screensKey),
+    private static func key(_ prefix: String, vehicleID: UUID) -> String { prefix + "." + vehicleID.uuidString }
+
+    private static func screens(vehicleID: UUID) -> [CarScreen] {
+        guard let data = UserDefaults.standard.data(forKey: key(screensKey, vehicleID: vehicleID)),
               let list = try? JSONDecoder().decode([CarScreen].self, from: data) else { return [] }
         return list.sorted { $0.lastUsed > $1.lastUsed }
     }
 
-    /// 用户勾选的屏幕，否则最近一次上报的屏幕。
-    static func preferred() -> CarScreen? {
-        let list = screens()
-        if let key = UserDefaults.standard.string(forKey: defaultKey),
-           let chosen = list.first(where: { $0.key == key }) { return chosen }
-        return list.first
-    }
-
-    static var defaultKeyValue: String? { UserDefaults.standard.string(forKey: defaultKey) }
+    static func preferred(vehicleID: UUID) -> CarScreen? { screens(vehicleID: vehicleID).first }
 
     @discardableResult
-    static func record(_ display: BrowserDisplay) -> CarScreen {
+    static func record(_ display: BrowserDisplay, vehicleID: UUID) -> CarScreen {
         let profileKey = profileKey(for: display)
         let screen = CarScreen(width: display.width, height: display.height,
                                devicePixelRatio: display.devicePixelRatio,
                                refreshHz: display.refreshHz,
                                supportsH265: display.supportsH265,
                                lastUsed: Date(), profileKey: profileKey)
-        var list = screens().filter { $0.key != screen.key }
+        var list = screens(vehicleID: vehicleID).filter { $0.key != screen.key }
         list.insert(screen, at: 0)
-        save(Array(list.prefix(maximum)))
+        save(Array(list.prefix(maximum)), vehicleID: vehicleID)
         return screen
     }
 
@@ -63,18 +56,13 @@ enum CarScreenStore {
         return "screen:\(min(w, h))x\(max(w, h))@\(scale)"
     }
 
-    static func setDefault(_ key: String?) {
-        UserDefaults.standard.set(key, forKey: defaultKey)
+    static func remove(vehicleID: UUID) {
+        UserDefaults.standard.removeObject(forKey: key(screensKey, vehicleID: vehicleID))
     }
 
-    static func remove(_ key: String) {
-        save(screens().filter { $0.key != key })
-        if defaultKeyValue == key { setDefault(nil) }
-    }
-
-    private static func save(_ list: [CarScreen]) {
+    private static func save(_ list: [CarScreen], vehicleID: UUID) {
         if let data = try? JSONEncoder().encode(list) {
-            UserDefaults.standard.set(data, forKey: screensKey)
+            UserDefaults.standard.set(data, forKey: key(screensKey, vehicleID: vehicleID))
         }
     }
 }

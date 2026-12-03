@@ -1,13 +1,13 @@
 import UIKit
 
-/// 起骑前的倾角校准向导：动画提示「放好手机 → 向左倾斜 → 向右倾斜」。
+/// 起骑前的倾角校准向导：手动确认直立，静止左倾后完成。
 /// 这里只负责展示与动画，采样和判定都在 TelemetryService。
 final class LeanCalibrationView: UIView {
 
     /// 用户点了「跳过校准」。
     var onSkip: (() -> Void)?
-    /// 用户在校准失败后点了「重新校准」。
-    var onRetry: (() -> Void)?
+    var onConfirmUpright: (() -> Void)?
+    var onStartRide: (() -> Void)?
 
     private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
     private let card = UIView()
@@ -28,7 +28,7 @@ final class LeanCalibrationView: UIView {
     private var stepLabels: [UILabel] = []
 
     private let skipButton = UIButton(type: .system)
-    private let retryButton = UIButton(type: .system)
+    private let actionButton = UIButton(type: .system)
 
     private let dialSize: CGFloat = 196
     private let arrowSpread: CGFloat = 62
@@ -75,7 +75,7 @@ final class LeanCalibrationView: UIView {
         hintLabel.textAlignment = .center
         hintLabel.numberOfLines = 2
         detailLabel.textAlignment = .center
-        detailLabel.numberOfLines = 2
+        detailLabel.numberOfLines = 0
 
         let stack = UIStackView(arrangedSubviews: [titleLabel, hintLabel, dial, stepRow,
                                                    detailLabel, buttonRow()])
@@ -99,7 +99,7 @@ final class LeanCalibrationView: UIView {
         layer.shadowRadius = 24
         layer.shadowOffset = CGSize(width: 0, height: 10)
 
-        render(phase: .upright, progress: 0)
+        render(phase: .position, progress: 0)
     }
 
     private func setupDial() {
@@ -149,7 +149,7 @@ final class LeanCalibrationView: UIView {
         stepRow.axis = .horizontal
         stepRow.alignment = .center
         stepRow.spacing = 8
-        ["1 放好手机", "2 向左倾斜", "3 向右倾斜"].forEach { stepRow.addArrangedSubview(makeChip($0)) }
+        ["1 直立取样", "2 左倾取样"].forEach { stepRow.addArrangedSubview(makeChip($0)) }
     }
 
     private func makeChip(_ text: String) -> UIView {
@@ -170,15 +170,15 @@ final class LeanCalibrationView: UIView {
         skipButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
         skipButton.addTarget(self, action: #selector(skipTapped), for: .touchUpInside)
 
-        retryButton.setTitle("重新校准", for: .normal)
-        retryButton.setTitleColor(Theme.shared.orange, for: .normal)
-        retryButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
-        retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
-        retryButton.isHidden = true
+        actionButton.setTitle("确认直立", for: .normal)
+        actionButton.setTitleColor(Theme.shared.orange, for: .normal)
+        actionButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
+        actionButton.addTarget(self, action: #selector(actionTapped), for: .touchUpInside)
+        actionButton.isHidden = true
     }
 
     private func buttonRow() -> UIStackView {
-        let row = UIStackView(arrangedSubviews: [retryButton, skipButton])
+        let row = UIStackView(arrangedSubviews: [actionButton, skipButton])
         row.axis = .horizontal
         row.alignment = .center
         row.spacing = 28
@@ -215,52 +215,66 @@ final class LeanCalibrationView: UIView {
         renderedPhase = phase
 
         switch phase {
-        case .upright:
+        case .position:
             if phaseChanged {
-                hintLabel.text = "把手机固定在车上，保持车身直立"
+                hintLabel.text = "停车后固定手机，扶正车身"
                 highlightStep(0)
                 animatePhone(direction: 0)
                 animateArrow(direction: 0)
             }
-            detailLabel.text = "保持约 1 秒，不要手持晃动"
-        case .left, .right:
-            let direction: CGFloat = phase == .left ? -1 : 1
+            detailLabel.text = "准备好再点「确认直立」，不会自动开始。"
+            actionButton.setTitle("确认直立", for: .normal)
+            actionButton.isHidden = false
+            actionButton.isEnabled = true
+        case .upright:
+            hintLabel.text = "保持车身直立，不要晃动"
+            detailLabel.text = "稳定取样约 2 秒 · \(Int(clamped * 100))%"
+            actionButton.isHidden = true
+        case .left:
             if phaseChanged {
-                hintLabel.text = phase == .left ? "向左倾斜车身" : "向右倾斜车身"
-                highlightStep(phase == .left ? 1 : 2)
-                animatePhone(direction: direction)
-                animateArrow(direction: direction)
+                hintLabel.text = "缓慢向左倾斜车身"
+                highlightStep(1)
+                animatePhone(direction: -1)
+                animateArrow(direction: -1)
             }
-            detailLabel.text = "倾斜 12° 以上并保持，进度 \(Int(clamped * 100))%"
+            detailLabel.text = clamped > 0
+                ? "保持当前姿势约 2.5 秒 · \(Int(clamped * 100))%"
+                : "只需左倾约 10°–45°。不急，倾稳后才开始取样。"
+            actionButton.isHidden = true
         case .finished:
             if phaseChanged {
-                hintLabel.text = "校准完成"
-                highlightStep(2)
+                hintLabel.text = "校准完成，请扶正车身"
+                highlightStep(1)
                 stopAnimations()
                 phone.image = UIImage(systemName: "checkmark.circle.fill")
                 phone.tintColor = Theme.shared.green
                 arrow.isHidden = true
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             }
-            detailLabel.text = "倾角与 G 值已就绪"
+            detailLabel.text = "不用再向右倾。准备好后点「开始骑行」。"
+            actionButton.setTitle("开始骑行", for: .normal)
+            actionButton.isHidden = false
+            actionButton.isEnabled = true
+            skipButton.isHidden = true
         }
     }
 
-    /// 校准失败：停在当前画面，给出原因和「重新校准」。
+    func updateLeanCheck(degrees: Double, calibrated: Bool) {
+        guard renderedPhase == .finished, calibrated else { return }
+        let angle = Int(degrees.rounded())
+        detailLabel.text = "当前 \(angle)°。扶正后应接近 0°，准备好再开始骑行。"
+    }
+
     func render(failure message: String) {
         stopAnimations()
         renderedPhase = nil
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
         ringFill.strokeColor = Theme.shared.destructive.cgColor
-        CATransaction.commit()
-        hintLabel.text = "校准失败"
+        hintLabel.text = "无法校准"
         detailLabel.text = message
-        retryButton.isHidden = false
+        actionButton.isHidden = true
         phone.image = UIImage(systemName: "exclamationmark.circle")
         phone.tintColor = Theme.shared.destructive
         arrow.isHidden = true
-        UINotificationFeedbackGenerator().notificationOccurred(.warning)
     }
 
     // MARK: - 动画
@@ -280,6 +294,7 @@ final class LeanCalibrationView: UIView {
     private func animatePhone(direction: CGFloat) {
         stopAnimations()
         phone.image = UIImage(systemName: "iphone")
+        phone.tintColor = .white
         phone.transform = .identity
         // 直立阶段轻微上下浮动，倾斜阶段左右摆动，形成持续可见的提示。
         UIView.animate(withDuration: 0.85, delay: 0.1,
@@ -328,10 +343,11 @@ final class LeanCalibrationView: UIView {
         onSkip?()
     }
 
-    @objc private func retryTapped() {
-        retryButton.isHidden = true
-        arrow.isHidden = true
-        render(phase: .upright, progress: 0)
-        onRetry?()
+    @objc private func actionTapped() {
+        if renderedPhase == .finished { onStartRide?() }
+        else if renderedPhase == .position {
+            actionButton.isEnabled = false
+            onConfirmUpright?()
+        }
     }
 }

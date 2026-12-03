@@ -58,7 +58,7 @@ final class RideRecorder {
     func start(vehicle: Vehicle) {
         reset()
         self.vehicle = vehicle
-        TelemetryService.shared.calibrate()
+        TelemetryService.shared.captureFallbackReference()
         snapshot.isRecording = true
         snapshot.isPaused = false
         lastTick = Date()
@@ -109,6 +109,7 @@ final class RideRecorder {
     // MARK: 采样
 
     private func accept(location: CLLocation) {
+        guard location.horizontalAccuracy >= 0, CLLocationCoordinate2DIsValid(location.coordinate) else { return }
         let speed = max(0, location.speed * 3.6)
         snapshot.speed = speed
         // GPS 海拔是绝对值；气压计只做相对高度参考，不能覆盖成 0m。
@@ -132,7 +133,7 @@ final class RideRecorder {
 
         let now = Date()
         let enoughTime = lastTrackAt.map { now.timeIntervalSince($0) >= 2 } ?? true
-        if enoughTime && SettingsStore.shared.liveTrackEnabled {
+        if enoughTime {
             let point = TrackPoint(latitude: location.coordinate.latitude,
                                    longitude: location.coordinate.longitude,
                                    altitude: location.altitude,
@@ -161,7 +162,7 @@ final class RideRecorder {
         maxLean = max(maxLean, snapshot.lean)
         maxGForce = max(maxGForce, snapshot.gForce)
         // 只有车辆在移动时才累计倾角统计，停车/推车不计入。
-        if snapshot.speed >= 5 {
+        if snapshot.speed >= 5, TelemetryService.shared.isCalibrated {
             let signed = TelemetryService.shared.signedLean
             if signed >= 0 { maxRightLean = max(maxRightLean, signed) }
             else { maxLeftLean = max(maxLeftLean, abs(signed)) }

@@ -36,6 +36,11 @@ struct CfmotoProfile: Equatable {
     }
 
     /// 上次握手成功记录的仪表尺寸，供下次启动 CarPlay 前规划原生分辨率。
+    func scoped(to vehicleID: UUID, variant: Int) -> CfmotoProfile {
+        CfmotoProfile(width: width, height: height, fps: fps, bitrate: bitrate, label: label,
+                      storageKey: "ridedeck.pxc.\(vehicleID.uuidString).\(storageKey).\(variant).")
+    }
+
     func negotiatedDisplaySize() -> (width: Int, height: Int)? {
         let defaults = UserDefaults.standard
         var width = defaults.integer(forKey: storageKey + "MediaWidth")
