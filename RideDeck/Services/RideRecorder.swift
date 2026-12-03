@@ -173,7 +173,7 @@ final class RideRecorder {
         samples.append(sample)
         maxLean = max(maxLean, snapshot.lean)
         // 只有车辆在移动时才累计倾角统计，停车/推车不计入。
-        if snapshot.speed >= 5, TelemetryService.shared.isCalibrated {
+        if snapshot.speed >= 5, TelemetryService.shared.hasSignedLean {
             let signed = TelemetryService.shared.signedLean
             if signed >= 0 { maxRightLean = max(maxRightLean, signed) }
             else { maxLeftLean = max(maxLeftLean, abs(signed)) }

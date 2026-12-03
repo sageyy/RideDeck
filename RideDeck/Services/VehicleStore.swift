@@ -29,7 +29,9 @@ final class VehicleStore {
     func select(_ vehicle: Vehicle) {
         if selectedVehicle.id != vehicle.id {
             if CarPlayService.shared.isRunning { CarPlayService.shared.disconnect() }
-            if !RideRecorder.shared.snapshot.isRecording { TelemetryService.shared.resetLeanReference() }
+            if !RideRecorder.shared.snapshot.isRecording {
+                TelemetryService.shared.applyLeanMount(LeanMountPreferences().mount(for: vehicle.id))
+            }
         }
         UserDefaults.standard.set(vehicle.id.uuidString, forKey: selectedKey)
         applyBinding(for: vehicle)
@@ -91,12 +93,15 @@ final class VehicleStore {
         if all.isEmpty { all = [Vehicle(name: "我的爱车", category: .sport)] }
         if wasSelected {
             if CarPlayService.shared.isRunning { CarPlayService.shared.disconnect() }
-            if !RideRecorder.shared.snapshot.isRecording { TelemetryService.shared.resetLeanReference() }
+            if !RideRecorder.shared.snapshot.isRecording {
+                TelemetryService.shared.applyLeanMount(LeanMountPreferences().mount(for: all[0].id))
+            }
             UserDefaults.standard.set(all[0].id.uuidString, forKey: selectedKey)
         }
         RideStore.shared.removeImage(fileName: vehicle.imageFileName)
         VehicleOutputPreferenceStore().remove(vehicleID: vehicle.id)
         CarScreenStore.remove(vehicleID: vehicle.id)
+        LeanMountPreferences().save(nil, for: vehicle.id)
         commit(all)
         if wasSelected { applyBindingForSelectedVehicle() }
     }

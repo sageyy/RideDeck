@@ -1,10 +1,6 @@
 import CoreMotion
 import CoreLocation
 
-enum LeanCalibrationPhase: Equatable {
-    case position, upright, left, finished
-}
-
 /// CoreMotion runs on a single queue. Calibration callbacks and published angles run on main.
 final class TelemetryService {
     static let shared = TelemetryService()
@@ -16,20 +12,19 @@ final class TelemetryService {
     private(set) var lean = 0.0
     private(set) var signedLean = 0.0
     private(set) var relativeAltitude: Double?
-    private(set) var isCalibrated = false
+    private(set) var hasSignedLean = false
     private(set) var hasLeanReading = false
     var onMotionUpdate: ((TimeInterval, RideGReading?) -> Void)?
-    var onCalibrationPhase: ((LeanCalibrationPhase, Double) -> Void)?
+    var onCalibrationPhase: ((LeanCalibrationCapture.Update) -> Void)?
     var onCalibrationFailure: ((String) -> Void)?
 
     // UI generation is owned by the main thread; everything sampled below is worker-owned.
     private var calibrationID: UUID?
     private var captureID: UUID?
-    private var phase: LeanCalibrationPhase?
-    private var uprightPose: LeanVector?
-    private var capture = StableLeanPose(duration: 2)
+    private var capture = LeanCalibrationCapture()
     private var passiveCapture = StableLeanPose(duration: 1.2)
     private var reference: LeanReference?
+    private var mount: LeanMountPreset?
     private var fallbackReference: LeanVector?
     private var lastStablePose: (gravity: LeanVector, time: TimeInterval)?
     private var lastMotionTime: TimeInterval = 0
@@ -52,6 +47,7 @@ final class TelemetryService {
                 let acceleration = LeanVector(x: motion.userAcceleration.x, y: motion.userAcceleration.y,
                                               z: motion.userAcceleration.z)
                 let g = self.rideG.sample(acceleration: acceleration, gravity: gravity, rotationRate: spin, at: time)
+                self.handleCalibration(gravity, spin: spin.length, acceleration: acceleration.length, at: time)
                 guard time.isFinite, (0.5...1.5).contains(gravity.length) else {
                     DispatchQueue.main.async { self.onMotionUpdate?(time, nil) }
                     return
@@ -63,20 +59,19 @@ final class TelemetryService {
                     self.lastStablePose = (pose, motion.timestamp)
                     if self.fallbackReference == nil { self.fallbackReference = pose }
                 }
-                self.handleCalibration(gravity, still: still, at: motion.timestamp)
-                let calibrated = self.reference != nil
-                let available = calibrated || self.fallbackReference != nil
-                let signedValue = self.reference?.signedAngle(to: gravity)
-                let raw = calibrated ? signedValue : self.fallbackReference.map { min(65, $0.angle(to: gravity)) }
+                let hasSignedLean = self.reference != nil || self.mount != nil
+                let available = hasSignedLean || self.fallbackReference != nil
+                let signedValue = self.mount?.signedAngle(to: gravity) ?? self.reference?.signedAngle(to: gravity)
+                let raw = hasSignedLean ? signedValue : self.fallbackReference.map { min(65, $0.angle(to: gravity)) }
                 if let raw, raw.isFinite {
                     let limited = min(65, max(-65, raw))
                     self.filteredLean += (limited - self.filteredLean) * 0.22
                 }
-                let lean = abs(self.filteredLean), signed = calibrated ? self.filteredLean : 0
+                let lean = abs(self.filteredLean), signed = hasSignedLean ? self.filteredLean : 0
                 DispatchQueue.main.async {
                     self.lean = lean
                     self.signedLean = signed
-                    self.isCalibrated = calibrated
+                    self.hasSignedLean = hasSignedLean
                     self.hasLeanReading = available
                     self.onMotionUpdate?(time, g)
                 }
@@ -96,28 +91,34 @@ final class TelemetryService {
     /// On a skipped ride use a recent stationary pose if one exists. Never re-zero mid-ride.
     func captureFallbackReference() {
         queue.addOperation { [weak self] in
-            guard let self, self.reference == nil, let stable = self.lastStablePose,
+            guard let self, self.reference == nil, self.mount == nil, let stable = self.lastStablePose,
                   self.lastMotionTime - stable.time < 2 else { return }
             self.fallbackReference = stable.gravity
             self.filteredLean = 0
         }
     }
 
-    func resetLeanReference() {
-        cancelLeanCalibration()
+    /// Standard mounts have an immediate signed reference; do not take a stationary sample.
+    func applyLeanMount(_ mount: LeanMountPreset?, resetPassiveReference: Bool = true) {
+        calibrationID = nil
         queue.addOperation { [weak self] in
             guard let self else { return }
+            self.captureID = nil
+            self.capture = LeanCalibrationCapture()
+            self.mount = mount
             self.reference = nil
-            self.fallbackReference = nil
-            self.lastStablePose = nil
-            self.passiveCapture.reset()
             self.filteredLean = 0
+            if resetPassiveReference {
+                self.fallbackReference = nil
+                self.lastStablePose = nil
+                self.passiveCapture.reset()
+            }
         }
     }
 
     func beginLeanCalibration() {
         guard motion.isDeviceMotionAvailable else {
-            onCalibrationFailure?("这台设备无法读取姿态传感器，可以跳过校准。")
+            onCalibrationFailure?("这台设备无法读取姿态传感器，可以跳过倾角设置。")
             return
         }
         let id = UUID()
@@ -125,22 +126,18 @@ final class TelemetryService {
         queue.addOperation { [weak self] in
             guard let self else { return }
             self.captureID = id
-            self.phase = .position
-            self.uprightPose = nil
-            self.capture = StableLeanPose(duration: 2)
+            self.capture = LeanCalibrationCapture()
             self.lastProgressAt = 0
         }
-        onCalibrationPhase?(.position, 0)
+        onCalibrationPhase?(.init(phase: .position, progress: 0))
         start()
     }
 
     func confirmUpright() {
         guard let id = calibrationID else { return }
         queue.addOperation { [weak self] in
-            guard let self, self.captureID == id, self.phase == .position else { return }
-            self.phase = .upright
-            self.capture.reset()
-            self.emit(.upright, 0, id: id)
+            guard let self, self.captureID == id, self.capture.confirmUpright() else { return }
+            self.emit(.init(phase: .upright, progress: 0), id: id)
         }
     }
 
@@ -148,40 +145,29 @@ final class TelemetryService {
         calibrationID = nil
         queue.addOperation { [weak self] in
             self?.captureID = nil
-            self?.phase = nil
-            self?.capture.reset()
+            self?.capture = LeanCalibrationCapture()
         }
     }
 
-    private func handleCalibration(_ gravity: LeanVector, still: Bool, at time: TimeInterval) {
-        guard let phase, let id = captureID, phase == .upright || phase == .left else { return }
-        var eligible = still
-        if phase == .left, let uprightPose {
-            eligible = eligible && LeanReference.leftRange.contains(uprightPose.angle(to: gravity))
-        }
-        let measurement = capture.sample(gravity, still: eligible, at: time)
-        if time - lastProgressAt >= 0.1 {
-            lastProgressAt = time
-            emit(phase, measurement.progress, id: id)
-        }
-        guard let pose = measurement.pose else { return }
-        if phase == .upright {
-            uprightPose = pose
-            self.phase = .left
-            capture = StableLeanPose(duration: 2.5)
-            emit(.left, 0, id: id)
-        } else if let uprightPose, let reference = LeanReference(upright: uprightPose, left: pose) {
+    private func handleCalibration(_ gravity: LeanVector, spin: Double, acceleration: Double, at time: TimeInterval) {
+        guard let id = captureID else { return }
+        let previousPhase = capture.phase
+        guard let update = capture.sample(gravity, spin: spin, acceleration: acceleration, at: time) else { return }
+        if let reference = update.reference {
             self.reference = reference
-            self.phase = .finished
+            mount = nil
             filteredLean = 0
-            emit(.finished, 1, id: id)
+        }
+        if previousPhase != update.phase || time - lastProgressAt >= 0.1 {
+            lastProgressAt = time
+            emit(update, id: id)
         }
     }
 
-    private func emit(_ phase: LeanCalibrationPhase, _ progress: Double, id: UUID) {
+    private func emit(_ update: LeanCalibrationCapture.Update, id: UUID) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.calibrationID == id else { return }
-            self.onCalibrationPhase?(phase, progress)
+            self.onCalibrationPhase?(update)
         }
     }
 }

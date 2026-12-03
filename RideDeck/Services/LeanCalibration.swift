@@ -38,20 +38,24 @@ struct LeanVector {
 /// One stationary pose window. Any motion, dropout or drift restarts the hold.
 struct StableLeanPose {
     let duration: TimeInterval
+    let driftTolerance: Double
     private var anchor: LeanVector?
     private var first: TimeInterval = 0
     private var last: TimeInterval = 0
     private var sum = LeanVector(x: 0, y: 0, z: 0)
     private var count = 0
 
-    init(duration: TimeInterval) { self.duration = duration }
+    init(duration: TimeInterval, driftTolerance: Double = 2) {
+        self.duration = duration
+        self.driftTolerance = driftTolerance
+    }
 
-    mutating func reset() { self = Self(duration: duration) }
+    mutating func reset() { self = Self(duration: duration, driftTolerance: driftTolerance) }
 
     mutating func sample(_ gravity: LeanVector, still: Bool, at time: TimeInterval) -> (progress: Double, pose: LeanVector?) {
         guard still, gravity.length > 0.5, time.isFinite else { reset(); return (0, nil) }
         let value = gravity.normalized()
-        if let anchor, time <= last || time - last > 0.25 || anchor.angle(to: value) > 2 {
+        if let anchor, time <= last || time - last > 0.25 || anchor.angle(to: value) > driftTolerance {
             reset()
         }
         if anchor == nil { anchor = value; first = time }
@@ -68,7 +72,7 @@ struct StableLeanPose {
 
 /// A known upright pose and a single left roll determine both the longitudinal axis and sign.
 struct LeanReference {
-    static let leftRange: ClosedRange<Double> = 10...45
+    static let leftRange: ClosedRange<Double> = 6...55
     let upright: LeanVector
     let axis: LeanVector
 
@@ -83,5 +87,112 @@ struct LeanReference {
         let projected = gravity - axis * gravity.dot(axis)
         guard projected.length > 0.1 else { return nil }
         return atan2(upright.cross(projected).dot(axis), upright.dot(projected)) * 180 / .pi
+    }
+}
+
+/// Quarter turns as seen by the rider, with the screen facing the rider. CoreMotion's axes do
+/// not rotate with the app UI: +X points right on the phone and +Y towards the phone's top.
+enum LeanMountPreset: String, CaseIterable {
+    case upright, inverted, topLeft, topRight
+
+    var title: String {
+        switch self {
+        case .upright: "正放"
+        case .inverted: "倒放"
+        case .topLeft: "顶部朝左"
+        case .topRight: "顶部朝右"
+        }
+    }
+
+    var clockwiseQuarterTurns: Int {
+        switch self {
+        case .upright: 0
+        case .inverted: 2
+        case .topLeft: -1
+        case .topRight: 1
+        }
+    }
+
+    func signedAngle(to gravity: LeanVector) -> Double? {
+        guard (0.5...1.5).contains(gravity.length) else { return nil }
+        let g = gravity.normalized()
+        // Lateral gravity is sin(lean); fore/aft mount tilt does not change the lateral axis.
+        let lateral: Double
+        switch self {
+        case .upright: lateral = g.x
+        case .inverted: lateral = -g.x
+        case .topLeft: lateral = -g.y
+        case .topRight: lateral = g.y
+        }
+        return asin(min(1, max(-1, lateral))) * 180 / .pi
+    }
+}
+
+struct LeanMountPreferences {
+    let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    private func key(_ vehicleID: UUID) -> String { "ridedeck.leanMount.\(vehicleID.uuidString)" }
+
+    func mount(for vehicleID: UUID) -> LeanMountPreset? {
+        defaults.string(forKey: key(vehicleID)).flatMap(LeanMountPreset.init(rawValue:))
+    }
+
+    func save(_ preset: LeanMountPreset?, for vehicleID: UUID) {
+        defaults.set(preset?.rawValue, forKey: key(vehicleID))
+    }
+}
+
+enum LeanCalibrationPhase: Equatable {
+    case mountSelection, position, upright, left, finished
+}
+
+struct LeanCalibrationCapture {
+    struct Update {
+        let phase: LeanCalibrationPhase
+        let progress: Double
+        var leanFromUpright: Double? = nil
+        var reference: LeanReference? = nil
+    }
+
+    private(set) var phase = LeanCalibrationPhase.position
+    private var upright: LeanVector?
+    private var capture = StableLeanPose(duration: 2)
+
+    mutating func confirmUpright() -> Bool {
+        guard phase == .position else { return false }
+        phase = .upright
+        return true
+    }
+
+    mutating func sample(_ gravity: LeanVector, spin: Double, acceleration: Double, at time: TimeInterval) -> Update? {
+        guard phase == .upright || phase == .left else { return nil }
+        let valid = (0.5...1.5).contains(gravity.length) && time.isFinite
+        // Measure the change between two gravity vectors, not the phone's portrait/landscape axis.
+        let leftAngle = valid ? upright.map { $0.angle(to: gravity) } : nil
+        let eligible: Bool
+        if phase == .left {
+            eligible = valid && spin <= 0.28 && acceleration < 0.22 &&
+                (leftAngle.map(LeanReference.leftRange.contains) ?? false)
+        } else {
+            eligible = valid && spin <= 0.18 && acceleration < 0.15
+        }
+        let measurement = capture.sample(gravity, still: eligible, at: time)
+        guard let pose = measurement.pose else {
+            return Update(phase: phase, progress: measurement.progress, leanFromUpright: leftAngle)
+        }
+        if phase == .upright {
+            upright = pose
+            phase = .left
+            capture = StableLeanPose(duration: 2.5, driftTolerance: 3)
+            return Update(phase: .left, progress: 0, leanFromUpright: 0)
+        }
+        // By instruction the sampled side is left. The phone may point any way on the mount.
+        guard let upright, let reference = LeanReference(upright: upright, left: pose) else {
+            return Update(phase: .left, progress: 0, leanFromUpright: leftAngle)
+        }
+        phase = .finished
+        return Update(phase: .finished, progress: 1, reference: reference)
     }
 }

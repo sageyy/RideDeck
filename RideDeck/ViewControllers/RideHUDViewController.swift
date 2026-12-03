@@ -80,7 +80,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         registerNotifications()
         applyTheme()
 
-        // 进入 HUD：已在记录中就续用当前会话，否则先做一次倾角校准再起表。
+        // 进入 HUD：已在记录中就续用当前会话，否则先选择手机安装方向。
         loadExistingTrack()
         refresh(with: RideRecorder.shared.snapshot)
         refreshState()
@@ -104,7 +104,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
 
     // MARK: - 起骑校准
 
-    /// 起骑向导：先确认直立，再向左倾，取样完成后用户确认起骑。
+    /// 起骑向导：可直接使用固定方向；其他支架仍可采样直立和左倾。
     private func beginLeanCalibration() {
         let overlay = LeanCalibrationView()
         view.addSubview(overlay)
@@ -117,26 +117,39 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         ])
         overlay.alpha = 0
         UIView.animate(withDuration: 0.25) { overlay.alpha = 1 }
-        overlay.onSkip = { [weak self, weak overlay] in
-            guard let overlay else { return }
-            self?.finishCalibration(overlay)
-        }
-        overlay.onConfirmUpright = { TelemetryService.shared.confirmUpright() }
-        overlay.onStartRide = { [weak self, weak overlay] in
-            if let overlay { self?.finishCalibration(overlay) }
-        }
+        let vehicleID = VehicleStore.shared.selectedVehicle.id
+        let preferences = LeanMountPreferences()
+        let telemetry = TelemetryService.shared
         calibrationView = overlay
 
-        let telemetry = TelemetryService.shared
-        telemetry.onCalibrationPhase = { [weak self, weak overlay] phase, progress in
+        overlay.onSkip = { [weak self, weak overlay] in
+            guard let self, let overlay, self.calibrationView === overlay else { return }
+            telemetry.applyLeanMount(nil, resetPassiveReference: false)
+            self.finishCalibration(overlay)
+        }
+        overlay.onUsePreset = { [weak self, weak overlay] preset in
+            guard let self, let overlay, self.calibrationView === overlay else { return }
+            preferences.save(preset, for: vehicleID)
+            telemetry.applyLeanMount(preset, resetPassiveReference: false)
+            self.finishCalibration(overlay)
+        }
+        overlay.onCustomCalibration = { telemetry.beginLeanCalibration() }
+        overlay.onBackToMounts = { telemetry.cancelLeanCalibration() }
+        overlay.onConfirmUpright = { telemetry.confirmUpright() }
+        overlay.onStartRide = { [weak self, weak overlay] in
+            guard let self, let overlay, self.calibrationView === overlay else { return }
+            preferences.save(nil, for: vehicleID)
+            self.finishCalibration(overlay)
+        }
+        telemetry.onCalibrationPhase = { [weak self, weak overlay] update in
             guard let overlay, self?.calibrationView === overlay else { return }
-            overlay.render(phase: phase, progress: progress)
+            overlay.render(phase: update.phase, progress: update.progress, leanFromUpright: update.leanFromUpright)
         }
         telemetry.onCalibrationFailure = { [weak self, weak overlay] message in
             guard let overlay, self?.calibrationView === overlay else { return }
             overlay.render(failure: message)
         }
-        telemetry.beginLeanCalibration()
+        overlay.showMounts(selected: preferences.mount(for: vehicleID))
     }
 
     private func finishCalibration(_ overlay: LeanCalibrationView) {
@@ -422,8 +435,8 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private func refresh(with snapshot: RideSnapshot) {
         speedValueLabel.text = "\(Int(max(0, snapshot.speed).rounded()))"
         leanValueLabel.text = TelemetryService.shared.hasLeanReading ? "\(Int(snapshot.lean.rounded()))" : "—"
-        leanValueLabel.accessibilityLabel = TelemetryService.shared.isCalibrated ? "实时倾角" : "参考倾角"
-        calibrationView?.updateLeanCheck(degrees: snapshot.lean, calibrated: TelemetryService.shared.isCalibrated)
+        leanValueLabel.accessibilityLabel = TelemetryService.shared.hasSignedLean ? "实时倾角" : "参考倾角"
+        calibrationView?.updateLeanCheck(degrees: snapshot.lean, calibrated: TelemetryService.shared.hasSignedLean)
         gValueLabel.text = String(format: "%.2f", max(0, snapshot.gForce))
         altitudeValueLabel.text = "\(Int(snapshot.altitude.rounded()))"
 

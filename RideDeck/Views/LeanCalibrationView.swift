@@ -1,16 +1,23 @@
 import UIKit
 
-/// 起骑前的倾角校准向导：手动确认直立，静止左倾后完成。
+/// 起骑前选择标准安装方向，或进行直立 / 左倾采样。
 /// 这里只负责展示与动画，采样和判定都在 TelemetryService。
 final class LeanCalibrationView: UIView {
 
     /// 用户点了「跳过校准」。
     var onSkip: (() -> Void)?
+    var onUsePreset: ((LeanMountPreset) -> Void)?
+    var onCustomCalibration: (() -> Void)?
+    var onBackToMounts: (() -> Void)?
     var onConfirmUpright: (() -> Void)?
     var onStartRide: (() -> Void)?
 
     private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
     private let card = UIView()
+    private let content = UIStackView()
+    private let mountGrid = UIStackView()
+    private var mountTiles: [LeanMountTile] = []
+    private var selectedPreset: LeanMountPreset?
     private let titleLabel = UIView.rd_label("校准倾角", size: 22, weight: .heavy, color: .white)
     private let hintLabel = UIView.rd_label("", size: 17, weight: .bold, color: Theme.shared.orange)
     private let detailLabel = UIView.rd_label("", size: 12, weight: .regular,
@@ -27,6 +34,7 @@ final class LeanCalibrationView: UIView {
     private var stepChips: [UIView] = []
     private var stepLabels: [UILabel] = []
 
+    private let customButton = UIButton(type: .system)
     private let skipButton = UIButton(type: .system)
     private let actionButton = UIButton(type: .system)
 
@@ -59,16 +67,41 @@ final class LeanCalibrationView: UIView {
         card.layer.cornerRadius = 26
         card.layer.borderWidth = 1.0 / UIScreen.main.scale
         card.layer.borderColor = UIColor.white.withAlphaComponent(0.1).cgColor
-        addSubview(card)
+        let scroll = UIScrollView()
+        scroll.alwaysBounceVertical = false
+        scroll.contentInsetAdjustmentBehavior = .never
+        addSubview(scroll)
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        let stage = UIView()
+        scroll.addSubview(stage)
+        stage.translatesAutoresizingMaskIntoConstraints = false
+        stage.addSubview(card)
         card.translatesAutoresizingMaskIntoConstraints = false
+        let preferredHeight = stage.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)
+        preferredHeight.priority = .defaultLow
+        let preferredWidth = card.widthAnchor.constraint(equalToConstant: 330)
+        preferredWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            card.centerXAnchor.constraint(equalTo: centerXAnchor),
-            card.centerYAnchor.constraint(equalTo: centerYAnchor),
-            card.widthAnchor.constraint(equalToConstant: min(330, UIScreen.main.bounds.width - 40))
+            scroll.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
+            stage.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            stage.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            stage.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            stage.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            stage.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            stage.heightAnchor.constraint(greaterThanOrEqualTo: scroll.frameLayoutGuide.heightAnchor),
+            card.centerXAnchor.constraint(equalTo: stage.centerXAnchor),
+            card.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
+            card.leadingAnchor.constraint(greaterThanOrEqualTo: stage.leadingAnchor, constant: 14),
+            card.topAnchor.constraint(greaterThanOrEqualTo: stage.topAnchor, constant: 10),
+            preferredWidth, preferredHeight
         ])
 
         setupDial()
         setupSteps()
+        setupMountGrid()
         setupButtons()
 
         titleLabel.textAlignment = .center
@@ -77,29 +110,19 @@ final class LeanCalibrationView: UIView {
         detailLabel.textAlignment = .center
         detailLabel.numberOfLines = 0
 
-        let stack = UIStackView(arrangedSubviews: [titleLabel, hintLabel, dial, stepRow,
-                                                   detailLabel, buttonRow()])
-        stack.axis = .vertical
-        stack.alignment = .center
-        stack.spacing = 10
-        stack.setCustomSpacing(16, after: hintLabel)
-        stack.setCustomSpacing(16, after: dial)
-        stack.setCustomSpacing(14, after: stepRow)
-        card.addSubview(stack)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
-            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 24),
-            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -18)
-        ])
+        [titleLabel, hintLabel, detailLabel, buttonRow()].forEach { content.addArrangedSubview($0) }
+        content.axis = .vertical
+        content.alignment = .center
+        content.spacing = 10
+        content.setCustomSpacing(14, after: hintLabel)
+        card.rd_fill(with: content, insets: UIEdgeInsets(top: 22, left: 18, bottom: 16, right: 18))
 
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOpacity = 0.35
         layer.shadowRadius = 24
         layer.shadowOffset = CGSize(width: 0, height: 10)
 
-        render(phase: .position, progress: 0)
+        showMounts(selected: nil)
     }
 
     private func setupDial() {
@@ -164,24 +187,47 @@ final class LeanCalibrationView: UIView {
         return chip
     }
 
+    private func setupMountGrid() {
+        mountGrid.axis = .vertical
+        mountGrid.spacing = 8
+        for (index, preset) in LeanMountPreset.allCases.enumerated() {
+            if index.isMultiple(of: 2) {
+                let row = UIStackView()
+                row.axis = .horizontal
+                row.distribution = .fillEqually
+                row.spacing = 8
+                mountGrid.addArrangedSubview(row)
+            }
+            let tile = LeanMountTile(preset: preset)
+            tile.addTarget(self, action: #selector(presetTapped(_:)), for: .touchUpInside)
+            (mountGrid.arrangedSubviews.last as? UIStackView)?.addArrangedSubview(tile)
+            mountTiles.append(tile)
+        }
+    }
+
     private func setupButtons() {
-        skipButton.setTitle("跳过校准", for: .normal)
+        customButton.setTitleColor(.white, for: .normal)
+        customButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+        customButton.addTarget(self, action: #selector(customTapped), for: .touchUpInside)
+        skipButton.setTitle("跳过", for: .normal)
         skipButton.setTitleColor(UIColor.white.withAlphaComponent(0.55), for: .normal)
         skipButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
         skipButton.addTarget(self, action: #selector(skipTapped), for: .touchUpInside)
 
         actionButton.setTitle("确认直立", for: .normal)
         actionButton.setTitleColor(Theme.shared.orange, for: .normal)
+        actionButton.setTitleColor(UIColor.white.withAlphaComponent(0.30), for: .disabled)
         actionButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
         actionButton.addTarget(self, action: #selector(actionTapped), for: .touchUpInside)
         actionButton.isHidden = true
     }
 
     private func buttonRow() -> UIStackView {
-        let row = UIStackView(arrangedSubviews: [actionButton, skipButton])
+        let row = UIStackView(arrangedSubviews: [customButton, actionButton, skipButton])
         row.axis = .horizontal
         row.alignment = .center
-        row.spacing = 28
+        row.spacing = 14
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         return row
     }
 
@@ -201,9 +247,47 @@ final class LeanCalibrationView: UIView {
 
     // MARK: - 展示状态
 
-    /// 当前阶段与进度（0...1）。由 TelemetryService 在主线程 30 Hz 回调，
-    /// 所以提示动画只在阶段变化时重建，其余帧只更新进度环与文案。
-    func render(phase: LeanCalibrationPhase, progress: Double) {
+    func showMounts(selected: LeanMountPreset?) {
+        stopAnimations()
+        selectedPreset = selected
+        renderedPhase = .mountSelection
+        dial.removeFromSuperview()
+        stepRow.removeFromSuperview()
+        if mountGrid.superview == nil {
+            content.insertArrangedSubview(mountGrid, at: 2)
+            mountGrid.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+        }
+        titleLabel.text = "选择手机安装方向"
+        hintLabel.text = "从骑手视角看手机屏幕"
+        customButton.setTitle("自定义校准", for: .normal)
+        skipButton.isHidden = false
+        actionButton.setTitle("开始骑行", for: .normal)
+        actionButton.isHidden = false
+        updateMountSelection()
+    }
+
+    private func updateMountSelection() {
+        mountTiles.forEach { $0.isSelected = $0.preset == selectedPreset }
+        actionButton.isEnabled = selectedPreset != nil
+        detailLabel.text = selectedPreset.map { "已选\($0.title)，可直接骑行。斜装或支架有侧偏，请用自定义校准。" }
+            ?? "橙色标记是手机顶部。斜装或支架有侧偏，请用自定义校准。"
+    }
+
+    private func showCalibrationContent() {
+        mountGrid.removeFromSuperview()
+        if dial.superview == nil {
+            content.insertArrangedSubview(dial, at: 2)
+            content.insertArrangedSubview(stepRow, at: 3)
+        }
+        titleLabel.text = "自定义倾角校准"
+        customButton.setTitle("返回", for: .normal)
+        skipButton.isHidden = false
+    }
+
+    /// 只有阶段变化时重建动画，其余采样更新进度及相对直立的角度。
+    func render(phase: LeanCalibrationPhase, progress: Double, leanFromUpright: Double? = nil) {
+        guard phase != .mountSelection else { showMounts(selected: selectedPreset); return }
+        if renderedPhase == .mountSelection { showCalibrationContent() }
         let clamped = CGFloat(min(1, max(0, progress)))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -215,6 +299,7 @@ final class LeanCalibrationView: UIView {
         renderedPhase = phase
 
         switch phase {
+        case .mountSelection: break
         case .position:
             if phaseChanged {
                 hintLabel.text = "停车后固定手机，扶正车身"
@@ -237,9 +322,11 @@ final class LeanCalibrationView: UIView {
                 animatePhone(direction: -1)
                 animateArrow(direction: -1)
             }
-            detailLabel.text = clamped > 0
-                ? "保持当前姿势约 2.5 秒 · \(Int(clamped * 100))%"
-                : "只需左倾约 10°–45°。不急，倾稳后才开始取样。"
+            if let angle = leanFromUpright, LeanReference.leftRange.contains(angle) {
+                detailLabel.text = "已倾斜约 \(Int(angle.rounded()))°，保持不动约 2.5 秒 · \(Int(clamped * 100))%"
+            } else {
+                detailLabel.text = "建议轻轻左倾约 10°–20°。看到进度后保持不动，无需改变手机方向。"
+            }
             actionButton.isHidden = true
         case .finished:
             if phaseChanged {
@@ -266,6 +353,7 @@ final class LeanCalibrationView: UIView {
     }
 
     func render(failure message: String) {
+        showCalibrationContent()
         stopAnimations()
         renderedPhase = nil
         ringFill.strokeColor = Theme.shared.destructive.cgColor
@@ -343,11 +431,90 @@ final class LeanCalibrationView: UIView {
         onSkip?()
     }
 
+    @objc private func presetTapped(_ tile: LeanMountTile) {
+        selectedPreset = tile.preset
+        updateMountSelection()
+    }
+
+    @objc private func customTapped() {
+        if renderedPhase == .mountSelection { onCustomCalibration?() }
+        else {
+            onBackToMounts?()
+            showMounts(selected: selectedPreset)
+        }
+    }
+
     @objc private func actionTapped() {
-        if renderedPhase == .finished { onStartRide?() }
+        if renderedPhase == .mountSelection, let selectedPreset { onUsePreset?(selectedPreset) }
+        else if renderedPhase == .finished { onStartRide?() }
         else if renderedPhase == .position {
             actionButton.isEnabled = false
             onConfirmUpright?()
         }
+    }
+}
+
+/// A rotated phone outline, with a coloured earpiece to disambiguate the two landscape poses.
+private final class LeanMountGlyph: UIView {
+    private let preset: LeanMountPreset
+
+    init(preset: LeanMountPreset) {
+        self.preset = preset
+        super.init(frame: .zero)
+        isOpaque = false
+        isAccessibilityElement = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: bounds.midX, y: bounds.midY)
+        context.rotate(by: CGFloat(preset.clockwiseQuarterTurns) * .pi / 2)
+        let outline = UIBezierPath(roundedRect: CGRect(x: -11, y: -19, width: 22, height: 38), cornerRadius: 5)
+        outline.lineWidth = 1.8
+        UIColor.white.withAlphaComponent(0.86).setStroke()
+        outline.stroke()
+        let top = UIBezierPath(roundedRect: CGRect(x: -5.5, y: -15.5, width: 11, height: 3), cornerRadius: 1.5)
+        Theme.shared.orange.setFill()
+        top.fill()
+    }
+}
+
+private final class LeanMountTile: UIButton {
+    let preset: LeanMountPreset
+
+    init(preset: LeanMountPreset) {
+        self.preset = preset
+        super.init(frame: .zero)
+        isAccessibilityElement = true
+        accessibilityLabel = preset.title
+        layer.cornerRadius = 12
+        layer.borderWidth = 1
+        let glyph = LeanMountGlyph(preset: preset)
+        let name = UIView.rd_label(preset.title, size: 13, weight: .semibold, color: .white)
+        let stack = UIStackView(arrangedSubviews: [glyph, name])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 3
+        stack.isUserInteractionEnabled = false
+        stack.accessibilityElementsHidden = true
+        rd_fill(with: stack, insets: UIEdgeInsets(top: 7, left: 4, bottom: 7, right: 4))
+        NSLayoutConstraint.activate([glyph.widthAnchor.constraint(equalToConstant: 42),
+                                     glyph.heightAnchor.constraint(equalToConstant: 42)])
+        refreshSelection()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var isSelected: Bool { didSet { refreshSelection() } }
+
+    private func refreshSelection() {
+        let accent = Theme.shared.orange
+        backgroundColor = isSelected ? accent.withAlphaComponent(0.20) : UIColor.white.withAlphaComponent(0.07)
+        layer.borderColor = (isSelected ? accent : UIColor.white.withAlphaComponent(0.12)).cgColor
+        accessibilityTraits = isSelected ? [.button, .selected] : [.button]
     }
 }

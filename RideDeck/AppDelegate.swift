@@ -27,6 +27,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         LocationService.shared.setBackgroundRecordingEnabled(SettingsStore.shared.backgroundRecording)
         VehicleOutputPreferenceStore().migrateLegacy(to: VehicleStore.shared.selectedVehicle.id)
         VehicleStore.shared.migrateLegacyInstrumentModels()
+        let vehicleID = VehicleStore.shared.selectedVehicle.id
+        TelemetryService.shared.applyLeanMount(LeanMountPreferences().mount(for: vehicleID))
         VehicleStore.shared.applyBindingForSelectedVehicle()
         Theme.shared.apply(nil)
         UIApplication.shared.isIdleTimerDisabled = false
