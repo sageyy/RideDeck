@@ -8,17 +8,14 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
     private let headerView = UIView()
     private let titleLabel = UIView.rd_label("RideDeck", size: 22, weight: .heavy)
-    private let subtitleLabel = UIView.rd_label("摩托骑行记录", size: 12, weight: .semibold)
 
     private let blePill = UIButton(type: .custom)
-    private let bleIcon = UIImageView(image: UIImage(systemName: "bluetooth"))
-    private let bleDot = UIView()
-    private let bleLabel = UIView.rd_label("蓝牙未连", size: 12, weight: .semibold)
+    private let bleIcon = UIImageView(image: HomeViewController.makeBluetoothIcon())
+    private let bleLabel = UIView.rd_label("未连接", size: 12, weight: .semibold)
 
     private let wifiPill = UIButton(type: .custom)
     private let wifiIcon = UIImageView(image: UIImage(systemName: "wifi"))
-    private let wifiDot = UIView()
-    private let wifiLabel = UIView.rd_label("Wi-Fi未连", size: 12, weight: .semibold)
+    private let wifiLabel = UIView.rd_label("未连接", size: 12, weight: .semibold)
 
     // MARK: - 滚动内容
 
@@ -146,39 +143,36 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             headerView.heightAnchor.constraint(equalToConstant: 68)
         ])
 
-        let titleStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
-        titleStack.axis = .horizontal
-        titleStack.alignment = .firstBaseline
-        titleStack.spacing = 6
-        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
         let rightStack = UIStackView(arrangedSubviews: [blePill, wifiPill])
         rightStack.axis = .horizontal
         rightStack.alignment = .center
         rightStack.spacing = 8
 
-        headerView.addSubview(titleStack)
+        headerView.addSubview(titleLabel)
         headerView.addSubview(rightStack)
-        titleStack.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
         rightStack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            titleStack.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: 16),
-            titleStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
-            titleStack.trailingAnchor.constraint(lessThanOrEqualTo: rightStack.leadingAnchor, constant: -8),
+            titleLabel.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: 16),
+            titleLabel.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: rightStack.leadingAnchor, constant: -8),
             rightStack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -16),
             rightStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
             blePill.heightAnchor.constraint(equalToConstant: 34),
             wifiPill.heightAnchor.constraint(equalToConstant: 34)
         ])
 
-        configurePill(blePill, icon: bleIcon, dot: bleDot, label: bleLabel, action: #selector(toggleBluetooth))
-        configurePill(wifiPill, icon: wifiIcon, dot: wifiDot, label: wifiLabel, action: #selector(toggleWiFi))
+        configurePill(blePill, icon: bleIcon, label: bleLabel,
+                      accessibilityName: "蓝牙", action: #selector(toggleBluetooth))
+        configurePill(wifiPill, icon: wifiIcon, label: wifiLabel,
+                      accessibilityName: "Wi-Fi", action: #selector(toggleWiFi))
     }
 
-    /// 连接状态胶囊：图标 + 状态点 + 文案，点击由外部 service 处理。
-    private func configurePill(_ button: UIButton, icon: UIImageView, dot: UIView,
-                               label: UILabel, action: Selector) {
-        let inner = UIStackView(arrangedSubviews: [icon, dot, label])
+    /// 只显示图标和简短状态，连接类型由 VoiceOver 读出。
+    private func configurePill(_ button: UIButton, icon: UIImageView, label: UILabel,
+                               accessibilityName: String, action: Selector) {
+        icon.contentMode = .scaleAspectFit
+        let inner = UIStackView(arrangedSubviews: [icon, label])
         inner.axis = .horizontal
         inner.alignment = .center
         inner.spacing = 5
@@ -191,11 +185,28 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             inner.topAnchor.constraint(equalTo: button.topAnchor, constant: 6),
             inner.bottomAnchor.constraint(equalTo: button.bottomAnchor, constant: -6),
             icon.widthAnchor.constraint(equalToConstant: 16),
-            icon.heightAnchor.constraint(equalToConstant: 16),
-            dot.widthAnchor.constraint(equalToConstant: 7),
-            dot.heightAnchor.constraint(equalToConstant: 7)
+            icon.heightAnchor.constraint(equalToConstant: 16)
         ])
+        button.accessibilityLabel = accessibilityName
         button.addTarget(self, action: action, for: .touchUpInside)
+    }
+
+    /// 绘制可随连接状态变色的蓝牙图标，不依赖系统符号库。
+    private static func makeBluetoothIcon() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).image { _ in
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: 4, y: 4))
+            path.addLine(to: CGPoint(x: 12, y: 11.5))
+            path.addLine(to: CGPoint(x: 8, y: 15))
+            path.addLine(to: CGPoint(x: 8, y: 1))
+            path.addLine(to: CGPoint(x: 12, y: 4.5))
+            path.addLine(to: CGPoint(x: 4, y: 12))
+            path.lineWidth = 1.5
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            UIColor.black.setStroke()
+            path.stroke()
+        }.withRenderingMode(.alwaysTemplate)
     }
 
     private func setupScroll() {
@@ -597,22 +608,28 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     }
 
     private func refreshConnections() {
-        applyPill(blePill, icon: bleIcon, dot: bleDot, label: bleLabel,
-                  text: InstrumentBluetoothService.shared.statusText,
-                  on: InstrumentBluetoothService.shared.isConnected)
-        applyPill(wifiPill, icon: wifiIcon, dot: wifiDot, label: wifiLabel,
-                  text: InstrumentWiFiService.shared.statusText,
-                  on: InstrumentWiFiService.shared.isConnected)
+        let bluetooth = InstrumentBluetoothService.shared
+        let wifi = InstrumentWiFiService.shared
+        applyPill(blePill, icon: bleIcon, label: bleLabel, on: bluetooth.isConnected, status: bluetooth.statusText)
+        applyPill(wifiPill, icon: wifiIcon, label: wifiLabel, on: wifi.isConnected, status: wifi.statusText)
     }
 
-    private func applyPill(_ button: UIButton, icon: UIImageView, dot: UIView,
-                           label: UILabel, text: String, on: Bool) {
+    private func applyPill(_ button: UIButton, icon: UIImageView, label: UILabel, on: Bool, status: String) {
+        let text: String
+        if on {
+            text = "已连接"
+        } else {
+            switch status {
+            case "蓝牙搜索中", "蓝牙连接中", "Wi-Fi 加入中": text = "连接中"
+            case "Wi-Fi 已连 · 待确认": text = "待确认"
+            default: text = "未连接"
+            }
+        }
         label.text = text
-        let color = on ? Theme.shared.green : (text.contains("待确认") ? Theme.shared.orange : Theme.shared.secondaryText)
+        button.accessibilityValue = text
+        let color = on ? Theme.shared.green : (text == "待确认" ? Theme.shared.orange : Theme.shared.secondaryText)
         label.textColor = color
         icon.tintColor = color
-        dot.backgroundColor = on ? Theme.shared.green : Theme.shared.offStatus
-        dot.layer.cornerRadius = 3.5
         button.layer.borderColor = on
             ? Theme.shared.green.withAlphaComponent(0.35).cgColor
             : Theme.shared.border.cgColor
@@ -703,7 +720,6 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         view.backgroundColor = theme.background
         headerView.backgroundColor = theme.background
         titleLabel.textColor = theme.text
-        subtitleLabel.textColor = theme.secondaryText
 
         [blePill, wifiPill].forEach { $0.rd_applyCardStyle(radius: 17) }
 
