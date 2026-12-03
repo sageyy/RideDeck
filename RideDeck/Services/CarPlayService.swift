@@ -493,6 +493,14 @@ final class CarPlayService {
     }
 
     private func displayPlan(for screen: CarScreen?) -> (width: Int, height: Int, fps: Int, codec: VideoCodec) {
+        let base = automaticDisplayPlan(for: screen)
+        guard mode.supportsProjectionLayout else { return base }
+        let canvas = outputSettings.projectionLayout.canvas(width: base.width, height: base.height,
+                                                            maxSide: mode.instrument || mode == .browser ? 3840 : 1920)
+        return (canvas.width, canvas.height, base.fps, base.codec)
+    }
+
+    private func automaticDisplayPlan(for screen: CarScreen?) -> (width: Int, height: Int, fps: Int, codec: VideoCodec) {
         let cap = outputSettings.resolution
         if mode.pxc {
             let profile = outputSettings.pxcProfile(for: mode)

@@ -167,6 +167,36 @@ struct RidePreferencesSmoke {
         store.remove(vehicleID: first)
         precondition(store.values(for: first).isEmpty)
         precondition(store.values(for: second)["ridedeck.settings.dashboardOutput"] as? Int == 9)
+        let auto = VehicleProjectionLayout(preferences: store.values(for: first))
+        precondition(auto.canvas(width: 480, height: 720, maxSide: 3840) == (480, 720),
+                     "Automatic mode must keep the RT150E portrait canvas unchanged")
+        precondition(auto.canvas(width: 896, height: 768, maxSide: 3840) == (896, 768))
+        store.set("portrait", forKey: VehicleProjectionLayout.orientationKey, vehicleID: first)
+        store.set("7:6", forKey: VehicleProjectionLayout.aspectKey, vehicleID: first)
+        let layout = VehicleProjectionLayout(preferences: store.values(for: first))
+        precondition(layout.orientation == .portrait && layout.aspect == .nearSquare)
+        precondition(layout.canvas(width: 896, height: 768, maxSide: 3840) == (768, 896))
+        precondition(layout.canvas(width: 448, height: 384, maxSide: 3840) == (384, 448),
+                     "Switching from the preset to the negotiated NS150LA size must keep the manual orientation")
+        precondition(layout.aspect.title(for: layout.orientation) == "6:7")
+        precondition(VehicleProjectionLayout(preferences: store.values(for: second)) == auto)
+        let horizontal = VehicleProjectionLayout(orientation: .landscape)
+        precondition(horizontal.canvas(width: 480, height: 720, maxSide: 3840) == (720, 480))
+        let portrait = VehicleProjectionLayout(orientation: .portrait)
+        precondition(portrait.canvas(width: 1920, height: 1080, maxSide: 1920) == (1080, 1920))
+        let match = VehicleProjectionLayout(aspect: .nearSquare)
+        precondition(match.canvas(width: 448, height: 384, maxSide: 3840) == (448, 384))
+        let invalid = VehicleProjectionLayout(preferences: [VehicleProjectionLayout.aspectKey: "bad"])
+        precondition(invalid == auto)
+        for aspect in VehicleProjectionLayout.Aspect.allCases {
+            for (width, height) in [(448, 384), (800, 480), (480, 720), (3840, 2160)] {
+                let size = VehicleProjectionLayout(orientation: .portrait, aspect: aspect)
+                    .canvas(width: width, height: height, maxSide: 3840)
+                precondition(size.width >= 320 && size.height <= 3840 && size.height >= size.width)
+                precondition(size.width.isMultiple(of: 2) && size.height.isMultiple(of: 2))
+                precondition(size.width * size.height <= width * height, "Changing aspect must not increase the rendering load")
+            }
+        }
         let spring = CfmotoProfile.adaptiveCfmoto.scoped(to: first, variant: 2)
         let otherSpring = CfmotoProfile.adaptiveCfmoto.scoped(to: second, variant: 2)
         precondition(spring.defaultEncodingSize.height == 516, "A fresh PXC profile must use an even CarPlay canvas")

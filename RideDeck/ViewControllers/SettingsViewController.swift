@@ -285,7 +285,8 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     private let modeMenu = ChoiceMenu(items: DashboardOutput.selectableModes.map(\.title))
     private let connectionMenu = ChoiceMenu(items: ["本机 CarPlay", "iPad 接收模式", "发送到 iPad"])
     private let iconMenu = ChoiceMenu(items: ReceiverConfiguration.iconSizes.map(\.title))
-    private let aspectMenu = ChoiceMenu(items: ReceiverConfiguration.aspectRatios.map(\.title))
+    private let directionMenu = ChoiceMenu(items: VehicleProjectionLayout.Orientation.allCases.map(\.title))
+    private let aspectMenu = ChoiceMenu(items: VehicleProjectionLayout.Aspect.allCases.map { $0.title(for: .automatic) })
     private let audioMenu = ChoiceMenu(items: ["App 播放", "手机 / 系统音频", "浏览器播放"])
     private let pxcMenu = ChoiceMenu(items: ["5 寸", "6.2 寸", "按车型 / 自动"])
     private let performanceMenu = ChoiceMenu(items: BrowserPerformance.allCases.map(\.title))
@@ -310,7 +311,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        for menu in [modeMenu, connectionMenu, iconMenu, aspectMenu, audioMenu, pxcMenu,
+        for menu in [modeMenu, connectionMenu, iconMenu, directionMenu, aspectMenu, audioMenu, pxcMenu,
                      performanceMenu, zeehoFPSMenu, zeehoVideoMenu, zeehoCanvasMenu, resolutionMenu, appearanceMenu] {
             menu.addTarget(self, action: #selector(selectionChanged(_:)), for: .valueChanged)
         }
@@ -383,10 +384,18 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
             sections.append(SettingsSection("iPad 接收端", targets))
             return sections
         }
-        sections.append(SettingsSection("画面与音频", [
-            .control("跟随车机分辨率", followScreenSwitch),
-            .control("画面上限", resolutionMenu),
-            .control("固定画面比例", aspectMenu),
+        if mode.supportsProjectionLayout {
+            var layoutRows: [SettingsRow] = [.control("画面方向", directionMenu), .control("画面比例", aspectMenu)]
+            if mode == .browser { layoutRows.append(.control("跟随车机分辨率", followScreenSwitch)) }
+            if !mode.instrument { layoutRows.append(.control("画面上限", resolutionMenu)) }
+            let footer = mode.pxc
+                ? "每辆车单独保存，重新连接后生效。自动按仪表协商排版；NS150LA 可试近方屏比例 7:6。手动比例与窗口不一致时可能留边，不改变仪表固件预留区域。"
+                : "每辆车单独保存，重新连接后生效。手动方向或比例优先；方向为自动时保留接收端或原画布的横竖方向。"
+            sections.append(SettingsSection("投屏画面", footer: footer, layoutRows))
+        } else if mode.instrument {
+            sections.append(SettingsSection("投屏画面", [.info("方向与比例", "由该车型仪表决定")]))
+        }
+        sections.append(SettingsSection("外观与音频", [
             .control("CarPlay 图标大小", iconMenu),
             .control("CarPlay 外观", appearanceMenu),
             .control("右侧驾驶位", rightHandDriveSwitch),
@@ -438,7 +447,11 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         modeMenu.selectedSegmentIndex = DashboardOutput.selectableModes.firstIndex(of: store.dashboardOutput) ?? 0
         connectionMenu.selectedSegmentIndex = store.connectionMode
         iconMenu.selectedSegmentIndex = store.iconSizeIndex
-        aspectMenu.selectedSegmentIndex = store.aspectRatioIndex
+        let layout = store.projectionLayout
+        directionMenu.selectedSegmentIndex = VehicleProjectionLayout.Orientation.allCases.firstIndex(of: layout.orientation) ?? 0
+        let aspects = VehicleProjectionLayout.Aspect.allCases
+        aspectMenu.replaceItems(aspects.map { $0.title(for: layout.orientation) },
+                                selectedIndex: aspects.firstIndex(of: layout.aspect) ?? 0)
         audioMenu.selectedSegmentIndex = store.audioRouteIndex
         pxcMenu.selectedSegmentIndex = store.cfmotoScreenIndex
         performanceMenu.selectedSegmentIndex = BrowserPerformance.allCases.firstIndex(of: store.browserPerformance) ?? 0
@@ -471,7 +484,12 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         case resolutionMenu: store.resolutionIndex = index
         case appearanceMenu: store.carPlayAppearance = index
         case iconMenu: store.iconSizeIndex = index
-        case aspectMenu: store.aspectRatioIndex = index
+        case directionMenu:
+            guard let direction = VehicleProjectionLayout.Orientation.allCases[safe: index] else { return }
+            store.setProjectionOrientation(direction)
+        case aspectMenu:
+            guard let aspect = VehicleProjectionLayout.Aspect.allCases[safe: index] else { return }
+            store.setProjectionAspect(aspect)
         case audioMenu: store.audioRouteIndex = index
         case pxcMenu: store.cfmotoScreenIndex = index
         case performanceMenu: store.browserPerformance = BrowserPerformance.allCases[index]

@@ -29,6 +29,8 @@ enum DashboardOutput: Int, CaseIterable {
     }
 
     var pxc: Bool { self == .cfmoto || self == .zhangxue }
+    /// Only outputs that accept an independent source canvas (PXC scales to its own media size).
+    var supportsProjectionLayout: Bool { pxc || self == .phone || self == .browser || self == .airPlay }
     var defaultIP: String {
         switch self {
         case .ninebot43: "192.168.169.1"

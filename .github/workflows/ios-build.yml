@@ -32,10 +32,10 @@ jobs:
           xcrun swiftc RideDeck/Services/CarPlayNetwork.swift Tools/CarPlayNetworkSmoke.swift -o /tmp/ridedeck-carplay-smoke
           /tmp/ridedeck-carplay-smoke
 
-      - name: 测试倾角峰值、界面按需刷新和车辆输出设置
+      - name: 测试倾角峰值、界面按需刷新和车辆画面设置
         run: |
           xcrun swiftc RideDeck/Services/LeanCalibration.swift RideDeck/Services/RidePresentationPolicy.swift \
-            RideDeck/Services/VehicleOutputPreferenceStore.swift \
+            RideDeck/Services/VehicleOutputPreferenceStore.swift RideDeck/Services/VehicleProjectionLayout.swift \
             RideDeck/Services/CarPlayCore/Instrument/CfmotoProfile.swift Tools/RidePreferencesSmoke.swift -o /tmp/ridedeck-preferences-smoke
           /tmp/ridedeck-preferences-smoke
 

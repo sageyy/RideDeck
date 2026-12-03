@@ -275,6 +275,15 @@ final class VehicleEditViewController: RDSettingsPageHost,
                             connectionRows)
         ]
         if showConnection { sections.swapAt(0, 1) }
+        if !isNew {
+            let vehicle = draft
+            sections.append(SettingsSection("车辆专属输出", [
+                .page("投屏画面与输出", icon: ("airplayvideo", .systemOrange),
+                      detail: { VehicleOutputSettings(vehicle: vehicle).effectiveOutputTitle }) {
+                    RDOutputSettingsViewController(vehicle: vehicle)
+                }
+            ]))
+        }
         if draft.isCfmoto {
             var keyRows: [SettingsRow] = []
             for key in HandlebarKey.allCases {
@@ -298,12 +307,6 @@ final class VehicleEditViewController: RDSettingsPageHost,
             sections.append(SettingsSection("车辆手账", [
                 .page("保养与补能", icon: ("wrench.and.screwdriver", .systemOrange)) {
                     VehicleCareViewController(vehicle: vehicle)
-                }
-            ]))
-            sections.append(SettingsSection("车辆专属输出", [
-                .page("投屏输出设置", icon: ("airplayvideo", .systemOrange),
-                      detail: { VehicleOutputSettings(vehicle: vehicle).effectiveOutputTitle }) {
-                    RDOutputSettingsViewController(vehicle: vehicle)
                 }
             ]))
             sections.append(SettingsSection([

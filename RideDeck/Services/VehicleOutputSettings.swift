@@ -174,9 +174,16 @@ final class VehicleOutputSettings {
         get { object(forKey: "ridedeck.iconSize") as? Int ?? 1 }
         set { set(newValue, "ridedeck.iconSize") }
     }
-    var aspectRatioIndex: Int {
-        get { integer(forKey: "ridedeck.aspectRatio") }
-        set { set(newValue, "ridedeck.aspectRatio") }
+    /// Pre-existing software output ratio, used by the automatic layout for migrated profiles.
+    var aspectRatioIndex: Int { integer(forKey: "ridedeck.aspectRatio") }
+    var projectionLayout: VehicleProjectionLayout {
+        VehicleProjectionLayout(preferences: frozen ?? preferences.values(for: vehicleID))
+    }
+    func setProjectionOrientation(_ value: VehicleProjectionLayout.Orientation) {
+        set(value.rawValue, VehicleProjectionLayout.orientationKey)
+    }
+    func setProjectionAspect(_ value: VehicleProjectionLayout.Aspect) {
+        set(value.rawValue, VehicleProjectionLayout.aspectKey)
     }
     var connectionMode: Int {
         get { integer(forKey: "ridedeck.connectionMode") } // 0 本机，1 iPad 接收，2 向 iPad 发送
