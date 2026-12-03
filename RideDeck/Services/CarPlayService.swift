@@ -1,5 +1,12 @@
 import UIKit
 
+extension Notification.Name {
+    /// CarPlay 画面里点按了 RideDeck 车辆按钮（对应 CarWithin 的 onCarUIRequested）。
+    static let rideDeckCarUIRequested = Notification.Name("RideDeckCarUIRequested")
+    /// CarPlay 启动/会话失败，object 为失败原因；主页据此弹提示。
+    static let carPlayDidFail = Notification.Name("RideDeckCarPlayDidFail")
+}
+
 /// CarPlay 会话封装：复用 CarWithin 已验证的会话/投屏/触控核心，
 /// 生命周期完全由主页投屏卡片、骑行 HUD、设置页或（开启后）启动时自动触发。
 final class CarPlayService {
@@ -7,6 +14,10 @@ final class CarPlayService {
 
     private let receiver = NativeReceiver()
     private let probe = SameDeviceProbe()
+    private let controlBrowser = CarPlayControlBrowser()
+    private let keepAlive = BackgroundKeepAlive()
+    /// 系统画中画：CarWithin 的「画中画」能力，让 CarPlay 画面在其他 App 上层继续显示。
+    private var pictureInPicture: CarPlayPictureInPicture?
     private var identity: AccessoryIdentity?
     private var configuration: ReceiverConfiguration?
     private var surface: H264Surface?
@@ -16,6 +27,9 @@ final class CarPlayService {
     private var sessionActive = false
     private var restarting = false
     private var adaptationWork: DispatchWorkItem?
+    /// 自动重连次数，连接成功后清零，避免断网时无限重试。
+    private var reconnectAttempts = 0
+    private static let maxReconnectAttempts = 4
 
     /// 最近一次车机上报的屏幕（「跟随车机」的依据）。
     private(set) var currentScreen: CarScreen?
@@ -39,18 +53,26 @@ final class CarPlayService {
         receiver.onControlConnected = { [weak self] in
             guard let self else { return }
             self.log("CarPlay 控制连接已建立")
+            self.reconnectAttempts = 0
+            if SettingsStore.shared.keepAliveCarPlay { self.keepAlive.start() }
             self.update(true, "已连接")
         }
         receiver.onCarPlayDisconnected = { [weak self] in
             guard let self else { return }
             self.log("CarPlay 会话已断开")
             HandlebarKeyService.shared.setCarPlayActive(false)
+            self.sessionActive = false
             self.update(false, "CarPlay 已断开")
+            self.scheduleReconnect(reason: "事件通道断开")
+        }
+        receiver.onCarUIRequested = { [weak self] in
+            guard let self else { return }
+            self.log("在 CarPlay 画面中点按了 RideDeck 车辆按钮")
+            NotificationCenter.default.post(name: .rideDeckCarUIRequested, object: nil)
         }
         receiver.onFailure = { [weak self] in
             guard let self else { return }
-            HandlebarKeyService.shared.setCarPlayActive(false)
-            self.sessionActive = false
+            self.teardown()
             self.fail("连接失败：\(self.lastReceiverLog)")
         }
         receiver.onVideoOutputState = { state in
@@ -67,8 +89,15 @@ final class CarPlayService {
             guard let self else { return }
             self.log("iAP2 探测结束：\(message)")
             if !self.isConnected {
+                self.teardown()
                 self.fail(message)
             }
+        }
+        controlBrowser.onLog = { message in
+            DiagnosticLogStore.shared.append("[CarPlay] \(message)")
+        }
+        keepAlive.onLog = { message in
+            DiagnosticLogStore.shared.append("[CarPlay] \(message)")
         }
     }
 
@@ -117,9 +146,16 @@ final class CarPlayService {
 
         currentScreen = settings.followDashboardScreen ? CarScreenStore.preferred() : nil
         let plan = displayPlan(for: currentScreen)
+        let ssid = InstrumentWiFiService.shared.ssid
+        // iOS 依据 0x4301 的 wireless 组选择 Wi-Fi 传输；省略该组时不会回连播放端（实测 45 秒超时）。
+        guard !ssid.isEmpty else {
+            log("Wi-Fi 名称为空，iOS 不会选择 Wi-Fi 传输，已停止启动")
+            fail("需要 Wi-Fi 名称：iOS 依赖它建立无线 CarPlay。请在车辆页“绑定 Wi-Fi”，或直接在提示里手动填写当前 Wi-Fi 名称。")
+            return
+        }
         var config = ReceiverConfiguration(name: "RideDeck",
                                            address: address,
-                                           ssid: InstrumentWiFiService.shared.ssid,
+                                           ssid: ssid,
                                            password: InstrumentWiFiService.shared.password,
                                            port: 7000,
                                            deviceID: ReceiverConfiguration.persistentDeviceID())
@@ -131,6 +167,9 @@ final class CarPlayService {
         config.browserAudio = settings.carPlayAudioEnabled
         config.audioEnabled = settings.carPlayAudioEnabled
         config.rightHandDrive = settings.rightHandDrive
+        // CarPlay 首页上的 RideDeck 车辆按钮，点按后回到 App（CarWithin 同名功能）。
+        config.oemIconPNG = Self.vehicleButtonIcon
+        config.oemIconLabel = "RideDeck"
         do {
             try config.validate(requiresLocalAddress: true)
         } catch {
@@ -159,6 +198,12 @@ final class CarPlayService {
         }
         sessionActive = true
         receiver.start(configuration: config, identity: identity)
+        if settings.keepAliveCarPlay {
+            keepAlive.start()
+            preparePictureInPicture()
+            pictureInPicture?.setAutomatic(true)
+        }
+        controlBrowser.start()
         setNightMode(from: settings.carPlayAppearance)
         HandlebarKeyService.shared.setCarPlayActive(true)
     }
@@ -174,15 +219,89 @@ final class CarPlayService {
         isConnected ? disconnect() : connect()
     }
 
+    // MARK: - 画中画
+
+    var isPictureInPictureActive: Bool { pictureInPicture?.isActive == true }
+
+    private func preparePictureInPicture() {
+        guard pictureInPicture == nil, let surface = screenView as? H264Surface else { return }
+        let pip = CarPlayPictureInPicture(surface: surface)
+        pip.onLog = { DiagnosticLogStore.shared.append("[画中画] \($0)") }
+        pip.onFailure = { DiagnosticLogStore.shared.append("[画中画] 启动失败") }
+        pictureInPicture = pip
+    }
+
+    /// 手动进入系统画中画；首帧就绪后由系统接管转场。
+    @discardableResult
+    func startPictureInPicture() -> Bool {
+        preparePictureInPicture()
+        guard let pictureInPicture else {
+            log("本机不支持系统画中画")
+            return false
+        }
+        log("请求系统画中画")
+        return pictureInPicture.start()
+    }
+
+    func stopPictureInPicture() {
+        pictureInPicture?.stop()
+    }
+
     private func teardown() {
         adaptationWork?.cancel()
         adaptationWork = nil
         probe.stop()
         receiver.stop()
+        controlBrowser.stop()
+        keepAlive.stop()
+        pictureInPicture?.stop()
         surface?.reset()
         sessionActive = false
         HandlebarKeyService.shared.setCarPlayActive(false)
     }
+
+    /// 仪表意外断开后的自动重连，行为对齐 CarWithin 的「自动重连」。
+    private func scheduleReconnect(reason: String) {
+        guard SettingsStore.shared.autoReconnectCarPlay else { return }
+        guard reconnectAttempts < Self.maxReconnectAttempts else {
+            log("自动重连已达 \(Self.maxReconnectAttempts) 次上限，停止重试")
+            return
+        }
+        reconnectAttempts += 1
+        let delay: TimeInterval = 3
+        log("\(reason)，第 \(reconnectAttempts) 次自动重连将在 \(Int(delay)) 秒后开始")
+        teardown()
+        update(false, "已断开，\(Int(delay)) 秒后自动重连…")
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, !self.isConnected, !self.sessionActive else { return }
+            self.connect()
+        }
+    }
+
+    /// CarPlay 首页按钮图标：120×120 方形 PNG，满足 `CarPlayInfo.vehicleButtonSize` 的限制。
+    private static let vehicleButtonIcon: Data? = {
+        let size = CGSize(width: 120, height: 120)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            if let logo = UIImage(named: "Logo") {
+                logo.draw(in: CGRect(origin: .zero, size: size))
+            } else {
+                UIColor.systemOrange.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                let symbol = UIImage(systemName: "motorcycle.fill",
+                                     withConfiguration: UIImage.SymbolConfiguration(pointSize: 60, weight: .semibold))?
+                    .withTintColor(.white, renderingMode: .alwaysOriginal)
+                if let symbol {
+                    symbol.draw(in: CGRect(x: (size.width - symbol.size.width) / 2,
+                                           y: (size.height - symbol.size.height) / 2,
+                                           width: symbol.size.width, height: symbol.size.height))
+                }
+            }
+        }
+        return image.pngData()
+    }()
 
     private func loadIdentity() -> AccessoryIdentity? {
         if let stored = try? AccessoryIdentityStore.load() {
@@ -314,5 +433,6 @@ final class CarPlayService {
     private func fail(_ message: String) {
         lastError = message
         update(false, message)
+        NotificationCenter.default.post(name: .carPlayDidFail, object: message)
     }
 }

@@ -40,6 +40,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private let timerLabel = UIView.rd_label("00:00", size: 15, weight: .heavy)
     private var pauseButton = UIButton(type: .custom)
     private var layerDockButton = UIButton(type: .custom)
+    private var pipButton = UIButton(type: .custom)
     private var finishButton = UIButton(type: .custom)
     private let fab = UIButton(type: .custom)
     private var isDockExpanded = false
@@ -267,6 +268,9 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         layerDockButton = dockButton(title: "切到 CarPlay", icon: "airplayvideo", color: .white)
         layerDockButton.addTarget(self, action: #selector(toggleLayer), for: .touchUpInside)
 
+        pipButton = dockButton(title: "画中画", icon: "pip.enter", color: .white)
+        pipButton.addTarget(self, action: #selector(togglePictureInPicture), for: .touchUpInside)
+
         finishButton = dockButton(title: "结束并保存", icon: "xmark.circle",
                                   color: Theme.shared.destructive)
         finishButton.addTarget(self, action: #selector(confirmFinish), for: .touchUpInside)
@@ -274,7 +278,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         dock.axis = .vertical
         dock.alignment = .trailing
         dock.spacing = 10
-        [timerBox, pauseButton, layerDockButton, finishButton].forEach { dock.addArrangedSubview($0) }
+        [timerBox, pauseButton, layerDockButton, pipButton, finishButton].forEach { dock.addArrangedSubview($0) }
         view.addSubview(dock)
         dock.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -450,6 +454,15 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
 
     @objc private func toggleLayer() {
         if isShowingCarPlay { switchToMap() } else { switchToCarPlay() }
+    }
+
+    /// 系统画中画：CarPlay 画面浮在其他 App 上层时仍可观看（触控由 CarPlay 会话本身接管）。
+    @objc private func togglePictureInPicture() {
+        if CarPlayService.shared.isPictureInPictureActive {
+            CarPlayService.shared.stopPictureInPicture()
+        } else {
+            _ = CarPlayService.shared.startPictureInPicture()
+        }
     }
 
     /// 只在需要显示 CarPlay 时建连；切换层不影响记录器状态。

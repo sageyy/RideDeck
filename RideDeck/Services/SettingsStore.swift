@@ -18,6 +18,8 @@ final class SettingsStore {
         static let resolution = "ridedeck.settings.resolution"
         static let followDashboardScreen = "ridedeck.settings.followDashboardScreen"
         static let autoStartOnLaunch = "ridedeck.settings.autoStartOnLaunch"
+        static let keepAliveCarPlay = "ridedeck.settings.keepAliveCarPlay"
+        static let autoReconnectCarPlay = "ridedeck.settings.autoReconnectCarPlay"
     }
 
     private let defaults = UserDefaults.standard
@@ -32,7 +34,9 @@ final class SettingsStore {
             Key.carPlayAppearance: 0,
             Key.resolution: 1,
             Key.followDashboardScreen: true,
-            Key.autoStartOnLaunch: false
+            Key.autoStartOnLaunch: false,
+            Key.keepAliveCarPlay: true,
+            Key.autoReconnectCarPlay: true
         ])
     }
 
@@ -95,6 +99,18 @@ final class SettingsStore {
     var autoStartOnLaunch: Bool {
         get { defaults.bool(forKey: Key.autoStartOnLaunch) }
         set { set(newValue, Key.autoStartOnLaunch) }
+    }
+
+    /// 锁屏或切到后台时用静音音频保持 CarPlay 会话（CarWithin 的「锁屏与后台继续运行」）。
+    var keepAliveCarPlay: Bool {
+        get { defaults.bool(forKey: Key.keepAliveCarPlay) }
+        set { set(newValue, Key.keepAliveCarPlay) }
+    }
+
+    /// 仪表意外断开后自动重连（CarWithin 的自动重连）。
+    var autoReconnectCarPlay: Bool {
+        get { defaults.bool(forKey: Key.autoReconnectCarPlay) }
+        set { set(newValue, Key.autoReconnectCarPlay) }
     }
 
     private func set(_ value: Any, _ key: String) {

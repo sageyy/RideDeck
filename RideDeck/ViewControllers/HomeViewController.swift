@@ -67,6 +67,8 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private var resumeStartAfterSetup = false
     /// 启动时自动执行过一键启动后不再重复。
     private var didAutoStart = false
+    /// 已经提示过的失败原因，避免同一错误重复弹窗。
+    private var lastFailureMessage: String?
 
     // MARK: - 最近骑行
 
@@ -461,6 +463,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         [Notification.Name.rideDeckThemeChanged,
          .rideSnapshotDidUpdate,
          .carPlayStatusChanged,
+         .carPlayDidFail,
          .instrumentStatusChanged,
          .rideStateChanged].forEach {
             NotificationCenter.default.addObserver(self, selector: #selector(handle(_:)), name: $0, object: nil)
@@ -475,12 +478,25 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             refreshLive(with: (notification.object as? RideSnapshot) ?? RideRecorder.shared.snapshot)
         case .carPlayStatusChanged:
             refreshCarPlay()
+        case .carPlayDidFail:
+            refreshCarPlay()
+            if let message = notification.object as? String { presentFailureLater(message) }
         case .instrumentStatusChanged:
             refreshConnections()
         case .rideStateChanged:
             refreshRecent()
         default:
             break
+        }
+    }
+
+    /// 会话在几十秒后才失败（例如等不到 iPhone 回连）时也要给出提示，而不是只改状态文字。
+    private func presentFailureLater(_ message: String) {
+        guard !message.isEmpty, message != lastFailureMessage else { return }
+        lastFailureMessage = message
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, self.view.window != nil, self.presentedViewController == nil else { return }
+            self.presentStartFailure(message)
         }
     }
 
@@ -562,6 +578,12 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
     /// 配置就绪后的实际启动：套用绑定并启动 CarPlay。
     private func performStart(_ vehicle: Vehicle) {
+        // iOS 的 0x4301 必须带 Wi-Fi 名称，否则不会回连播放端；读不到名称时让用户直接填一次。
+        guard !InstrumentWiFiService.shared.ssid.isEmpty else {
+            DiagnosticLogStore.shared.append("[启动] 缺少 Wi-Fi 名称，弹出填写框")
+            presentWiFiPrompt(for: vehicle)
+            return
+        }
         if let ssid = vehicle.wifiSSID, !ssid.isEmpty, !InstrumentWiFiService.shared.isConnected {
             DiagnosticLogStore.shared.append("[启动] 请求加入仪表 Wi-Fi \(ssid)")
             InstrumentWiFiService.shared.configure(ssid: ssid, password: vehicle.wifiPassword ?? "")
@@ -579,13 +601,45 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         DiagnosticLogStore.shared.append("[启动] 调用 CarPlay 连接")
         CarPlayService.shared.connect()
         refreshCarPlay()
-        // connect() 里缺少身份/配置时会立刻失败；稍等一拍再提示，避免和状态刷新打架。
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self, !CarPlayService.shared.isConnected,
-                  let error = CarPlayService.shared.lastError else { return }
-            DiagnosticLogStore.shared.append("[启动] 启动失败：\(error)")
-            self.presentStartFailure(error)
+    }
+
+    /// iOS 建立无线 CarPlay 时必须拿到 Wi-Fi 名称；当前签名读不到时，让用户直接填一次并记住。
+    private func presentWiFiPrompt(for vehicle: Vehicle) {
+        let alert = UIAlertController(
+            title: "填写当前 Wi-Fi 名称",
+            message: "iOS 依赖 Wi-Fi 名称选择无线 CarPlay 传输。填手机此刻连接的网络即可，只需填一次。",
+            preferredStyle: .alert)
+        alert.addTextField { field in
+            field.placeholder = "Wi-Fi 名称"
+            field.text = vehicle.wifiSSID ?? ""
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
         }
+        alert.addTextField { field in
+            field.placeholder = "密码（开放网络可留空）"
+            field.text = vehicle.wifiPassword ?? ""
+            field.isSecureTextEntry = true
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "连接", style: .default) { [weak self] _ in
+            guard let self else { return }
+            let ssid = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let password = alert.textFields?.last?.text ?? ""
+            guard !ssid.isEmpty else {
+                DiagnosticLogStore.shared.append("[启动] 未填写 Wi-Fi 名称，已取消")
+                return
+            }
+            InstrumentWiFiService.shared.configure(ssid: ssid, password: password)
+            var updated = vehicle
+            updated.wifiSSID = ssid
+            updated.wifiPassword = password
+            if VehicleStore.shared.vehicles.contains(where: { $0.id == vehicle.id }) {
+                VehicleStore.shared.update(updated)
+            }
+            DiagnosticLogStore.shared.append("[启动] 已保存 Wi-Fi 名称 \(ssid)（密码 \(password.isEmpty ? "空" : "已填写")）")
+            self.performStart(updated)
+        })
+        present(alert, animated: true)
     }
 
     private func presentStartFailure(_ message: String) {
@@ -704,6 +758,18 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         castPlaceholder.isHidden = connected
         castActiveLabel.isHidden = !connected
         dashLayer.isHidden = connected
+        attachCarPlayPreview(connected: connected)
+    }
+
+    /// 主页投屏卡片直接嵌入 CarPlay 画面（与 CarWithin 的接收页一致）；
+    /// HUD 打开时会把它取走，回到主页时这里重新挂上。
+    private func attachCarPlayPreview(connected: Bool) {
+        let screen = CarPlayService.shared.screenView
+        if connected, screen.superview !== castPreview {
+            castPreview.rd_fill(with: screen)
+        } else if !connected, screen.superview === castPreview {
+            screen.removeFromSuperview()
+        }
     }
 
     private func refreshRecent() {

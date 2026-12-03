@@ -94,6 +94,8 @@ final class SettingsViewController: RDSettingsPageHost {
     private let carPlayAudioSwitch = UISwitch()
     private let followScreenSwitch = UISwitch()
     private let autoStartSwitch = UISwitch()
+    private let keepAliveSwitch = UISwitch()
+    private let autoReconnectSwitch = UISwitch()
     private let appearanceMenu = ChoiceMenu(items: ["跟随系统", "白天", "夜间"])
     private let resolutionMenu = ChoiceMenu(items: ["480P", "720P", "1080P"])
     private var identityReady = false
@@ -118,6 +120,8 @@ final class SettingsViewController: RDSettingsPageHost {
         carPlayAudioSwitch.addTarget(self, action: #selector(carPlayAudioChanged(_:)), for: .valueChanged)
         followScreenSwitch.addTarget(self, action: #selector(followScreenChanged(_:)), for: .valueChanged)
         autoStartSwitch.addTarget(self, action: #selector(autoStartChanged(_:)), for: .valueChanged)
+        keepAliveSwitch.addTarget(self, action: #selector(keepAliveChanged(_:)), for: .valueChanged)
+        autoReconnectSwitch.addTarget(self, action: #selector(autoReconnectChanged(_:)), for: .valueChanged)
         appearanceMenu.addTarget(self, action: #selector(appearanceChanged(_:)), for: .valueChanged)
         resolutionMenu.addTarget(self, action: #selector(resolutionChanged(_:)), for: .valueChanged)
         identityReady = (try? AccessoryIdentityStore.load()) != nil
@@ -187,7 +191,9 @@ final class SettingsViewController: RDSettingsPageHost {
             ]),
             SettingsSection("启动与后台", footer: "“打开 App 自动启动”会在启动后自动执行一次一键启动；车辆或连接未配置时只记录日志，不弹引导。", [
                 .control("打开 App 自动启动", icon: ("bolt.fill", .systemYellow), autoStartSwitch),
-                .control("锁屏与后台继续记录", icon: ("lock.fill", .systemPurple), backgroundSwitch),
+                .control("锁屏与后台保持 CarPlay", icon: ("lock.fill", .systemPurple), keepAliveSwitch),
+                .control("断开后自动重连", icon: ("arrow.clockwise", .systemBlue), autoReconnectSwitch),
+                .control("锁屏与后台继续记录", icon: ("record.circle", .systemRed), backgroundSwitch),
                 .control("骑行实时轨迹", icon: ("map", theme.green), liveTrackSwitch),
                 .info("实时轨迹说明", settings.liveTrackEnabled ? "已开启：骑行中绘制轨迹" : "已关闭：骑行中不采样轨迹")
             ]),
@@ -219,6 +225,8 @@ final class SettingsViewController: RDSettingsPageHost {
         carPlayAudioSwitch.setOn(settings.carPlayAudioEnabled, animated: false)
         followScreenSwitch.setOn(settings.followDashboardScreen, animated: false)
         autoStartSwitch.setOn(settings.autoStartOnLaunch, animated: false)
+        keepAliveSwitch.setOn(settings.keepAliveCarPlay, animated: false)
+        autoReconnectSwitch.setOn(settings.autoReconnectCarPlay, animated: false)
         appearanceMenu.selectedSegmentIndex = settings.carPlayAppearance
         resolutionMenu.selectedSegmentIndex = settings.resolutionIndex
     }
@@ -270,6 +278,16 @@ final class SettingsViewController: RDSettingsPageHost {
     @objc private func autoStartChanged(_ sender: UISwitch) {
         SettingsStore.shared.autoStartOnLaunch = sender.isOn
         DiagnosticLogStore.shared.append("[设置] 打开 App 自动启动：\(sender.isOn ? "开" : "关")")
+    }
+
+    @objc private func keepAliveChanged(_ sender: UISwitch) {
+        SettingsStore.shared.keepAliveCarPlay = sender.isOn
+        DiagnosticLogStore.shared.append("[设置] 锁屏与后台保持 CarPlay：\(sender.isOn ? "开" : "关")")
+    }
+
+    @objc private func autoReconnectChanged(_ sender: UISwitch) {
+        SettingsStore.shared.autoReconnectCarPlay = sender.isOn
+        DiagnosticLogStore.shared.append("[设置] 断开后自动重连：\(sender.isOn ? "开" : "关")")
     }
 
     @objc private func appearanceChanged(_ sender: ChoiceMenu) {

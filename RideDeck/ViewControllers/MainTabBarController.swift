@@ -50,6 +50,21 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
                                                selector: #selector(themeChanged),
                                                name: .rideDeckThemeChanged,
                                                object: nil)
+        NotificationCenter.default.addObserver(self,
+                                               selector: #selector(carUIRequested),
+                                               name: .rideDeckCarUIRequested,
+                                               object: nil)
+    }
+
+    /// CarPlay 画面里的 RideDeck 车辆按钮：收起全屏 HUD 并回到爱车页（对齐 CarWithin）。
+    @objc private func carUIRequested() {
+        if presentedViewController != nil {
+            dismiss(animated: true) { [weak self] in
+                self?.selectedIndex = 0
+            }
+        } else {
+            selectedIndex = 0
+        }
     }
 
     override func viewDidLayoutSubviews() {
