@@ -123,7 +123,11 @@ private enum RideSharePoster {
         options.size = mapFrame.size
         options.traitCollection = UITraitCollection(traitsFrom: [UITraitCollection(userInterfaceStyle: .light),
                                                                  UITraitCollection(displayScale: 2)])
-        options.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .default)
+        if #available(iOS 17.0, *) {
+            options.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .default)
+        } else {
+            options.mapType = .standard
+        }
         return options
     }
 
