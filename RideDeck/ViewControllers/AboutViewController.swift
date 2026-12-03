@@ -1,7 +1,7 @@
 import UIKit
 import SwiftUI
 
-/// 关于页：版本号、AGPL-3.0 许可、来源与版权声明、数据边界说明。
+/// 关于页：版本、更新、开源来源和许可入口。
 /// 沿用 CarWithin 关于页的分组/行样式，但不包含任何支持或反馈入口。
 final class AboutViewController: RDSettingsPageHost {
 
@@ -34,25 +34,13 @@ final class AboutViewController: RDSettingsPageHost {
                     UIApplication.shared.open(URL(string: "https://github.com/sageyy/RideDeck/actions")!)
                 }
             ]),
-            SettingsSection("许可与来源", [
-                .info("应用名称", "RideDeck"),
-                .info("版本", Self.versionText),
-                .info("开源许可", "AGPL-3.0"),
-                .info("来源声明", "源自 sageyy/CarWithin"),
-                .externalLink("原项目、鸣谢与反馈", icon: ("link", .systemBlue), detail: "CarWithin") {
+            SettingsSection("开源与鸣谢", [
+                .externalLink("基于 CarWithin 开发", icon: ("link", .systemBlue)) {
                     UIApplication.shared.open(URL(string: "https://github.com/sageyy/CarWithin")!)
+                },
+                .page("开源许可", icon: ("doc.text", .systemGray), detail: { "AGPL-3.0" }) {
+                    RDOpenSourceNoticesViewController()
                 }
-            ]),
-            SettingsSection(footer: "RideDeck 与复制的 CarWithin 代码均遵循 AGPL-3.0，详见仓库 LICENSE 与 THIRD_PARTY_NOTICES.txt。", [
-                .guide("版权说明",
-                       icon: ("hand.raised.fill", .systemOrange),
-                       "Copyright © 2026 RideDeck contributors；原项目 Copyright © 2026 xmz28。"),
-                .guide("仅使用 iPhone 传感器与定位",
-                       icon: ("location.fill", .systemBlue),
-                       "通过 CoreMotion / CoreLocation 读取 iPhone 的倾角、G 值、气压海拔、速度、里程与轨迹。"),
-                .guide("不读取车辆 OBD",
-                       icon: ("car.fill", .systemGray),
-                       "不读 OBD，也没有车辆远程控制能力。只有用户主动开启蚂蚁 ANT BMS 后才通过蓝牙读取该 BMS 的电池数据。")
             ])
         ]
     }
@@ -138,5 +126,36 @@ final class AboutViewController: RDSettingsPageHost {
         let version = info?["CFBundleShortVersionString"] as? String ?? "-"
         let build = info?["CFBundleVersion"] as? String ?? "-"
         return "版本 \(version)（\(build)）"
+    }
+}
+
+/// 将完整的版权、许可与源码入口集中到可从「关于」访问的页面。
+private final class RDOpenSourceNoticesViewController: RDSettingsPageHost {
+    init() { super.init(title: "开源许可") }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func buildSections() -> [SettingsSection] {
+        [
+            SettingsSection("版权与许可",
+                            footer: "本软件按现状提供，不附带担保。可按 AGPL-3.0 条款修改和分发，详见许可全文。", [
+                .guide("RideDeck", icon: ("doc.text", .systemOrange), "Copyright © 2026 RideDeck contributors"),
+                .guide("CarWithin", icon: ("doc.text", .systemBlue), "Copyright © 2026 xmz28"),
+                .externalLink("查看 AGPL-3.0 全文", icon: ("doc.text", .systemGray)) {
+                    Self.openRepository(path: "/blob/main/LICENSE")
+                },
+                .externalLink("第三方授权与鸣谢", icon: ("list.bullet", .systemGray)) {
+                    Self.openRepository(path: "/blob/main/THIRD_PARTY_NOTICES.txt")
+                },
+                .externalLink("RideDeck 源码", icon: ("chevron.left.forwardslash.chevron.right", .systemBlue)) {
+                    Self.openRepository(path: "")
+                }
+            ])
+        ]
+    }
+
+    private static func openRepository(path: String) {
+        if let url = URL(string: "https://github.com/sageyy/RideDeck" + path) {
+            UIApplication.shared.open(url)
+        }
     }
 }

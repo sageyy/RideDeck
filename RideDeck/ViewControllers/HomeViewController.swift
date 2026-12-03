@@ -34,12 +34,14 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let bikeImageView = UIImageView()
 
     private let weather = HomeWeatherService()
+    private let weatherRow = UIStackView()
     private let weatherIcon = UIImageView()
     private let weatherLabel = UIView.rd_label("正在定位天气…", size: 12, weight: .medium)
     private let weatherSourceButton = UIButton(type: .system)
     private var weatherTimer: Timer?
-    private var weatherIsVisible = false
+    private var homeIsVisible = false
 
+    private var todayTiles: [UIView] = []
     private let todaySpeedLabel = UIView.rd_label("0", size: 15, weight: .heavy)
     private let todayLeanLabel = UIView.rd_label("0", size: 15, weight: .heavy)
     private let todayDistanceLabel = UIView.rd_label("0.0", size: 15, weight: .heavy)
@@ -62,6 +64,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let castStatusLabel = UIView.rd_label("未连接", size: 13, weight: .semibold)
     private let castPreview = UIView()
     private let castPlaceholder = UIStackView()
+    private var castPlaceholderMinHeight: NSLayoutConstraint?
     private let castPlaceholderIcon = UIImageView(image: UIImage(systemName: "map"))
     private let castPlaceholderLabel = UIView.rd_label("点击下方按钮连接 CarPlay", size: 13)
     private let castActiveLabel = UIView.rd_label("CARPLAY ACTIVE", size: 15, weight: .heavy)
@@ -112,17 +115,13 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         refreshCarPlay()
         refreshRecent()
         refreshLive(with: RideRecorder.shared.snapshot)
-        weatherIsVisible = true
-        refreshWeather()
-        weatherTimer?.invalidate()
-        weatherTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            self?.refreshWeather()
-        }
+        homeIsVisible = true
+        syncWeatherVisibility()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        weatherIsVisible = false
+        homeIsVisible = false
         weatherTimer?.invalidate()
         weatherTimer = nil
     }
@@ -279,14 +278,8 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             bikeImageView.bottomAnchor.constraint(equalTo: bikeStage.bottomAnchor)
         ])
 
-        let weatherRow = buildWeatherRow()
-        let today = UIStackView(arrangedSubviews: [
-            summaryRow(title: "今日最大速度", value: todaySpeedLabel, unit: "km/h"),
-            summaryRow(title: "今日最大倾角", value: todayLeanLabel, unit: "°"),
-            summaryRow(title: "今日合计里程", value: todayDistanceLabel, unit: "km")
-        ])
-        today.axis = .vertical
-        today.spacing = 10
+        buildWeatherRow()
+        let today = buildTodaySummary()
 
         let stack = UIStackView(arrangedSubviews: [picker, weatherRow, bikeStage, today])
         stack.axis = .vertical
@@ -297,33 +290,72 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         heroCard.sendSubviewToBack(heroWatermark)
     }
 
-    private func buildWeatherRow() -> UIStackView {
+    private func buildWeatherRow() {
         weatherIcon.contentMode = .scaleAspectFit
-        weatherIcon.widthAnchor.constraint(equalToConstant: 15).isActive = true
-        weatherIcon.heightAnchor.constraint(equalToConstant: 15).isActive = true
+        let iconHeight = weatherIcon.heightAnchor.constraint(equalToConstant: 15)
+        let sourceHeight = weatherSourceButton.heightAnchor.constraint(equalToConstant: 28)
+        let sourceWidth = weatherSourceButton.widthAnchor.constraint(equalToConstant: 36)
+        // 允许 UIStackView 折叠天气行以及尚未显示的来源按钮。
+        [iconHeight, sourceHeight, sourceWidth].forEach { $0.priority = UILayoutPriority(999) }
+        NSLayoutConstraint.activate([weatherIcon.widthAnchor.constraint(equalToConstant: 15), iconHeight, sourceHeight, sourceWidth])
 
         weatherSourceButton.setImage(UIImage(systemName: "info.circle"), for: .normal)
         weatherSourceButton.accessibilityLabel = "天气数据来源"
-        weatherSourceButton.widthAnchor.constraint(equalToConstant: 36).isActive = true
-        weatherSourceButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
         weatherSourceButton.addTarget(self, action: #selector(openWeatherSource), for: .touchUpInside)
-        let row = UIStackView(arrangedSubviews: [weatherIcon, weatherLabel, UIView(), weatherSourceButton])
-        row.axis = .horizontal
-        row.alignment = .center
-        row.spacing = 5
+        [weatherIcon, weatherLabel, UIView(), weatherSourceButton].forEach { weatherRow.addArrangedSubview($0) }
+        weatherRow.axis = .horizontal
+        weatherRow.alignment = .center
+        weatherRow.spacing = 5
+        weatherRow.isHidden = !SettingsStore.shared.homeWeatherEnabled
         weather.onChange = { [weak self] state in self?.applyWeather(state) }
         applyWeather(weather.state)
-        return row
     }
 
-    private func summaryRow(title: String, value: UILabel, unit: String) -> UIStackView {
-        let left = UIView.rd_label(title, size: 13, weight: .semibold, color: Theme.shared.secondaryText)
-        secondaryLabels.append(left)
-        let row = UIStackView(arrangedSubviews: [left, valueStack(value, unit: unit, unitSize: 12)])
-        row.axis = .horizontal
-        row.alignment = .center
-        row.distribution = .equalSpacing
-        return row
+    private func buildTodaySummary() -> UIStackView {
+        let heading = UIView.rd_label("今日骑行", size: 13, weight: .semibold)
+        heading.accessibilityTraits.insert(.header)
+        secondaryLabels.append(heading)
+        let columns = UIStackView(arrangedSubviews: [
+            todayTile(title: "最高时速", value: todaySpeedLabel, unit: "km/h"),
+            todayTile(title: "最大倾角", value: todayLeanLabel, unit: "°"),
+            todayTile(title: "总里程", value: todayDistanceLabel, unit: "km")
+        ])
+        columns.axis = .horizontal
+        columns.distribution = .fillEqually
+        columns.spacing = 8
+        let summary = UIStackView(arrangedSubviews: [heading, columns])
+        summary.axis = .vertical
+        summary.spacing = 8
+        return summary
+    }
+
+    private func todayTile(title: String, value: UILabel, unit: String) -> UIView {
+        let caption = UIView.rd_label(title, size: 12, weight: .medium)
+        caption.textAlignment = .center
+        caption.numberOfLines = 0
+        secondaryLabels.append(caption)
+
+        value.font = .monospacedDigitSystemFont(ofSize: 17, weight: .bold)
+        value.adjustsFontSizeToFitWidth = true
+        value.minimumScaleFactor = 0.6
+        value.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let reading = valueStack(value, unit: unit, unitSize: 10)
+        reading.arrangedSubviews.last?.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let tile = UIStackView(arrangedSubviews: [caption, reading])
+        tile.axis = .vertical
+        tile.alignment = .center
+        tile.spacing = 4
+        tile.isLayoutMarginsRelativeArrangement = true
+        tile.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4)
+        tile.layer.cornerRadius = Theme.smallRadius
+        tile.layer.cornerCurve = .continuous
+        NSLayoutConstraint.activate([
+            caption.widthAnchor.constraint(equalTo: tile.layoutMarginsGuide.widthAnchor),
+            reading.widthAnchor.constraint(lessThanOrEqualTo: tile.layoutMarginsGuide.widthAnchor)
+        ])
+        todayTiles.append(tile)
+        return tile
     }
 
     /// 数字 + 小号单位（baseline 对齐）。
@@ -408,12 +440,26 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         castPlaceholder.axis = .vertical
         castPlaceholder.alignment = .center
         castPlaceholder.spacing = 8
+        castPlaceholderLabel.font = .preferredFont(forTextStyle: .footnote)
+        castPlaceholderLabel.adjustsFontForContentSizeCategory = true
+        castPlaceholderLabel.numberOfLines = 0
+        castPlaceholderLabel.lineBreakMode = .byWordWrapping
+        castPlaceholderLabel.textAlignment = .center
+        castPlaceholderLabel.setContentCompressionResistancePriority(.required, for: .vertical)
         castPlaceholder.addArrangedSubview(castPlaceholderIcon)
         castPlaceholder.addArrangedSubview(castPlaceholderLabel)
-        castPreview.rd_fill(with: castPlaceholder)
+        castPreview.addSubview(castPlaceholder)
+        castPlaceholder.translatesAutoresizingMaskIntoConstraints = false
+        let minHeight = castPreview.heightAnchor.constraint(greaterThanOrEqualTo: castPlaceholder.heightAnchor, constant: 28)
+        castPlaceholderMinHeight = minHeight
         NSLayoutConstraint.activate([
+            castPlaceholder.leadingAnchor.constraint(equalTo: castPreview.leadingAnchor, constant: 14),
+            castPlaceholder.trailingAnchor.constraint(equalTo: castPreview.trailingAnchor, constant: -14),
+            castPlaceholder.centerYAnchor.constraint(equalTo: castPreview.centerYAnchor),
             castPlaceholderIcon.widthAnchor.constraint(equalToConstant: 32),
-            castPlaceholderIcon.heightAnchor.constraint(equalToConstant: 32)
+            castPlaceholderIcon.heightAnchor.constraint(equalToConstant: 32),
+            castPlaceholderLabel.widthAnchor.constraint(equalTo: castPlaceholder.widthAnchor),
+            minHeight
         ])
 
         // 字距 3pt，贴近原型 letter-spacing: 3px。
@@ -437,8 +483,12 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         stack.axis = .vertical
         stack.spacing = 12
         castCard.rd_fill(with: stack, insets: UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16))
+        // 保留预览区的默认尺寸；断开时如果状态文字换行，允许向下撑开卡片。
+        let previewHeight = castPreview.heightAnchor.constraint(equalToConstant: 150)
+        previewHeight.priority = UILayoutPriority(749)
         NSLayoutConstraint.activate([
-            castPreview.heightAnchor.constraint(equalToConstant: 150),
+            previewHeight,
+            castPreview.heightAnchor.constraint(greaterThanOrEqualToConstant: 150),
             castButton.heightAnchor.constraint(equalToConstant: 48)
         ])
     }
@@ -492,6 +542,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
     private func registerNotifications() {
         [Notification.Name.rideDeckThemeChanged,
+         .rideDeckSettingsChanged,
          .rideSnapshotDidUpdate,
          .carPlayStatusChanged,
          .carPlayDidFail,
@@ -508,6 +559,8 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         switch notification.name {
         case .rideDeckThemeChanged:
             applyTheme()
+        case .rideDeckSettingsChanged:
+            if (notification.object as? String) == SettingsStore.homeWeatherKey { syncWeatherVisibility() }
         case .rideSnapshotDidUpdate:
             refreshLive(with: (notification.object as? RideSnapshot) ?? RideRecorder.shared.snapshot)
         case .carPlayStatusChanged:
@@ -650,8 +703,26 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         todayDistanceLabel.text = String(format: "%.1f", records.reduce(0) { $0 + $1.distance })
     }
 
+    private func syncWeatherVisibility() {
+        let enabled = SettingsStore.shared.homeWeatherEnabled
+        weatherRow.isHidden = !enabled
+        guard enabled, homeIsVisible else {
+            weatherTimer?.invalidate()
+            weatherTimer = nil
+            if !enabled { weather.suspend() }
+            return
+        }
+        refreshWeather()
+        if weatherTimer == nil {
+            weatherTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+                self?.refreshWeather()
+            }
+        }
+    }
+
     private func refreshWeather() {
-        guard weatherIsVisible, UIApplication.shared.applicationState == .active else { return }
+        guard homeIsVisible, SettingsStore.shared.homeWeatherEnabled,
+              UIApplication.shared.applicationState == .active else { return }
         let location = LocationService.shared
         weather.update(location: location.weatherLocation, denied: location.isDenied)
     }
@@ -733,6 +804,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         }
         castPreview.backgroundColor = connected ? .black : Theme.shared.background
         castPlaceholder.isHidden = connected
+        castPlaceholderMinHeight?.isActive = !connected
         castActiveLabel.isHidden = !connected
         dashLayer.isHidden = connected
         if view.window != nil, presentedViewController == nil,
@@ -816,7 +888,8 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         weatherIcon.tintColor = theme.blue
         weatherLabel.textColor = theme.secondaryText
         weatherSourceButton.tintColor = theme.secondaryText
-        todaySpeedLabel.textColor = theme.text
+        todayTiles.forEach { $0.backgroundColor = theme.background }
+        todaySpeedLabel.textColor = theme.green
         todayLeanLabel.textColor = theme.orange
         todayDistanceLabel.textColor = theme.text
         secondaryLabels.forEach { $0.textColor = theme.secondaryText }

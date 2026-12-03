@@ -44,7 +44,7 @@ jobs:
             Tools/RideGSmoke.swift -o /tmp/ridedeck-g-smoke
           /tmp/ridedeck-g-smoke
 
-      - name: 测试首页天气解析、区域缓存与权限状态
+      - name: 测试首页天气解析、缓存、开关与权限状态
         run: |
           xcrun swiftc RideDeck/Services/HomeWeather.swift Tools/HomeWeatherSmoke.swift -o /tmp/ridedeck-weather-smoke
           /tmp/ridedeck-weather-smoke

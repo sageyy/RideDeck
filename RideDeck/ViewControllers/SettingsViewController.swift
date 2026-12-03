@@ -86,6 +86,7 @@ class RDSettingsPageHost: UIViewController {
 final class SettingsViewController: RDSettingsPageHost {
 
     private let themeSwitch = UISwitch()
+    private let homeWeatherSwitch = UISwitch()
     private let liveTrackSwitch = UISwitch()
     private let autoJoinWiFiSwitch = UISwitch()
     private let backgroundSwitch = UISwitch()
@@ -100,6 +101,7 @@ final class SettingsViewController: RDSettingsPageHost {
     override func viewDidLoad() {
         super.viewDidLoad()
         themeSwitch.addTarget(self, action: #selector(themeSwitchChanged(_:)), for: .valueChanged)
+        homeWeatherSwitch.addTarget(self, action: #selector(homeWeatherSwitchChanged(_:)), for: .valueChanged)
         liveTrackSwitch.addTarget(self, action: #selector(liveTrackChanged(_:)), for: .valueChanged)
         autoJoinWiFiSwitch.addTarget(self, action: #selector(autoJoinWiFiChanged(_:)), for: .valueChanged)
         backgroundSwitch.addTarget(self, action: #selector(backgroundChanged(_:)), for: .valueChanged)
@@ -174,7 +176,8 @@ final class SettingsViewController: RDSettingsPageHost {
             SettingsSection("外观", [
                 .control("深色主题",
                          icon: (theme.isDark ? "sun.max.fill" : "moon.fill", .systemIndigo),
-                         themeSwitch)
+                         themeSwitch),
+                .control("显示爱车天气", icon: ("cloud.sun.fill", theme.blue), homeWeatherSwitch)
             ]),
             SettingsSection("关于与诊断", [
                 .page("关于", icon: ("info.circle.fill", .systemGray)) { AboutViewController() },
@@ -192,6 +195,7 @@ final class SettingsViewController: RDSettingsPageHost {
         super.applyTheme()
         let settings = SettingsStore.shared
         themeSwitch.setOn(Theme.shared.isDark, animated: false)
+        homeWeatherSwitch.setOn(settings.homeWeatherEnabled, animated: false)
         liveTrackSwitch.setOn(settings.liveTrackEnabled, animated: false)
         autoJoinWiFiSwitch.setOn(settings.autoJoinDashboardWiFi, animated: false)
         backgroundSwitch.setOn(settings.backgroundRecording, animated: false)
@@ -203,6 +207,10 @@ final class SettingsViewController: RDSettingsPageHost {
     @objc private func themeSwitchChanged(_ sender: UISwitch) {
         guard sender.isOn != Theme.shared.isDark else { return }
         Theme.shared.toggle()
+    }
+
+    @objc private func homeWeatherSwitchChanged(_ sender: UISwitch) {
+        SettingsStore.shared.homeWeatherEnabled = sender.isOn
     }
 
     @objc private func liveTrackChanged(_ sender: UISwitch) {

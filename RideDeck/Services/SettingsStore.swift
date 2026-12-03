@@ -8,6 +8,7 @@ extension Notification.Name {
 final class SettingsStore {
     static let shared = SettingsStore()
 
+    static let homeWeatherKey = "ridedeck.settings.homeWeather"
     static let liveTrackKey = "ridedeck.settings.liveTrack"
 
     private enum Key {
@@ -23,6 +24,7 @@ final class SettingsStore {
     private init() {
         defaults.register(defaults: [
             Self.liveTrackKey: true,
+            Self.homeWeatherKey: true,
             Key.autoJoinWiFi: false,
             Key.backgroundRecording: true,
             Key.autoStartOnLaunch: false,
@@ -35,6 +37,12 @@ final class SettingsStore {
     var liveTrackEnabled: Bool {
         get { defaults.bool(forKey: Self.liveTrackKey) }
         set { set(newValue, Self.liveTrackKey) }
+    }
+
+    /// 是否在爱车首页显示并请求天气。
+    var homeWeatherEnabled: Bool {
+        get { defaults.bool(forKey: Self.homeWeatherKey) }
+        set { set(newValue, Self.homeWeatherKey) }
     }
 
     /// 切换车辆时是否自动加入该车绑定的仪表 Wi-Fi。

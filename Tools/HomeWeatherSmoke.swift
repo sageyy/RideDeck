@@ -40,8 +40,18 @@ struct HomeWeatherSmoke {
         precondition(service.state == .current(rain, cached: false), "重启后应立即显示同地区的近期天气")
         service.update(location: fix, denied: false, now: now.addingTimeInterval(900))
         precondition(service.state == .current(rain, cached: true), "后台刷新时仍可显示缓存")
+        service.suspend()
+        precondition(defaults.data(forKey: HomeWeatherCache.key) != nil, "隐藏天气时保留缓存")
+        let awayFix = CLLocation(coordinate: away.coordinate, altitude: 0, horizontalAccuracy: 500,
+                                 verticalAccuracy: -1, timestamp: now)
+        service.update(location: awayFix, denied: false, now: now)
+        precondition(service.state == .loading)
+        service.suspend()
+        precondition(service.state == .locating, "关闭时取消进行中的请求，不保留加载状态")
+        service.update(location: fix, denied: false, now: now)
+        precondition(service.state == .current(rain, cached: false), "重新开启后仍能读取此前的缓存")
         service.update(location: fix, denied: true, now: now)
         precondition(service.state == .denied && defaults.data(forKey: HomeWeatherCache.key) == nil)
-        print("首页天气解析、区域缓存与定位权限测试通过")
+        print("首页天气解析、区域缓存、关闭天气与定位权限测试通过")
     }
 }

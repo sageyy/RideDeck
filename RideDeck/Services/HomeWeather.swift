@@ -117,6 +117,7 @@ final class HomeWeatherService {
         if matchingAge == nil { state = .loading }
         let coordinate = area.coordinate
         task = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let weather = try? await Self.fetch(at: coordinate)
             guard let self, self.requestID == id else { return }
             self.task = nil
@@ -133,6 +134,12 @@ final class HomeWeatherService {
                 self.state = .unavailable
             }
         }
+    }
+
+    /// 用户关闭天气时停止正在进行的请求；再次开启仍可使用有效的本地缓存。
+    func suspend() {
+        resetRequest()
+        if state == .loading { state = .locating }
     }
 
     private func resetRequest() {
