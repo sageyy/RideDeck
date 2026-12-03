@@ -11,6 +11,7 @@ final class RideRecorder {
     static let shared = RideRecorder()
 
     private(set) var snapshot = RideSnapshot()
+    private var readoutCadence = RideReadoutCadence()
 
     private var vehicle: Vehicle?
     private var timer: Timer?
@@ -51,7 +52,7 @@ final class RideRecorder {
         LocationService.shared.onAuthorizationChanged = { [weak self] status in
             guard let self else { return }
             self.snapshot.locationDenied = status == .denied || status == .restricted
-            self.publish()
+            self.publish(immediately: true)
         }
         TelemetryService.shared.onMotionUpdate = { [weak self] time, g, lean in
             self?.acceptMotion(at: time, g: g, lean: lean)
@@ -221,7 +222,7 @@ final class RideRecorder {
         guard location.horizontalAccuracy >= 0, CLLocationCoordinate2DIsValid(location.coordinate) else { return }
         let speed = max(0, location.speed * 3.6)
         snapshot.speed = speed
-        // GPS 海拔是绝对值；气压计只做相对高度参考，不能覆盖成 0m。
+        // 海拔、爬升和下降仍使用原有的有效 GPS 高度。
         let altitudeValid = location.verticalAccuracy >= 0 && location.altitude.isFinite
         if altitudeValid { snapshot.altitude = location.altitude }
         snapshot.lean = TelemetryService.shared.lean
@@ -282,10 +283,11 @@ final class RideRecorder {
 
     private func publishState() {
         NotificationCenter.default.post(name: .rideStateChanged, object: nil)
-        publish()
+        publish(immediately: true)
     }
 
-    private func publish() {
+    private func publish(immediately: Bool = false) {
+        guard readoutCadence.shouldPublish(at: ProcessInfo.processInfo.systemUptime, immediately: immediately) else { return }
         NotificationCenter.default.post(name: .rideSnapshotDidUpdate, object: snapshot)
     }
 

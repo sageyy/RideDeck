@@ -14,6 +14,9 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private let offlineHint = UIView.rd_label("离线轨迹 · 非导航", size: 12, weight: .semibold, color: .white)
     private var isOffline = false
     private var choseMapMode = false
+    private var isHUDVisible = false
+    private var inForeground = true
+    private var mapPresentation = RideMapPresentation.hidden
     private let markerToast = UIView.rd_label("", size: 14, weight: .semibold, color: .white)
     private var markerToastWork: DispatchWorkItem?
     private let carPlayLayer = UIView()
@@ -102,7 +105,6 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         applyTheme()
 
         // 进入 HUD：已在记录中就续用当前会话，否则先选择手机安装方向。
-        loadExistingTrack()
         refresh(with: RideRecorder.shared.snapshot)
         refreshState()
         refreshLayerButton()
@@ -113,6 +115,20 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         } else {
             beginLeanCalibration()
         }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        isHUDVisible = true
+        inForeground = UIApplication.shared.applicationState != .background
+        updateMapPresentation()
+        refresh(with: RideRecorder.shared.snapshot)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        isHUDVisible = false
+        updateMapPresentation()
     }
 
     deinit {
@@ -199,10 +215,8 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         view.rd_fill(with: mapLayer)
         mapLayer.rd_fill(with: mapView)
         mapView.delegate = self
-        mapView.showsUserLocation = true
-        mapView.userTrackingMode = .follow
+        mapView.isHidden = true
         mapView.pointOfInterestFilter = .excludingAll
-        if let coordinate = LocationService.shared.lastLocation?.coordinate { placeMapCamera(near: coordinate) }
         offlineTrace.backgroundColor = UIColor(red: 0.08, green: 0.11, blue: 0.14, alpha: 1)
         offlineTrace.followsPosition = true
         offlineTrace.drawingInsets = UIEdgeInsets(top: 116, left: 24, bottom: 116, right: 24)
@@ -456,7 +470,9 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
          .rideMarkerAdded,
          .carPlayStatusChanged,
          .rideDeckSettingsChanged,
-         .rideDeckThemeChanged].forEach {
+         .rideDeckThemeChanged,
+         UIApplication.didEnterBackgroundNotification,
+         UIApplication.didBecomeActiveNotification].forEach {
             NotificationCenter.default.addObserver(self, selector: #selector(handle(_:)),
                                                    name: $0, object: nil)
         }
@@ -465,13 +481,14 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     @objc private func handle(_ notification: Notification) {
         switch notification.name {
         case .rideSnapshotDidUpdate:
+            guard isHUDVisible, inForeground else { return }
             refresh(with: (notification.object as? RideSnapshot) ?? RideRecorder.shared.snapshot)
         case .rideStateChanged:
             refreshState()
         case .rideTrackPointAdded:
             if let point = notification.object as? TrackPoint { append(trackPoint: point) }
         case .rideLocationChanged:
-            if isOffline { refreshOfflinePosition() }
+            if mapPresentation == .offline { refreshOfflinePosition() }
         case .rideMarkerAdded:
             showMarkerFeedback(success: notification.object as? Bool == true)
         case .carPlayStatusChanged:
@@ -481,6 +498,13 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             if (notification.object as? String) == SettingsStore.liveTrackKey { loadExistingTrack() }
         case .rideDeckThemeChanged:
             applyTheme()
+        case UIApplication.didEnterBackgroundNotification:
+            inForeground = false
+            updateMapPresentation()
+        case UIApplication.didBecomeActiveNotification:
+            inForeground = true
+            updateMapPresentation()
+            if isHUDVisible { refresh(with: RideRecorder.shared.snapshot) }
         default:
             break
         }
@@ -525,15 +549,22 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     // MARK: - 实时轨迹
 
     private func loadExistingTrack() {
-        mapView.removeOverlays(mapView.overlays.filter { $0 is MKPolyline })
+        let overlays = mapView.overlays.filter { $0 is MKPolyline }
+        if !overlays.isEmpty { mapView.removeOverlays(overlays) }
         currentTrackSegment.removeAll()
         currentTrackOverlay = nil
         lastPlottedPoint = nil
-        let track = RideRecorder.shared.currentTrack
-        let segments = SettingsStore.shared.liveTrackEnabled ? RideRoute.segments(track) : []
-        if isOffline {
+        if mapPresentation != .offline {
+            if !offlineTrace.segments.isEmpty { offlineTrace.segments = [] }
+            if offlineTrace.position != nil { offlineTrace.position = nil }
+        }
+        guard mapPresentation != .hidden else { return }
+        let segments = SettingsStore.shared.liveTrackEnabled ? RideRoute.segments(RideRecorder.shared.currentTrack) : []
+        if mapPresentation == .offline {
             offlineTrace.segments = segments
+            lastPlottedPoint = segments.last?.last
             refreshOfflinePosition()
+            return
         }
         for (index, segment) in segments.enumerated() {
             let coordinates = segment.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
@@ -561,10 +592,16 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     }
 
     private func append(trackPoint: TrackPoint) {
-        guard SettingsStore.shared.liveTrackEnabled else { return }
+        guard mapPresentation != .hidden, SettingsStore.shared.liveTrackEnabled else { return }
+        let startsSegment = lastPlottedPoint.map { RideRoute.breaks(after: $0, before: trackPoint) } ?? true
+        if mapPresentation == .offline {
+            if startsSegment || offlineTrace.segments.isEmpty { offlineTrace.segments.append([trackPoint]) }
+            else { offlineTrace.segments[offlineTrace.segments.count - 1].append(trackPoint) }
+            lastPlottedPoint = trackPoint
+            return
+        }
         let coordinate = CLLocationCoordinate2D(latitude: trackPoint.latitude, longitude: trackPoint.longitude)
-        if isOffline { offlineTrace.segments = RideRoute.segments(RideRecorder.shared.currentTrack) }
-        if lastPlottedPoint.map({ RideRoute.breaks(after: $0, before: trackPoint) }) == true {
+        if startsSegment {
             currentTrackSegment.removeAll()
             currentTrackOverlay = nil
         } else if currentTrackSegment.count == trackSegmentLimit, let last = currentTrackSegment.last {
@@ -583,19 +620,33 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     }
 
     func mapViewDidFailLoadingMap(_ mapView: MKMapView, withError error: any Error) {
-        if !choseMapMode { setOffline(true) }
+        if mapPresentation == .roads, !choseMapMode { setOffline(true) }
     }
 
     private func setOffline(_ offline: Bool) {
         isOffline = offline
-        mapView.isHidden = offline
-        offlineTrace.isHidden = !offline
-        offlineHint.isHidden = !offline
         mapModeButton.setTitle(offline ? "切回地图" : "离线轨迹", for: .normal)
-        if offline {
-            offlineTrace.segments = SettingsStore.shared.liveTrackEnabled ? RideRoute.segments(RideRecorder.shared.currentTrack) : []
-            refreshOfflinePosition()
-        } else { mapView.setUserTrackingMode(.follow, animated: false) }
+        updateMapPresentation()
+    }
+
+    /// 只改变地图消费者，不启停定位、存档或 CarPlay。每次恢复都从记录器补齐遗漏的绘制点。
+    private func updateMapPresentation() {
+        let next = RideMapPresentation(hudVisible: isHUDVisible, inForeground: inForeground,
+                                       showingCarPlay: isShowingCarPlay, offline: isOffline)
+        guard next != mapPresentation else { return }
+        mapPresentation = next
+        mapView.isHidden = next != .roads
+        offlineTrace.isHidden = next != .offline
+        offlineHint.isHidden = next != .offline
+        if next == .roads {
+            mapView.showsUserLocation = true
+            if let coordinate = LocationService.shared.lastLocation?.coordinate { placeMapCamera(near: coordinate) }
+            mapView.setUserTrackingMode(.follow, animated: false)
+        } else if mapView.showsUserLocation {
+            mapView.setUserTrackingMode(.none, animated: false)
+            mapView.showsUserLocation = false
+        }
+        loadExistingTrack()
     }
 
     private func refreshOfflinePosition() {
@@ -627,7 +678,9 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     }
 
     func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
-        if let coordinate = userLocation.location?.coordinate { placeMapCamera(near: coordinate) }
+        if mapPresentation == .roads, let coordinate = userLocation.location?.coordinate {
+            placeMapCamera(near: coordinate)
+        }
     }
 
     private func placeMapCamera(near coordinate: CLLocationCoordinate2D) {
@@ -707,6 +760,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         isShowingCarPlay = true
         carPlayLayer.isHidden = false
         mapLayer.isHidden = true
+        updateMapPresentation()
         if !CarPlayService.shared.isRunning { CarPlayService.shared.connect() }
         refreshCarPlayLayer()
         refreshLayerButton()
@@ -719,7 +773,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         carPlayLayer.isHidden = true
         let screen = CarPlayService.shared.screenView
         if screen.superview === carPlayLayer { screen.removeFromSuperview() }
-        mapView.setUserTrackingMode(.follow, animated: false)
+        updateMapPresentation()
         refreshLayerButton()
     }
 

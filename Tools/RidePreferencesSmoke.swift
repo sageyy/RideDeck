@@ -3,6 +3,30 @@ import Foundation
 @main
 struct RidePreferencesSmoke {
     static func main() throws {
+        var cadence = RideReadoutCadence()
+        precondition(cadence.shouldPublish(at: 5))
+        precondition(!cadence.shouldPublish(at: 5.03))
+        precondition(cadence.shouldPublish(at: 5.04, immediately: true), "暂停等状态变化不等 UI 刷新间隔")
+        precondition(!cadence.shouldPublish(at: 5.08))
+        precondition(cadence.shouldPublish(at: 5.15))
+        precondition(!cadence.shouldPublish(at: .nan))
+        var regularReadouts = RideReadoutCadence()
+        var count = 0
+        for sample in 0..<30 where regularReadouts.shouldPublish(at: Double(sample) / 30) { count += 1 }
+        precondition((8...10).contains(count), "只合并 UI 刷新，不降低采样频率")
+
+        for visible in [false, true] {
+            for foreground in [false, true] {
+                for carPlay in [false, true] {
+                    for offline in [false, true] {
+                        let map = RideMapPresentation(hudVisible: visible, inForeground: foreground,
+                                                      showingCarPlay: carPlay, offline: offline)
+                        precondition(map == (visible && foreground && !carPlay ? (offline ? .offline : .roads) : .hidden))
+                    }
+                }
+            }
+        }
+
         func gravity(_ angle: Double) -> LeanVector {
             LeanVector(x: sin(angle * .pi / 180), y: 0, z: cos(angle * .pi / 180))
         }
@@ -152,7 +176,7 @@ struct RidePreferencesSmoke {
         spring.saveNegotiatedDisplaySize(width: 800, height: 386, defaults: defaults)
         precondition(spring.negotiatedDisplaySize(defaults: defaults)?.width == 800)
         precondition(otherSpring.negotiatedDisplaySize(defaults: defaults) == nil)
-        print("四种安装方向、左右倾角峰值、自定义校准与车辆独立设置测试通过")
+        print("四种安装方向、左右倾角峰值、自定义校准、UI 刷新与车辆独立设置测试通过")
     }
 
     private static func require<T>(_ value: T?) throws -> T {

@@ -102,11 +102,6 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         registerNotifications()
 
         applyTheme()
-        refreshVehicle()
-        refreshConnections()
-        refreshCarPlay()
-        refreshRecent()
-        refreshLive(with: RideRecorder.shared.snapshot)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -571,6 +566,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         case .rideDeckSettingsChanged:
             if (notification.object as? String) == SettingsStore.homeWeatherKey { syncWeatherVisibility() }
         case .rideSnapshotDidUpdate:
+            guard homeIsVisible, UIApplication.shared.applicationState == .active else { return }
             refreshLive(with: (notification.object as? RideSnapshot) ?? RideRecorder.shared.snapshot)
         case .carPlayStatusChanged:
             refreshCarPlay()
@@ -581,12 +577,17 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             refreshConnections()
             refreshCarPlay()
         case .rideRecordsChanged:
+            guard homeIsVisible else { return }
             refreshRecent()
             refreshToday()
         case .rideLocationChanged:
             refreshWeather()
         case UIApplication.didBecomeActiveNotification, UIApplication.significantTimeChangeNotification:
-            if notification.name == UIApplication.didBecomeActiveNotification { recentRoute.retryMap() }
+            guard homeIsVisible else { return }
+            if notification.name == UIApplication.didBecomeActiveNotification {
+                recentRoute.retryMap()
+                refreshLive(with: RideRecorder.shared.snapshot)
+            }
             refreshToday()
             refreshWeather()
         default:
@@ -689,10 +690,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         bikeNameLabel.text = vehicle.name
         refreshToday(vehicleID: vehicle.id)
 
-        if let fileName = vehicle.imageFileName,
-           let url = RideStore.shared.imageURL(for: fileName),
-           let data = try? Data(contentsOf: url),
-           let image = UIImage(data: data) {
+        if let image = RideStore.shared.vehicleThumbnail(for: vehicle.imageFileName, maxPixelSize: 1200) {
             bikeImageView.image = image
             bikeImageView.isHidden = false
             silhouette.isHidden = true

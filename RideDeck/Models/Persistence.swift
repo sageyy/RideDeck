@@ -1,4 +1,5 @@
 import CoreData
+import ImageIO
 import UIKit
 
 final class PersistenceController {
@@ -144,6 +145,19 @@ final class RideStore {
         guard let fileName, let directory = imageDirectory else { return nil }
         let url = directory.appendingPathComponent(fileName)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// 页面只保留显示尺寸的位图，不改动已保存的照片。
+    func vehicleThumbnail(for fileName: String?, maxPixelSize: Int) -> UIImage? {
+        guard maxPixelSize > 0, let url = imageURL(for: fileName),
+              let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+                  kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary) else { return nil }
+        return UIImage(cgImage: image)
     }
 
     @discardableResult

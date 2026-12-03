@@ -20,10 +20,7 @@ private final class VehicleRowView: UIView {
         heightAnchor.constraint(greaterThanOrEqualToConstant: 64).isActive = true
 
         // 本地相册图片优先；没有图片时显示 SF Symbol 占位。
-        if let fileName = vehicle.imageFileName,
-           let url = RideStore.shared.imageURL(for: fileName),
-           let data = try? Data(contentsOf: url),
-           let image = UIImage(data: data) {
+        if let image = RideStore.shared.vehicleThumbnail(for: vehicle.imageFileName, maxPixelSize: 192) {
             thumbnail.image = image
             thumbnail.contentMode = .scaleAspectFill
         } else {

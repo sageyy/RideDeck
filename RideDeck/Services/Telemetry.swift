@@ -5,13 +5,11 @@ import CoreLocation
 final class TelemetryService {
     static let shared = TelemetryService()
     private let motion = CMMotionManager()
-    private let altimeter = CMAltimeter()
     private let queue = OperationQueue()
     private var running = false
 
     private(set) var lean = 0.0
     private(set) var signedLean = 0.0
-    private(set) var relativeAltitude: Double?
     private(set) var hasSignedLean = false
     private(set) var hasLeanReading = false
     var onMotionUpdate: ((TimeInterval, RideGReading?, RideLeanReading?) -> Void)?
@@ -69,15 +67,6 @@ final class TelemetryService {
                     self.hasSignedLean = reading?.signed != nil
                     self.hasLeanReading = reading != nil
                     self.onMotionUpdate?(time, g, reading)
-                }
-            }
-        }
-        if CMAltimeter.isRelativeAltitudeAvailable() {
-            altimeter.startRelativeAltitudeUpdates(to: queue) { [weak self] data, _ in
-                guard let self, let data else { return }
-                let meters = data.relativeAltitude.doubleValue
-                DispatchQueue.main.async {
-                    self.relativeAltitude = meters
                 }
             }
         }
