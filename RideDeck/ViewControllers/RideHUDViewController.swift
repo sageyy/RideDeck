@@ -259,11 +259,17 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     // MARK: - 顶部控件
 
     private func setupTopControls() {
-        closeButton.setImage(UIImage(systemName: "chevron.left")?.withRenderingMode(.alwaysTemplate),
-                             for: .normal)
-        closeButton.tintColor = .white
-        closeButton.backgroundColor = UIColor.white.withAlphaComponent(0.15)
-        closeButton.layer.cornerRadius = 20
+        let closeSize: CGFloat = 44
+        let closeSymbol = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
+        let closeImage = UIImage(systemName: "chevron.backward", withConfiguration: closeSymbol)
+        closeButton.setImage(closeImage?.withRenderingMode(.alwaysTemplate), for: .normal)
+        closeButton.layer.cornerRadius = closeSize / 2
+        closeButton.layer.borderWidth = 1
+        closeButton.layer.shadowColor = UIColor.black.cgColor
+        closeButton.layer.shadowOpacity = 0.25
+        closeButton.layer.shadowRadius = 3
+        closeButton.layer.shadowOffset = CGSize(width: 0, height: 1)
+        closeButton.layer.shadowPath = UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: closeSize, height: closeSize)).cgPath
         closeButton.addTarget(self, action: #selector(confirmExit), for: .touchUpInside)
         closeButton.accessibilityLabel = "退出骑行"
         view.addSubview(closeButton)
@@ -271,8 +277,8 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         NSLayoutConstraint.activate([
             closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
             closeButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            closeButton.widthAnchor.constraint(equalToConstant: 40),
-            closeButton.heightAnchor.constraint(equalToConstant: 40)
+            closeButton.widthAnchor.constraint(equalToConstant: closeSize),
+            closeButton.heightAnchor.constraint(equalToConstant: closeSize)
         ])
 
         statusDot.layer.cornerRadius = 4
@@ -834,6 +840,10 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         // HUD 本身固定黑底，深浅主题只影响取色（胶囊/强调色）。
         view.overrideUserInterfaceStyle = theme.isDark ? .dark : .light
         view.backgroundColor = .black
+        // An opaque surface keeps the arrow legible over both the moving map and CarPlay.
+        closeButton.backgroundColor = theme.card
+        closeButton.tintColor = theme.text
+        closeButton.layer.borderColor = theme.text.withAlphaComponent(theme.isDark ? 0.36 : 0.22).cgColor
         statusDot.backgroundColor = theme.orange
         statusDot.layer.shadowColor = theme.orange.cgColor
         statusLabel.textColor = theme.orange
