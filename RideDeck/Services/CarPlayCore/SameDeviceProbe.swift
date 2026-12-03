@@ -17,6 +17,7 @@ final class SameDeviceProbe {
     private var configuration: ReceiverConfiguration?
     private var messageBytes = Data()
     private var requested = false
+    var hasRequestedSession: Bool { requested }
     private var controlConnected = false
     private var expectsLocalControl = true
     var onLog: ((String) -> Void)?

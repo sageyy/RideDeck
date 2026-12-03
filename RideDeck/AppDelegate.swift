@@ -64,7 +64,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         DiagnosticLogStore.shared.flush()
     }
 
+    func sceneDidBecomeActive(_ scene: UIScene) { CarPlayService.shared.foregrounded() }
+
+    func sceneWillResignActive(_ scene: UIScene) { CarPlayService.shared.resigningActive() }
+
     func sceneDidEnterBackground(_ scene: UIScene) {
+        CarPlayService.shared.backgrounded()
         RenderState.setBackground(true)
         DiagnosticLogStore.shared.markBackground()
         DiagnosticLogStore.shared.flush()

@@ -281,7 +281,7 @@ def main() -> None:
         "SUPPORTED_PLATFORMS": "iphoneos",
         "SWIFT_OBJC_BRIDGING_HEADER": BRIDGING_REL,
         "SWIFT_VERSION": "5.0",
-        "TARGETED_DEVICE_FAMILY": "1",
+        "TARGETED_DEVICE_FAMILY": "1,2",
     }
 
     def build_config(scope: str, name: str, settings: Dict[str, str]) -> str:

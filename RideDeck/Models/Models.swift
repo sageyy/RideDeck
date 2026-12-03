@@ -12,11 +12,13 @@ enum VehicleCategory: String, Codable, CaseIterable {
 /// 车辆品牌。手把按键方案按品牌区分：目前只有春风使用 CarWithin 的五键方案。
 enum VehicleBrand: String, Codable, CaseIterable {
     case cfmoto
+    case zhangxue
     case other
 
     var displayName: String {
         switch self {
         case .cfmoto: return "春风 CFMOTO"
+        case .zhangxue: return "张雪机车"
         case .other: return "其他品牌"
         }
     }
@@ -135,6 +137,8 @@ struct Vehicle: Identifiable, Codable, Equatable {
     /// 品牌决定手把按键方案；旧数据没有该字段时按“其他品牌”处理。
     var brand: VehicleBrand?
     /// 该车绑定的仪表 Wi-Fi 热点；切换车辆时自动套用。
+    var wifiChannel: UInt8?
+    var wifiIsOpen: Bool?
     var wifiSSID: String?
     var wifiPassword: String?
     /// 该车绑定的仪表蓝牙；名称用于扫描匹配，标识可精确锁定设备。

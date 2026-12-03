@@ -1,4 +1,5 @@
 import UIKit
+import AVKit
 
 /// CarWithin 的 SettingsPageController 是 final，不能直接继承。
 /// 这里用父子 VC 嵌入的方式复用它的分组/行样式；所有设置页宿主都继承这个基类。
@@ -97,7 +98,7 @@ final class SettingsViewController: RDSettingsPageHost {
     private let keepAliveSwitch = UISwitch()
     private let autoReconnectSwitch = UISwitch()
     private let appearanceMenu = ChoiceMenu(items: ["跟随系统", "白天", "夜间"])
-    private let resolutionMenu = ChoiceMenu(items: ["480P", "720P", "1080P"])
+    private let resolutionMenu = ChoiceMenu(items: ReceiverConfiguration.resolutions.map(\.label))
     private var identityReady = false
 
     init() { super.init(title: "设置") }
@@ -179,6 +180,9 @@ final class SettingsViewController: RDSettingsPageHost {
                         detail: { CarPlayService.shared.statusMessage }) {
                     CarPlayService.shared.toggle()
                 },
+                .page("蚂蚁 ANT BMS", icon: ("battery.100", .systemGreen)) {
+                    CarPlayService.shared.bms.settingsPage()
+                },
                 .page("输出设置", icon: ("slider.horizontal.3", .systemGray)) {
                     RDOutputSettingsViewController()
                 },
@@ -237,7 +241,11 @@ final class SettingsViewController: RDSettingsPageHost {
     private func persistWiFiFields() {
         let ssid = ssidField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let password = passwordField.text ?? ""
-        InstrumentWiFiService.shared.configure(ssid: ssid, password: password)
+        var vehicle = VehicleStore.shared.selectedVehicle
+        if (vehicle.wifiSSID ?? "") != ssid || (vehicle.wifiPassword ?? "") != password {
+            vehicle.wifiSSID = ssid; vehicle.wifiPassword = password
+            VehicleStore.shared.update(vehicle)
+        }
         ssidField.text = ssid
         passwordField.text = password
     }
@@ -328,87 +336,171 @@ final class SettingsViewController: RDSettingsPageHost {
 
 /// 输出设置子页：对应 CarWithin 的“输出设置”入口，但只保留 RideDeck 可用的投屏选项。
 final class RDOutputSettingsViewController: RDSettingsPageHost {
-    private let resolutionMenu = ChoiceMenu(items: ["480P", "720P", "1080P"])
-    private let audioSwitch = UISwitch()
-    private let followSwitch = UISwitch()
-    private let cfmotoSwitch = UISwitch()
-    private let cfmotoScreenMenu = ChoiceMenu(items: ["5 寸 800×386", "6.2 寸 1024×515"])
-    private let cfmotoIPField = UITextField()
+    private let modeMenu = ChoiceMenu(items: DashboardOutput.allCases.map(\.title))
+    private let connectionMenu = ChoiceMenu(items: ["本机 CarPlay", "iPad 接收模式", "发送到 iPad"])
+    private let iconMenu = ChoiceMenu(items: ReceiverConfiguration.iconSizes.map(\.title))
+    private let aspectMenu = ChoiceMenu(items: ReceiverConfiguration.aspectRatios.map(\.title))
+    private let audioMenu = ChoiceMenu(items: ["App 播放", "手机 / 系统音频", "浏览器播放"])
+    private let pxcMenu = ChoiceMenu(items: ["5 寸", "6.2 寸", "自适应"])
+    private let performanceMenu = ChoiceMenu(items: BrowserPerformance.allCases.map(\.title))
+    private let zeehoFPSMenu = ChoiceMenu(items: ZeehoFrameRate.allCases.map(\.title))
+    private let zeehoVideoMenu = ChoiceMenu(items: ZeehoVideoMode.allCases.map(\.title))
+    private let zeehoCanvasMenu = ChoiceMenu(items: ZeehoCanvas.allCases.map(\.title))
+    private let addressField = UITextField()
+    private let portField = UITextField()
+    private let httpsSwitch = UISwitch()
+    private let touchesSwitch = UISwitch()
+    private let airPlayPicker = AVRoutePickerView()
+    private var store: SettingsStore { .shared }
+    private var service: CarPlayService { .shared }
 
     init() { super.init(title: "输出设置") }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        resolutionMenu.selectedSegmentIndex = SettingsStore.shared.resolutionIndex
-        audioSwitch.setOn(SettingsStore.shared.carPlayAudioEnabled, animated: false)
-        followSwitch.setOn(SettingsStore.shared.followDashboardScreen, animated: false)
-        cfmotoSwitch.setOn(SettingsStore.shared.cfmotoOutputEnabled, animated: false)
-        cfmotoScreenMenu.selectedSegmentIndex = SettingsStore.shared.cfmotoScreenIndex
-        cfmotoIPField.text = SettingsStore.shared.cfmotoDashboardIP
-        cfmotoIPField.placeholder = "留空自动用本机网段的 .1"
-        cfmotoIPField.keyboardType = .numbersAndPunctuation
-        cfmotoIPField.returnKeyType = .done
-        cfmotoIPField.autocorrectionType = .no
-        cfmotoIPField.autocapitalizationType = .none
-        cfmotoIPField.addTarget(self, action: #selector(cfmotoIPChanged), for: .editingDidEnd)
-        resolutionMenu.addTarget(self, action: #selector(resolutionChanged(_:)), for: .valueChanged)
-        audioSwitch.addTarget(self, action: #selector(audioChanged(_:)), for: .valueChanged)
-        followSwitch.addTarget(self, action: #selector(followChanged(_:)), for: .valueChanged)
-        cfmotoSwitch.addTarget(self, action: #selector(cfmotoChanged(_:)), for: .valueChanged)
-        cfmotoScreenMenu.addTarget(self, action: #selector(cfmotoScreenChanged(_:)), for: .valueChanged)
+        for menu in [modeMenu, connectionMenu, iconMenu, aspectMenu, audioMenu, pxcMenu,
+                     performanceMenu, zeehoFPSMenu, zeehoVideoMenu, zeehoCanvasMenu] {
+            menu.addTarget(self, action: #selector(selectionChanged(_:)), for: .valueChanged)
+        }
+        addressField.keyboardType = .numbersAndPunctuation
+        addressField.autocorrectionType = .no
+        portField.keyboardType = .numberPad
+        addressField.addTarget(self, action: #selector(saveAddress), for: .editingDidEnd)
+        portField.addTarget(self, action: #selector(savePort), for: .editingDidEnd)
+        httpsSwitch.addTarget(self, action: #selector(switchChanged(_:)), for: .valueChanged)
+        touchesSwitch.addTarget(self, action: #selector(switchChanged(_:)), for: .valueChanged)
+        airPlayPicker.prioritizesVideoDevices = true
+        airPlayPicker.tintColor = .systemBlue
+        NSLayoutConstraint.activate([airPlayPicker.widthAnchor.constraint(equalToConstant: 40),
+                                     airPlayPicker.heightAnchor.constraint(equalToConstant: 40)])
+        NotificationCenter.default.addObserver(self, selector: #selector(statusChanged), name: .carPlayStatusChanged, object: nil)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        service.onRemoteTargets = { [weak self] in
+            guard let self, self.store.connectionMode == 2, self.view.window != nil else { return }
+            self.reloadPage()
+        }
+        if store.connectionMode == 2 { service.discoverReceivers() }
+        syncFields(); reloadPage()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        view.endEditing(true)
+        service.onRemoteTargets = nil
+        super.viewWillDisappear(animated)
     }
 
     override func buildSections() -> [SettingsSection] {
-        [
-            SettingsSection("投屏输出", footer: "设置仅影响下一次连接。跟随车机时，画面上限用于限制最大分辨率。", [
-                .control("跟随车机分辨率", icon: ("rectangle.on.rectangle.angled", .systemBlue), followSwitch),
-                .info("当前画布", CarPlayService.shared.displayDescription),
-                .control("画面上限", icon: ("rectangle.on.rectangle", Theme.shared.green), resolutionMenu),
-                .control("声音", icon: ("speaker.wave.2", .systemOrange), audioSwitch),
-                .info("当前状态", CarPlayService.shared.statusMessage)
-            ]),
-            SettingsSection("春风 / 张雪仪表输出",
-                            footer: "仪表需停在「手机互联」页并退出官方投屏。留空仪表 IP 时按本机 Wi-Fi 网段推到 .1；仍连不上就填仪表实际 IP（可在路由器/仪表信息里看到）。",
-                            [
-                .control("启用 PXC 输出", icon: ("motorcycle.fill", Theme.shared.orange), cfmotoSwitch),
-                .field("仪表 IP", cfmotoIPField, placeholder: "留空自动用本机网段的 .1"),
-                .control("仪表屏幕", icon: ("rectangle", .systemTeal), cfmotoScreenMenu),
-                .info("仪表状态", CarPlayService.shared.cfmotoStatus)
-            ])
+        let mode = store.effectiveOutput
+        let rows: [SettingsRow] = [
+            .action(service.isRunning ? "停止 CarPlay" : "启动 CarPlay", detail: { [weak self] in self?.service.statusMessage }) { [weak self] in
+                guard let self else { return }
+                self.view.endEditing(true); self.service.toggle()
+            },
+            .control("连接模式", connectionMenu),
+            .control("输出方式", modeMenu),
+            .info("实际输出", mode.title),
+            .info("当前画布", service.displayDescription),
+            .action("输出状态", detail: { [weak self] in self?.service.outputStatus }) {}
         ]
+        var sections = [SettingsSection("CarPlay", footer: "投屏参数在下次启动时生效。传到 iPad 时，两台设备必须在同一 Wi-Fi 上。", rows)]
+        if store.connectionMode == 2 {
+            var targets: [SettingsRow] = [.action("重新搜索 iPad") { [weak self] in self?.service.discoverReceivers() }]
+            if service.remoteTargets.isEmpty { targets.append(.info("接收端", "等待发现；请先在 iPad 上启动接收")) }
+            for target in service.remoteTargets {
+                targets.append(.action(target.name, detail: { [weak self] in
+                    (self?.store.remoteReceiverID == target.deviceID ? "✓ " : "") + "\(target.address):\(target.port)"
+                }) { [weak self] in
+                    self?.store.remoteReceiverID = target.deviceID
+                    self?.refreshPageDetails()
+                })
+            }
+            sections.append(SettingsSection("iPad 接收端", targets))
+            return sections
+        }
+        sections.append(SettingsSection("画面与音频", [
+            .control("固定画面比例", aspectMenu), .control("CarPlay 图标大小", iconMenu), .control("音频路由", audioMenu)
+        ]))
+        if mode == .browser || mode == .airPlay {
+            var rows: [SettingsRow] = [.field("HTTP 端口", portField, placeholder: "9888")]
+            if mode == .browser {
+                rows += [.control("启用 HTTPS", httpsSwitch), .control("浏览器性能", performanceMenu),
+                         .control("显示触点", touchesSwitch),
+                         .action("复制浏览器地址", detail: { [weak self] in self?.service.browserURL?.absoluteString ?? "启动后可用" }) { [weak self] in
+                             UIPasteboard.general.string = self?.service.browserURL?.absoluteString
+                         }]
+            } else { rows.append(.control("选择 AirPlay 设备", airPlayPicker)) }
+            sections.append(SettingsSection(mode.title, footer: "HTTPS 使用本机证书，浏览器接收端须信任证书后才能使用 WebCodecs。", rows))
+        }
+        if mode.instrument || mode == .carLife || mode == .carLink {
+            var rows: [SettingsRow] = [.field("仪表 / 接收端 IP", addressField, placeholder: mode == .carLink ? "必填" : "留空自动发现或使用网段 .1")]
+            if mode == .cfmoto { rows.append(.control("春风仪表屏幕", pxcMenu)) }
+            if mode == .zeehoSEPlus {
+                rows += [.control("极核画布", zeehoCanvasMenu), .control("输出帧率", zeehoFPSMenu), .control("视频模式", zeehoVideoMenu)]
+            }
+            sections.append(SettingsSection(mode.title, footer: "仪表请停在手机互联界面，退出官方投屏。在车辆编辑页保存仪表 Wi-Fi 预设。", rows))
+        }
+        return sections
     }
 
-    @objc private func resolutionChanged(_ sender: ChoiceMenu) {
-        SettingsStore.shared.resolutionIndex = sender.selectedSegmentIndex
-        reloadPage()
+    private func syncFields() {
+        modeMenu.selectedSegmentIndex = store.dashboardOutput.rawValue
+        connectionMenu.selectedSegmentIndex = store.connectionMode
+        iconMenu.selectedSegmentIndex = store.iconSizeIndex
+        aspectMenu.selectedSegmentIndex = store.aspectRatioIndex
+        audioMenu.selectedSegmentIndex = store.audioRouteIndex
+        pxcMenu.selectedSegmentIndex = store.cfmotoScreenIndex
+        performanceMenu.selectedSegmentIndex = BrowserPerformance.allCases.firstIndex(of: store.browserPerformance) ?? 0
+        zeehoFPSMenu.selectedSegmentIndex = ZeehoFrameRate.allCases.firstIndex(of: store.zeehoFrameRate) ?? 0
+        zeehoVideoMenu.selectedSegmentIndex = store.zeehoVideoMode.rawValue
+        zeehoCanvasMenu.selectedSegmentIndex = store.zeehoCanvas.rawValue
+        addressField.text = store.outputAddress(for: store.effectiveOutput)
+        portField.text = String(store.browserPort)
+        httpsSwitch.isOn = store.browserHTTPS
+        touchesSwitch.isOn = store.showTouches
     }
 
-    @objc private func audioChanged(_ sender: UISwitch) {
-        SettingsStore.shared.carPlayAudioEnabled = sender.isOn
+    @objc private func selectionChanged(_ sender: ChoiceMenu) {
+        view.endEditing(true)
+        let index = sender.selectedSegmentIndex
+        switch sender {
+        case modeMenu: store.dashboardOutput = DashboardOutput(rawValue: index) ?? .automatic
+        case connectionMenu:
+            guard index != 1 || UIDevice.current.userInterfaceIdiom == .pad else {
+                connectionMenu.selectedSegmentIndex = store.connectionMode
+                let alert = UIAlertController(title: "请在 iPad 上开启接收模式", message: "iPhone 可选择“发送到 iPad”。", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "好", style: .default))
+                present(alert, animated: true); return
+            }
+            store.connectionMode = index
+            if index == 2 { service.discoverReceivers() }
+            else { service.stopDiscoveringReceivers() }
+        case iconMenu: store.iconSizeIndex = index
+        case aspectMenu: store.aspectRatioIndex = index
+        case audioMenu: store.audioRouteIndex = index
+        case pxcMenu: store.cfmotoScreenIndex = index
+        case performanceMenu: store.browserPerformance = BrowserPerformance.allCases[index]
+        case zeehoFPSMenu: store.zeehoFrameRate = ZeehoFrameRate.allCases[index]
+        case zeehoVideoMenu: store.zeehoVideoMode = ZeehoVideoMode(rawValue: index) ?? .transcode
+        case zeehoCanvasMenu: store.zeehoCanvas = ZeehoCanvas(rawValue: index) ?? .wide
+        default: return
+        }
+        syncFields(); reloadPage()
     }
 
-    @objc private func followChanged(_ sender: UISwitch) {
-        SettingsStore.shared.followDashboardScreen = sender.isOn
-        reloadPage()
+    @objc private func saveAddress() { store.setOutputAddress(addressField.text ?? "", for: store.effectiveOutput) }
+    @objc private func savePort() {
+        if let port = UInt16(portField.text ?? ""), (1024..<65535).contains(port), port != 7000, port != 6999 {
+            store.browserPort = port
+        }
+        portField.text = String(store.browserPort)
     }
-
-    @objc private func cfmotoChanged(_ sender: UISwitch) {
-        SettingsStore.shared.cfmotoOutputEnabled = sender.isOn
-        DiagnosticLogStore.shared.append("[设置] 春风仪表输出：\(sender.isOn ? "开" : "关")")
-        reloadPage()
+    @objc private func switchChanged(_ sender: UISwitch) {
+        if sender === httpsSwitch { store.browserHTTPS = sender.isOn }
+        else { store.showTouches = sender.isOn }
     }
-
-    @objc private func cfmotoScreenChanged(_ sender: ChoiceMenu) {
-        SettingsStore.shared.cfmotoScreenIndex = sender.selectedSegmentIndex
-        DiagnosticLogStore.shared.append("[设置] 春风仪表屏幕：\(SettingsStore.shared.cfmotoProfile.label)")
-        reloadPage()
-    }
-
-    @objc private func cfmotoIPChanged() {
-        SettingsStore.shared.cfmotoDashboardIP = cfmotoIPField.text ?? ""
-        cfmotoIPField.text = SettingsStore.shared.cfmotoDashboardIP
-        DiagnosticLogStore.shared.append("[设置] 春风仪表 IP：\(SettingsStore.shared.cfmotoDashboardIP.isEmpty ? "自动（网段 .1）" : SettingsStore.shared.cfmotoDashboardIP)")
-        reloadPage()
-    }
+    @objc private func statusChanged() { refreshPageDetails() }
 }

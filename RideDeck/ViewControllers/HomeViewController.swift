@@ -64,7 +64,6 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let castButton = UIButton(type: .custom)
     private let dashLayer = CAShapeLayer()
     /// 从配置页返回主页后继续“一键启动”的引导。
-    private var resumeStartAfterSetup = false
     /// 启动时自动执行过一键启动后不再重复。
     private var didAutoStart = false
     /// 已经提示过的失败原因，避免同一错误重复弹窗。
@@ -109,17 +108,12 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         refreshCarPlay()
         refreshRecent()
         refreshLive(with: RideRecorder.shared.snapshot)
-        if resumeStartAfterSetup {
-            resumeStartAfterSetup = false
-            // 等导航转场结束再弹下一步引导。
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                self?.startOneTap()
-            }
-        }
+
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        refreshCarPlay()
         guard SettingsStore.shared.autoStartOnLaunch, !didAutoStart else { return }
         didAutoStart = true
         DiagnosticLogStore.shared.append("[启动] 已开启“打开 App 自动启动”，0.8 秒后尝试连接")
@@ -483,6 +477,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             if let message = notification.object as? String { presentFailureLater(message) }
         case .instrumentStatusChanged:
             refreshConnections()
+            refreshCarPlay()
         case .rideStateChanged:
             refreshRecent()
         default:
@@ -507,139 +502,18 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     /// 一键启动：先检查车辆与连接配置，缺什么就引导去补；都就绪后再拉起链路与 CarPlay。
     @objc private func startOneTap() { startOneTapFlow(automatic: false) }
 
-    /// 一键启动：先补齐车辆/连接/手把配置，再真正连接。
-    /// `automatic` 为真时（设置里开启启动自动连接）只记录缺失项，不弹引导打断用户。
     private func startOneTapFlow(automatic: Bool) {
-        guard !CarPlayService.shared.isConnected else {
-            DiagnosticLogStore.shared.append("[启动] 已连接，本次点击视为断开")
-            CarPlayService.shared.disconnect()
+        let carPlay = CarPlayService.shared
+        if carPlay.isRunning {
+            if !automatic { carPlay.disconnect() }
             return
         }
+        lastFailureMessage = nil
         let vehicle = VehicleStore.shared.selectedVehicle
-        DiagnosticLogStore.shared.append("[启动] 开始（\(automatic ? "自动" : "手动")）：车辆 \(vehicle.name)，品牌 \(vehicle.brand?.displayName ?? "未选")，Wi-Fi \(vehicle.wifiSSID ?? "无")，蓝牙 \(vehicle.bluetoothName ?? "无")")
-        if !isVehicleConfigured(vehicle) {
-            DiagnosticLogStore.shared.append("[启动] 车辆尚未配置，停在车辆引导")
-            guard !automatic else { return }
-            presentSetupGuide(title: "先添加并配置车辆",
-                              message: "当前还是预置车型“\(vehicle.name)”，还没有绑定任何仪表。先添加你的车辆，选好品牌并绑定仪表 Wi-Fi / 蓝牙。",
-                              actionTitle: "去配置车辆",
-                              make: { VehicleManagementViewController() },
-                              fallback: { [weak self] in self?.performStart(vehicle) })
-            return
-        }
-        if !hasConnectionBinding(vehicle) {
-            DiagnosticLogStore.shared.append("[启动] 没有 Wi-Fi/蓝牙绑定，停在绑定引导")
-            guard !automatic else { return }
-            presentSetupGuide(title: "先绑定仪表连接",
-                              message: "“\(vehicle.name)”还没有绑定 Wi-Fi 或蓝牙。点“去绑定连接”，在车辆页用系统设置连接仪表网络。",
-                              actionTitle: "去绑定连接",
-                              make: { VehicleEditViewController(vehicle: vehicle) },
-                              fallback: { [weak self] in self?.performStart(vehicle) })
-            return
-        }
-        if vehicle.isCfmoto && !vehicle.hasLearnedHandlebarKey {
-            DiagnosticLogStore.shared.append("[启动] 春风车型未学习手把按键，停在手把引导")
-            guard !automatic else { return }
-            presentSetupGuide(title: "学习手把按键",
-                              message: "“\(vehicle.name)”是春风车型，还没有学习手把按键。去车辆页逐个点“学习”并按下手把按键，学会后手把就能控制投屏。",
-                              actionTitle: "去学习手把按键",
-                              make: { VehicleEditViewController(vehicle: vehicle) },
-                              fallback: { [weak self] in self?.performStart(vehicle) })
-            return
-        }
-        performStart(vehicle)
-    }
-
-    /// 预置车型（没品牌、没绑定）视为尚未配置。
-    private func isVehicleConfigured(_ vehicle: Vehicle) -> Bool {
-        vehicle.brand != nil
-            || !(vehicle.wifiSSID?.isEmpty ?? true)
-            || !(vehicle.bluetoothName?.isEmpty ?? true)
-    }
-
-    private func hasConnectionBinding(_ vehicle: Vehicle) -> Bool {
-        !(vehicle.wifiSSID?.isEmpty ?? true) || !(vehicle.bluetoothName?.isEmpty ?? true)
-    }
-
-    private func presentSetupGuide(title: String, message: String, actionTitle: String,
-                                   make: @escaping () -> UIViewController,
-                                   fallback: @escaping () -> Void) {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: actionTitle, style: .default) { [weak self] _ in
-            guard let self else { return }
-            self.resumeStartAfterSetup = true
-            self.navigationController?.setNavigationBarHidden(false, animated: true)
-            self.navigationController?.pushViewController(make(), animated: true)
-        })
-        alert.addAction(UIAlertAction(title: "直接启动", style: .default) { _ in fallback() })
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        present(alert, animated: true)
-    }
-
-    /// 配置就绪后的实际启动：套用绑定并启动 CarPlay。
-    private func performStart(_ vehicle: Vehicle) {
-        // iOS 的 0x4301 必须带 Wi-Fi 名称，否则不会回连播放端；读不到名称时让用户直接填一次。
-        guard !InstrumentWiFiService.shared.ssid.isEmpty else {
-            DiagnosticLogStore.shared.append("[启动] 缺少 Wi-Fi 名称，弹出填写框")
-            presentWiFiPrompt(for: vehicle)
-            return
-        }
-        if let ssid = vehicle.wifiSSID, !ssid.isEmpty, !InstrumentWiFiService.shared.isConnected {
-            DiagnosticLogStore.shared.append("[启动] 请求加入仪表 Wi-Fi \(ssid)")
-            InstrumentWiFiService.shared.configure(ssid: ssid, password: vehicle.wifiPassword ?? "")
-            InstrumentWiFiService.shared.toggle()
-        } else if let ssid = vehicle.wifiSSID, !ssid.isEmpty {
-            DiagnosticLogStore.shared.append("[启动] 仪表 Wi-Fi 已连接：\(ssid)")
-        }
-        if let name = vehicle.bluetoothName, !name.isEmpty, !InstrumentBluetoothService.shared.isConnected {
-            DiagnosticLogStore.shared.append("[启动] 请求连接仪表蓝牙 \(name)")
-            InstrumentBluetoothService.shared.configure(name: name, identifier: vehicle.bluetoothIdentifier)
-            InstrumentBluetoothService.shared.toggle()
-        } else if let name = vehicle.bluetoothName, !name.isEmpty {
-            DiagnosticLogStore.shared.append("[启动] 仪表蓝牙已连接：\(name)")
-        }
-        DiagnosticLogStore.shared.append("[启动] 调用 CarPlay 连接")
-        CarPlayService.shared.connect()
-        refreshCarPlay()
-    }
-
-    /// iOS 建立无线 CarPlay 时必须拿到 Wi-Fi 名称；当前签名读不到时，让用户直接填一次并记住。
-    private func presentWiFiPrompt(for vehicle: Vehicle) {
-        let alert = UIAlertController(
-            title: "填写当前 Wi-Fi 名称",
-            message: "iOS 依赖 Wi-Fi 名称选择无线 CarPlay 传输。填手机此刻连接的网络即可，只需填一次。",
-            preferredStyle: .alert)
-        alert.addTextField { field in
-            field.placeholder = "Wi-Fi 名称"
-            field.text = vehicle.wifiSSID ?? ""
-            field.autocapitalizationType = .none
-            field.autocorrectionType = .no
-        }
-        alert.addTextField { field in
-            field.placeholder = "密码（开放网络可留空）"
-            field.text = vehicle.wifiPassword ?? ""
-            field.isSecureTextEntry = true
-        }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "连接", style: .default) { [weak self] _ in
-            guard let self else { return }
-            let ssid = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let password = alert.textFields?.last?.text ?? ""
-            guard !ssid.isEmpty else {
-                DiagnosticLogStore.shared.append("[启动] 未填写 Wi-Fi 名称，已取消")
-                return
-            }
-            InstrumentWiFiService.shared.configure(ssid: ssid, password: password)
-            var updated = vehicle
-            updated.wifiSSID = ssid
-            updated.wifiPassword = password
-            if VehicleStore.shared.vehicles.contains(where: { $0.id == vehicle.id }) {
-                VehicleStore.shared.update(updated)
-            }
-            DiagnosticLogStore.shared.append("[启动] 已保存 Wi-Fi 名称 \(ssid)（密码 \(password.isEmpty ? "空" : "已填写")）")
-            self.performStart(updated)
-        })
-        present(alert, animated: true)
+        DiagnosticLogStore.shared.append("[启动] \(automatic ? "自动" : "手动")，车辆 \(vehicle.name)")
+        VehicleStore.shared.applyBindingForSelectedVehicle()
+        InstrumentBluetoothService.shared.connectIfBound()
+        carPlay.connect()
     }
 
     private func presentStartFailure(_ message: String) {
@@ -742,23 +616,32 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     }
 
     private func refreshCarPlay() {
-        let connected = CarPlayService.shared.isConnected
-        let status = CarPlayService.shared.statusMessage
-        castStatusLabel.text = connected ? "已连接" : status
+        let service = CarPlayService.shared
+        let connected = service.isConnected
+        let running = service.isRunning
+        let status = service.statusMessage
+        castStatusLabel.text = connected ? "已连接" : running ? "等待连接" : "未连接"
         castStatusLabel.textColor = connected ? Theme.shared.green
             : (status == "未连接" ? Theme.shared.secondaryText : Theme.shared.orange)
-        castButton.setTitle(connected ? "断开连接" : "一键启动", for: .normal)
+        castButton.setTitle(running ? (connected ? "断开连接" : "停止连接") : "一键启动", for: .normal)
         castButton.backgroundColor = connected ? Theme.shared.card : Theme.shared.text
         castButton.setTitleColor(connected ? Theme.shared.text : Theme.shared.background, for: .normal)
         castButton.layer.borderWidth = connected ? 1.0 / UIScreen.main.scale : 0
         castButton.layer.borderColor = Theme.shared.border.cgColor
 
-        castPlaceholderLabel.text = status == "未连接" ? "点击下方按钮启动 CarPlay" : status
+        if status == "未连接", InstrumentWiFiService.shared.address != nil {
+            castPlaceholderLabel.text = "Wi-Fi 已就绪，点击启动 CarPlay"
+        } else {
+            castPlaceholderLabel.text = status == "未连接" ? "点击下方按钮启动 CarPlay" : status
+        }
         castPreview.backgroundColor = connected ? .black : Theme.shared.background
         castPlaceholder.isHidden = connected
         castActiveLabel.isHidden = !connected
         dashLayer.isHidden = connected
-        attachCarPlayPreview(connected: connected)
+        if view.window != nil, presentedViewController == nil,
+           tabBarController?.presentedViewController == nil {
+            attachCarPlayPreview(connected: connected)
+        }
     }
 
     /// 主页投屏卡片直接嵌入 CarPlay 画面（与 CarWithin 的接收页一致）；

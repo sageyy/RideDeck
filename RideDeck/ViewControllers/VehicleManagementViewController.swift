@@ -153,6 +153,8 @@ final class VehicleEditViewController: RDSettingsPageHost,
     private let noteField = UITextField()
     private let wifiSSIDField = UITextField()
     private let wifiPasswordField = UITextField()
+    private let wifiOpenSwitch = UISwitch()
+    private let wifiChannelField = UITextField()
     private let bluetoothNameField = UITextField()
     private let bluetoothIdentifierField = UITextField()
     private let categoryMenu = ChoiceMenu(items: VehicleCategory.allCases.map(\.displayName))
@@ -192,6 +194,9 @@ final class VehicleEditViewController: RDSettingsPageHost,
         noteField.text = draft.note
         wifiSSIDField.text = draft.wifiSSID
         wifiPasswordField.text = draft.wifiPassword
+        wifiOpenSwitch.isOn = draft.wifiIsOpen ?? false
+        wifiChannelField.text = String(draft.wifiChannel ?? 36)
+        wifiChannelField.keyboardType = .numberPad
         bluetoothNameField.text = draft.bluetoothName
         bluetoothIdentifierField.text = draft.bluetoothIdentifier
         wifiPasswordField.isSecureTextEntry = true
@@ -210,14 +215,14 @@ final class VehicleEditViewController: RDSettingsPageHost,
                                                selector: #selector(appDidBecomeActive),
                                                name: UIApplication.didBecomeActiveNotification,
                                                object: nil)
-        HandlebarKeyService.shared.onLearned = { [weak self] key, media in
+        HandlebarKeyService.shared.onLearned = { [weak self] key, signature in
             guard let self else { return }
             self.learningAlert?.dismiss(animated: true)
             self.learningAlert = nil
-            self.draft.setHandlebarSignature(media.rawValue, for: key)
+            self.draft.setHandlebarSignature(signature, for: key)
             // 同一个信号只能属于一个按键，避免两行同时响应。
             for other in HandlebarKey.allCases where other != key {
-                if self.draft.handlebarSignature(for: other) == media.rawValue {
+                if self.draft.handlebarSignature(for: other) == signature {
                     self.draft.setHandlebarSignature(nil, for: other)
                 }
             }
@@ -272,7 +277,9 @@ final class VehicleEditViewController: RDSettingsPageHost,
             },
             .note(bluetoothHintLabel),
             .field("Wi-Fi 名称", wifiSSIDField, placeholder: "仪表热点 SSID"),
-            .field("Wi-Fi 密码", wifiPasswordField, placeholder: "开放网络留空"),
+            .field("Wi-Fi 密码", wifiPasswordField, placeholder: "受保护热点密码"),
+            .control("开放网络（无密码）", wifiOpenSwitch),
+            .field("兼容信道（1–196）", wifiChannelField, placeholder: "36"),
             .field("蓝牙名称", bluetoothNameField, placeholder: "例如 CFMOTO-58b04a"),
             .field("蓝牙标识", bluetoothIdentifierField, placeholder: "可选，UUID 精确绑定")
         ]
@@ -352,6 +359,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
 
     private func learningDetail(for key: HandlebarKey) -> String? {
         guard let raw = draft.handlebarSignature(for: key) else { return "未学习" }
+        if raw.hasPrefix("pxc:") { return "已学习 · 仪表按键" }
         return HandlebarKeyService.MediaKey(rawValue: raw)?.title ?? raw
     }
 
@@ -699,6 +707,13 @@ final class VehicleEditViewController: RDSettingsPageHost,
             showAlert("请输入车辆名称", "名称不能为空。")
             return false
         }
+        let channelText = (wifiChannelField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let channel = UInt8(channelText.isEmpty ? "36" : channelText), (1...196).contains(channel) else {
+            showAlert("Wi-Fi 信道无效", "请输入 1–196，或留空使用 36。")
+            return false
+        }
+        draft.wifiChannel = channel
+        draft.wifiIsOpen = wifiOpenSwitch.isOn
         draft.name = name
         draft.note = noteField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         draft.wifiSSID = wifiSSIDField.text?.trimmingCharacters(in: .whitespacesAndNewlines)

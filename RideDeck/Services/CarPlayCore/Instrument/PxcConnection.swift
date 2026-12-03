@@ -157,7 +157,7 @@ final class PxcConnection: @unchecked Sendable {
                 lastError = error
                 log("\(dashboard) 探测仪表\(targetIP):\(Port.probe) 第 \(attempt) 次失败：\(error.localizedDescription)")
                 if let tailing = error as? TailingError, case .system(_, let code) = tailing, code == EPERM {
-                    log("系统拒绝访问局域网（EPERM）。请到 iPhone「设置 → 隐私与安全性 → 本地网络」把 RideDeck 打开后重试。")
+                    log("系统拒绝访问局域网（EPERM）。请到 iPhone「设置 → 隐私与安全性 → 本地网络」把 CarWithin 打开后重试。")
                 }
                 if attempt < 4 { Thread.sleep(forTimeInterval: 1.2) }
             }
@@ -268,10 +268,10 @@ final class PxcConnection: @unchecked Sendable {
             "token": 0,
             "pubkey": try identity.publicKey().base64EncodedString(),
             "encryptedHUID": signature.base64EncodedString(),
-            "bluetoothName": "RideDeck",
+            "bluetoothName": "CarWithin",
             "supportH264IFrame": true,
             "supportFunction": 0,
-            "appVersionFingerPrint": "ridedeck"
+            "appVersionFingerPrint": "carwithin"
         ]
         try reply(socket, request.command, payload: try TailingProtocol.json(replyObject))
         condition.lock()
@@ -281,6 +281,7 @@ final class PxcConnection: @unchecked Sendable {
         let channel = object["channel"].map { "\($0)" } ?? "-"
         let flavor = object["flavor"].map { "\($0)" } ?? "-"
         log("\(dashboard) 仪表型号=\(name) HUID=\(huid) channel=\(channel) flavor=\(flavor)，已回应本机 RSA 身份")
+        WiFiPresetStore.rememberInstrumentName(name)
     }
 
     private func checkSerialNumber(_ socket: TailingSocket, _ request: TailingProtocol.Control) throws {

@@ -22,6 +22,7 @@ final class SettingsStore {
         static let autoReconnectCarPlay = "ridedeck.settings.autoReconnectCarPlay"
         static let cfmotoOutput = "ridedeck.settings.cfmotoOutput"
         static let cfmotoAddress = "ridedeck.settings.cfmotoAddress"
+        static let dashboardOutput = "ridedeck.settings.dashboardOutput"
         static let cfmotoScreen = "ridedeck.settings.cfmotoScreen"
     }
 
@@ -42,7 +43,7 @@ final class SettingsStore {
             Key.autoReconnectCarPlay: true,
             Key.cfmotoOutput: true,
             Key.cfmotoAddress: "",
-            Key.cfmotoScreen: 1
+            Key.cfmotoScreen: 2
         ])
     }
 
@@ -90,6 +91,8 @@ final class SettingsStore {
         switch resolutionIndex {
         case 0: return (800, 480)
         case 2: return (1920, 1080)
+        case 3: return (2560, 1440)
+        case 4: return (3840, 2160)
         default: return (1280, 720)
         }
     }
@@ -138,7 +141,81 @@ final class SettingsStore {
     }
 
     var cfmotoProfile: CfmotoProfile {
-        cfmotoScreenIndex == 0 ? .fiveInch : .sixInch
+        switch cfmotoScreenIndex {
+        case 0: return .fiveInch
+        case 1: return .sixInch
+        default: return .adaptiveCfmoto
+        }
+    }
+
+    var dashboardOutput: DashboardOutput {
+        get { DashboardOutput(rawValue: defaults.integer(forKey: Key.dashboardOutput)) ?? .automatic }
+        set { set(newValue.rawValue, Key.dashboardOutput) }
+    }
+    var effectiveOutput: DashboardOutput {
+        if dashboardOutput != .automatic { return dashboardOutput }
+        guard cfmotoOutputEnabled else { return .browser }
+        switch VehicleStore.shared.selectedVehicle.brand {
+        case .cfmoto: return .cfmoto
+        case .zhangxue: return .zhangxue
+        default: return .browser
+        }
+    }
+    func outputAddress(for mode: DashboardOutput) -> String {
+        if mode == .cfmoto { return cfmotoDashboardIP }
+        return defaults.string(forKey: "ridedeck.outputIP.\(mode.rawValue)") ?? mode.defaultIP
+    }
+    func setOutputAddress(_ address: String, for mode: DashboardOutput) {
+        if mode == .cfmoto { cfmotoDashboardIP = address }
+        else { set(address.trimmingCharacters(in: .whitespacesAndNewlines), "ridedeck.outputIP.\(mode.rawValue)") }
+    }
+    var browserPort: UInt16 {
+        get { UInt16(exactly: defaults.object(forKey: "ridedeck.browserPort") as? Int ?? 9888) ?? 9888 }
+        set { set(Int(newValue), "ridedeck.browserPort") }
+    }
+    var browserHTTPS: Bool {
+        get { defaults.object(forKey: "ridedeck.browserHTTPS") as? Bool ?? true }
+        set { set(newValue, "ridedeck.browserHTTPS") }
+    }
+    var browserPerformance: BrowserPerformance {
+        get { BrowserPerformance(rawValue: defaults.string(forKey: "ridedeck.browserPerformance") ?? "auto") ?? .auto }
+        set { set(newValue.rawValue, "ridedeck.browserPerformance") }
+    }
+    var showTouches: Bool {
+        get { defaults.bool(forKey: "ridedeck.showTouches") }
+        set { set(newValue, "ridedeck.showTouches") }
+    }
+    var zeehoCanvas: ZeehoCanvas {
+        get { ZeehoCanvas(rawValue: defaults.integer(forKey: "ridedeck.zeehoCanvas")) ?? .wide }
+        set { set(newValue.rawValue, "ridedeck.zeehoCanvas") }
+    }
+    var zeehoFrameRate: ZeehoFrameRate {
+        get { ZeehoFrameRate(rawValue: defaults.integer(forKey: "ridedeck.zeehoFPS")) ?? .fps25 }
+        set { set(newValue.rawValue, "ridedeck.zeehoFPS") }
+    }
+    var zeehoVideoMode: ZeehoVideoMode {
+        get { ZeehoVideoMode(rawValue: defaults.integer(forKey: "ridedeck.zeehoVideoMode")) ?? .transcode }
+        set { set(newValue.rawValue, "ridedeck.zeehoVideoMode") }
+    }
+    var iconSizeIndex: Int {
+        get { defaults.object(forKey: "ridedeck.iconSize") as? Int ?? 1 }
+        set { set(newValue, "ridedeck.iconSize") }
+    }
+    var aspectRatioIndex: Int {
+        get { defaults.integer(forKey: "ridedeck.aspectRatio") }
+        set { set(newValue, "ridedeck.aspectRatio") }
+    }
+    var connectionMode: Int {
+        get { defaults.integer(forKey: "ridedeck.connectionMode") } // 0 本机，1 iPad 接收，2 向 iPad 发送
+        set { set(newValue, "ridedeck.connectionMode") }
+    }
+    var remoteReceiverID: String? {
+        get { defaults.string(forKey: "ridedeck.remoteReceiverID") }
+        set { defaults.set(newValue, forKey: "ridedeck.remoteReceiverID") }
+    }
+    var audioRouteIndex: Int {
+        get { defaults.integer(forKey: "ridedeck.audioRoute") } // 0 本机播放器，1 手机/头盔原生音频，2 浏览器
+        set { set(newValue, "ridedeck.audioRoute") }
     }
 
     private func set(_ value: Any, _ key: String) {

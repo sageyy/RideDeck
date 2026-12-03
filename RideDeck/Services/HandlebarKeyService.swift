@@ -65,7 +65,23 @@ final class HandlebarKeyService: NSObject {
     private(set) var learningKey: HandlebarKey?
 
     /// 学习完成回调：按键 + 学到的媒体事件。
-    var onLearned: ((HandlebarKey, MediaKey) -> Void)?
+    var onLearned: ((HandlebarKey, String) -> Void)?
+    var isLearning: Bool { learningKey != nil }
+
+    func deliverInstrumentEvent(_ event: HandlebarKeyEvent) {
+        guard !HandlebarKeyStore.isSessionEvent(event) else { return }
+        let signature = "pxc:\(event.command):\(event.identifier):\(event.payload.base64EncodedString())"
+        if let learning = learningKey {
+            learningKey = nil
+            onLearned?(learning, signature)
+            refresh()
+            return
+        }
+        guard carPlayActive else { return }
+        let vehicle = VehicleStore.shared.selectedVehicle
+        guard let key = HandlebarKey.allCases.first(where: { vehicle.handlebarSignature(for: $0) == signature }) else { return }
+        CarPlayService.shared.perform(handlebar: vehicle.handlebarAction(for: key))
+    }
     var onLog: ((String) -> Void)?
 
     private override init() { super.init() }
@@ -410,7 +426,7 @@ final class HandlebarKeyService: NSObject {
         if let learning = learningKey {
             learningKey = nil
             log("已学习\(learning.title) → \(key.title)")
-            onLearned?(learning, key)
+            onLearned?(learning, key.rawValue)
             refresh()
             return
         }

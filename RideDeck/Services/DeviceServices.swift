@@ -22,13 +22,20 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
     func configure(name: String?, identifier: String?) {
         // 同一辆车的重复保存不要断开已连上的仪表。
         guard boundName != name || boundIdentifier != identifier else { return }
-        if isConnected, let peripheral = connectedPeripheral {
+        if bindingCompletion == nil { central.stopScan() }
+        if let peripheral = connectedPeripheral {
             central.cancelPeripheralConnection(peripheral)
             connectedPeripheral = nil
         }
         boundName = name
         boundIdentifier = identifier
         update(false, "蓝牙未连")
+    }
+
+    func connectIfBound() {
+        guard !isConnected, connectedPeripheral == nil, !central.isScanning,
+              boundIdentifier?.isEmpty == false || boundName?.isEmpty == false else { return }
+        toggle()
     }
 
     func toggle() {
@@ -47,7 +54,6 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
     }
 
     private var connectedPeripheral: CBPeripheral?
-    private var scannedPeripherals: [CBPeripheral] = []
     private var bindingNames: [UUID: String] = [:]
     private var bindingCompletion: (([(name: String, identifier: String)]) -> Void)?
     private var bindingWork: DispatchWorkItem?
@@ -111,7 +117,6 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
         } else if let name = boundName, !name.isEmpty {
             guard (peripheral.name ?? "").localizedCaseInsensitiveContains(name) else { return }
         }
-        scannedPeripherals.append(peripheral)
         central.stopScan()
         connectedPeripheral = peripheral
         central.connect(peripheral, options: nil)
@@ -119,81 +124,132 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        guard connectedPeripheral === peripheral else { return }
         update(true, "蓝牙已连")
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        guard connectedPeripheral === peripheral else { return }
+        connectedPeripheral = nil
         update(false, "蓝牙连接失败")
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        guard connectedPeripheral === peripheral else { return }
+        connectedPeripheral = nil
         update(false, "蓝牙未连")
     }
 }
 
-/// 仪表 Wi-Fi 热点连接状态（与蓝牙是两个独立状态）。
+/// 系统 Wi-Fi 与 CarPlay 会话是独立状态；加入请求完成不等于已经拿到 IP。
 final class InstrumentWiFiService {
     static let shared = InstrumentWiFiService()
 
-    private let ssidKey = "ridedeck.dashboard.ssid"
-    private let passwordKey = "ridedeck.dashboard.password"
-
     private(set) var isConnected = false
-    private(set) var statusText = "Wi-Fi未连"
-    var onStatus: ((Bool, String) -> Void)?
+    private(set) var statusText = "Wi-Fi 未连"
+    private(set) var currentSSID: String?
+    private(set) var verifiedSSID: String?
+    private var verifiedAddress: String?
+    private var observationAddress: String?
+    private var observationID: UUID?
+    private var joinID: UUID?
+    private var lastJoin: TimeInterval = -.infinity
+    private var lastLookup: TimeInterval = -.infinity
+    private(set) var ssid = ""
+    private(set) var password = ""
+    private(set) var channel: UInt8 = 36
+    private(set) var isOpen = false
 
-    var ssid: String {
-        get { UserDefaults.standard.string(forKey: ssidKey) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: ssidKey) }
-    }
+    var address: String? { ReceiverConfiguration.wifiIPv4Address() }
+    var isLookingUp: Bool { observationID != nil }
 
-    var password: String {
-        get { UserDefaults.standard.string(forKey: passwordKey) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: passwordKey) }
-    }
-
-    func configure(ssid: String, password: String) {
-        self.ssid = ssid
-        self.password = password
-        DiagnosticLogStore.shared.append("[Wi-Fi] 仪表网络已配置：\(ssid.isEmpty ? "未填写名称（沿用当前网络）" : ssid)，密码 \(password.isEmpty ? "空" : "已填写")")
+    func configure(ssid: String, password: String, channel: UInt8 = 36, isOpen: Bool = false) {
+        let name = ssid.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard self.ssid != name || self.password != password || self.channel != channel || self.isOpen != isOpen else { return }
+        self.ssid = name; self.password = password; self.channel = channel; self.isOpen = isOpen
+        joinID = nil; lastJoin = -.infinity
+        refresh(force: true)
     }
 
     func toggle() {
-        if isConnected {
-            DiagnosticLogStore.shared.append("[Wi-Fi] 断开仪表网络 \(ssid)")
-            NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid)
-            update(false, "Wi-Fi未连")
-            return
+        // 不删除系统保存的热点密码；App 也不能断开由用户在设置中加入的网络。
+        if isConnected || ssid.isEmpty || (!isOpen && password.isEmpty) {
+            UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
+        } else {
+            joinIfNeeded(userInitiated: true)
         }
-        guard !ssid.isEmpty else {
-            DiagnosticLogStore.shared.append("[Wi-Fi] 未配置仪表 Wi-Fi 名称，跳过自动加入")
-            update(false, "Wi-Fi未配置")
-            return
-        }
-        let configuration = password.isEmpty
-            ? NEHotspotConfiguration(ssid: ssid)
-            : NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
-        configuration.joinOnce = false
-        DiagnosticLogStore.shared.append("[Wi-Fi] 请求加入仪表网络 \(ssid)")
-        let name = ssid
-        NEHotspotConfigurationManager.shared.apply(configuration) { [weak self] error in
-            DispatchQueue.main.async {
-                if let error {
-                    DiagnosticLogStore.shared.append("[Wi-Fi] 加入 \(name) 失败：\(error.localizedDescription)")
-                    self?.update(false, "Wi-Fi连接失败")
-                } else {
-                    DiagnosticLogStore.shared.append("[Wi-Fi] 已加入 \(name)")
-                    self?.update(true, "Wi-Fi已连")
-                }
-            }
-        }
-        update(false, "Wi-Fi连接中")
     }
 
-    private func update(_ connected: Bool, _ text: String) {
-        isConnected = connected
-        statusText = text
-        onStatus?(connected, text)
+    func refresh(force: Bool = false) {
+        let address = self.address
+        if observationAddress != address {
+            observationAddress = address; currentSSID = nil; observationID = nil
+        }
+        if verifiedAddress != address { verifiedAddress = nil; verifiedSSID = nil }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let address, observationID == nil, force || now - lastLookup >= 5 {
+            lastLookup = now
+            let id = UUID(); observationID = id
+            NEHotspotNetwork.fetchCurrent { [weak self] network in
+                DispatchQueue.main.async {
+                    guard let self, self.observationID == id, self.address == address else { return }
+                    self.observationID = nil
+                    self.currentSSID = network?.ssid
+                    if let name = network?.ssid {
+                        self.verifiedSSID = name; self.verifiedAddress = address
+                    }
+                    self.publish()
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, self.observationID == id else { return }
+                self.observationID = nil
+                self.publish()
+            }
+        }
+        publish()
+    }
+
+    func joinIfNeeded(userInitiated: Bool = false) {
+        guard !ssid.isEmpty, currentSSID != ssid, !(verifiedSSID == ssid && verifiedAddress == address),
+              joinID == nil, UIApplication.shared.applicationState == .active,
+              isOpen || !password.isEmpty else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard userInitiated || now - lastJoin >= 25 else { return }
+        let id = UUID(), name = ssid
+        joinID = id; lastJoin = now
+        publish()
+        DiagnosticLogStore.shared.append("[Wi-Fi] 请求加入仪表网络「\(name)」")
+        WiFiAutoJoin.join(ssid: name, password: password, isOpen: isOpen) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.joinID == id else { return }
+                self.joinID = nil
+                switch result {
+                case .success:
+                    // fetchCurrent 可能因签名或定位权限返回 nil；记录系统确认过的绑定和当时的 IP。
+                    if let address = self.address {
+                        self.verifiedSSID = name; self.verifiedAddress = address; self.currentSSID = nil
+                    }
+                    DiagnosticLogStore.shared.append("[Wi-Fi] 系统接受加入「\(name)」请求，等待有效 IP")
+                case .failure(let error):
+                    DiagnosticLogStore.shared.append("[Wi-Fi] \(WiFiAutoJoin.describe(error))")
+                }
+                self.refresh(force: true)
+            }
+        }
+    }
+
+    private func publish() {
+        let name = currentSSID ?? verifiedSSID
+        let connected = address != nil && (ssid.isEmpty || name == ssid)
+        let text: String
+        if connected { text = "Wi-Fi 已连" }
+        else if joinID != nil { text = "Wi-Fi 加入中" }
+        else if let name { text = "当前 Wi-Fi：\(name)" }
+        else if address != nil { text = "Wi-Fi 已连 · 待确认" }
+        else { text = "Wi-Fi 未连" }
+        guard isConnected != connected || statusText != text else { return }
+        isConnected = connected; statusText = text
         NotificationCenter.default.post(name: .instrumentStatusChanged, object: nil)
     }
 }
