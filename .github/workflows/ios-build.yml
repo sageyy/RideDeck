@@ -71,6 +71,11 @@ jobs:
             Tools/RideRouteSmoke.swift -o /tmp/ridedeck-route-smoke
           /tmp/ridedeck-route-smoke
 
+      - name: 测试骑行曲线滑动取值与长途采样
+        run: |
+          xcrun swiftc RideDeck/Views/RideChartSeries.swift Tools/RideChartSmoke.swift -o /tmp/ridedeck-chart-smoke
+          /tmp/ridedeck-chart-smoke
+
       - name: 生成 Xcode 工程
         run: python3 Tools/generate_project.py
 

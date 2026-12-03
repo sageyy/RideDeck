@@ -242,9 +242,9 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
                          insets: UIEdgeInsets(top: 4, left: 20, bottom: 16, right: 20))
 
         // 曲线
-        speedCard.rd_fill(with: chartCardContent(title: "速度曲线", unit: "km/h", chart: speedChart),
+        speedCard.rd_fill(with: chartCardContent(title: "速度曲线", unit: "km/h", fractionDigits: 1, chart: speedChart),
                           insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
-        altitudeCard.rd_fill(with: chartCardContent(title: "海拔曲线", unit: "m", chart: altitudeChart),
+        altitudeCard.rd_fill(with: chartCardContent(title: "海拔曲线", unit: "m", fractionDigits: 0, chart: altitudeChart),
                              insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
 
         // 底部按钮
@@ -377,12 +377,19 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         return column
     }
 
-    private func chartCardContent(title: String, unit: String, chart: ChartView) -> UIView {
+    private func chartCardContent(title: String, unit: String, fractionDigits: Int, chart: ChartView) -> UIView {
         let titleLabel = UIView.rd_label(title, size: 15, weight: .bold)
         chartTitleLabels.append(titleLabel)
-        let unitLabel = UIView.rd_label(unit, size: 12, weight: .medium,
-                                        color: Theme.shared.secondaryText)
-        secondaryLabels.append(unitLabel)
+        let unitLabel = UIView.rd_label(unit, size: 14, weight: .semibold)
+        unitLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
+        unitLabel.textAlignment = .right
+        unitLabel.isAccessibilityElement = false
+        chart.unit = unit
+        chart.fractionDigits = fractionDigits
+        chart.accessibilityLabel = title
+        chart.onReadingChanged = { [weak unitLabel] reading in unitLabel?.text = reading ?? unit }
+        // 先判断手势方向：横滑读数，竖滑失败后由 ScrollView 接管。
+        scrollView.panGestureRecognizer.require(toFail: chart.scrubGesture)
         let header = UIStackView(arrangedSubviews: [titleLabel, unitLabel])
         header.axis = .horizontal
         header.alignment = .center

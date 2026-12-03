@@ -1,28 +1,28 @@
 import UIKit
 
-/// 骑行详情页的轻量曲线图：CoreGraphics 绘制折线 + 顶部到透明的面积渐变。
-/// 纯 UIKit 实现，不依赖第三方库；数据来自 RideRecord 的 speeds / altitudes 序列。
+/// 骑行详情页曲线。横向滑动或轻点选取采样点，纵向手势仍交给详情页。
 final class ChartView: UIView {
-
-    /// 待绘制的采样序列（km/h 或 m）。
     var values: [Double] = [] {
-        didSet { setNeedsDisplay() }
+        didSet {
+            series = RideChartSeries(values)
+            selected = nil
+            scrubGesture.isEnabled = series.samples.count > 1
+            tapGesture.isEnabled = !series.samples.isEmpty
+            accessibilityTraits = series.samples.isEmpty ? .staticText : .adjustable
+            updateReading()
+            setNeedsDisplay()
+        }
     }
 
-    /// 折线与渐变的主色（速度绿 / 海拔蓝，由页面从 Theme.shared 注入）。
-    var lineColor: UIColor = Theme.shared.green {
-        didSet { setNeedsDisplay() }
-    }
-
-    var lineWidth: CGFloat = 2 {
-        didSet { setNeedsDisplay() }
-    }
-
-    /// 曲线上下留白，避免峰值贴边。
-    private let verticalPadding: CGFloat = 10
-
-    /// 长时间骑行采样点可能上千，绘制前等距降采样保证滚动流畅。
-    private let maximumPointCount = 500
+    var lineColor: UIColor = Theme.shared.green { didSet { setNeedsDisplay() } }
+    var unit = "" { didSet { updateReading() } }
+    var fractionDigits = 0 { didSet { updateReading() } }
+    var onReadingChanged: ((String?) -> Void)?
+    let scrubGesture = UIPanGestureRecognizer()
+    private let tapGesture = UITapGestureRecognizer()
+    private var series = RideChartSeries([])
+    private var selected: Int?
+    private var plotRect: CGRect { bounds.insetBy(dx: 4, dy: 10) }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -38,87 +38,127 @@ final class ChartView: UIView {
         backgroundColor = .clear
         isOpaque = false
         contentMode = .redraw
+        isAccessibilityElement = true
+        accessibilityHint = "上下轻扫切换采样点"
+        scrubGesture.maximumNumberOfTouches = 1
+        scrubGesture.isEnabled = false
+        scrubGesture.addTarget(self, action: #selector(scrub(_:)))
+        addGestureRecognizer(scrubGesture)
+        tapGesture.isEnabled = false
+        tapGesture.addTarget(self, action: #selector(tap(_:)))
+        tapGesture.require(toFail: scrubGesture)
+        addGestureRecognizer(tapGesture)
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === scrubGesture else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
+        let velocity = scrubGesture.velocity(in: self)
+        return abs(velocity.x) > abs(velocity.y)
+    }
+
+    @objc private func scrub(_ gesture: UIPanGestureRecognizer) {
+        switch gesture.state {
+        case .began, .changed, .ended: select(at: gesture.location(in: self).x)
+        default: break
+        }
+    }
+
+    @objc private func tap(_ gesture: UITapGestureRecognizer) {
+        select(at: gesture.location(in: self).x)
+    }
+
+    private func select(at x: CGFloat) {
+        let plot = plotRect
+        guard plot.width > 0, let index = series.nearest(to: Double((x - plot.minX) / plot.width)) else { return }
+        select(index)
+    }
+
+    private func select(_ index: Int) {
+        guard series.samples.indices.contains(index), selected != index else { return }
+        selected = index
+        updateReading()
+        setNeedsDisplay()
+    }
+
+    private func updateReading() {
+        let reading = selected.map { index in
+            let amount = String(format: "%.*f", fractionDigits, series.samples[index].value)
+            return unit.isEmpty ? amount : "\(amount) \(unit)"
+        }
+        onReadingChanged?(reading)
+        accessibilityValue = reading ?? (series.samples.isEmpty ? "无采样数据" : "尚未选择采样点")
+    }
+
+    override func accessibilityIncrement() {
+        select(min((selected ?? -1) + 1, series.samples.count - 1))
+    }
+
+    override func accessibilityDecrement() {
+        select(max(0, (selected ?? series.samples.count) - 1))
     }
 
     override func draw(_ rect: CGRect) {
-        guard let context = UIGraphicsGetCurrentContext(),
-              rect.width > 1, rect.height > 1 else { return }
-
-        let samples = sampledValues()
+        let plot = plotRect
+        guard let context = UIGraphicsGetCurrentContext(), plot.width > 1, plot.height > 1 else { return }
+        let samples = series.drawingSamples(including: selected)
         guard !samples.isEmpty else { return }
-
-        let minimum = samples.min() ?? 0
-        let maximum = samples.max() ?? 0
-        // 常量序列（例如全程 0 速）画在中线，避免除以 0。
-        let isFlat = maximum - minimum < 0.000001
-        let range = isFlat ? 1 : maximum - minimum
-
-        let plotTop = rect.minY + verticalPadding
-        let plotBottom = rect.maxY - verticalPadding
-        let plotHeight = max(1, plotBottom - plotTop)
-
-        let points: [CGPoint] = samples.enumerated().map { index, value in
-            let x: CGFloat = samples.count == 1
-                ? rect.midX
-                : rect.minX + CGFloat(index) / CGFloat(samples.count - 1) * rect.width
-            let normalized = isFlat ? 0.5 : min(1, max(0, (value - minimum) / range))
-            let y = plotBottom - CGFloat(normalized) * plotHeight
-            return CGPoint(x: x, y: y)
+        let range = series.maximum - series.minimum
+        // 常量序列（例如全程 0 速）画在中线；选中点和折线共用坐标。
+        func position(_ sample: RideChartSeries.Sample) -> CGPoint {
+            let normalized = range < 0.000001 || !range.isFinite ? 0.5 : (sample.value - series.minimum) / range
+            return CGPoint(x: plot.minX + CGFloat(series.progress(for: sample)) * plot.width,
+                           y: plot.maxY - CGFloat(normalized) * plot.height)
         }
-
-        // 基线（很淡，仅作参考）。
-        context.setStrokeColor(Theme.shared.border.cgColor)
+        let points = samples.map(position)
+        let theme = Theme.shared
+        context.setStrokeColor(theme.border.cgColor)
         context.setLineWidth(1.0 / UIScreen.main.scale)
-        context.move(to: CGPoint(x: rect.minX, y: plotBottom))
-        context.addLine(to: CGPoint(x: rect.maxX, y: plotBottom))
+        context.move(to: CGPoint(x: plot.minX, y: plot.maxY))
+        context.addLine(to: CGPoint(x: plot.maxX, y: plot.maxY))
         context.strokePath()
 
         if points.count == 1 {
-            // 单点数据：画一个圆点，保证短途记录也有可视化输出。
+            let point = points[0]
             context.setFillColor(lineColor.cgColor)
-            context.fillEllipse(in: CGRect(x: points[0].x - 3, y: points[0].y - 3,
-                                           width: 6, height: 6))
-            return
+            context.fillEllipse(in: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6))
+        } else {
+            let area = UIBezierPath()
+            area.move(to: CGPoint(x: points[0].x, y: plot.maxY))
+            points.forEach { area.addLine(to: $0) }
+            area.addLine(to: CGPoint(x: points[points.count - 1].x, y: plot.maxY))
+            area.close()
+            context.saveGState()
+            area.addClip()
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                         colors: [lineColor.withAlphaComponent(0.22).cgColor,
+                                                  lineColor.withAlphaComponent(0).cgColor] as CFArray,
+                                         locations: [0, 1]) {
+                context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: plot.minY),
+                                           end: CGPoint(x: 0, y: plot.maxY), options: [])
+            }
+            context.restoreGState()
+            context.move(to: points[0])
+            points.dropFirst().forEach { context.addLine(to: $0) }
+            context.setStrokeColor(lineColor.cgColor)
+            context.setLineWidth(2)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.strokePath()
         }
 
-        // 面积路径：沿折线走一遍，再沿底部基线闭合。
-        let area = UIBezierPath()
-        area.move(to: CGPoint(x: points[0].x, y: plotBottom))
-        points.forEach { area.addLine(to: $0) }
-        area.addLine(to: CGPoint(x: points[points.count - 1].x, y: plotBottom))
-        area.close()
-
-        context.saveGState()
-        area.addClip()
-        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                     colors: [lineColor.withAlphaComponent(0.22).cgColor,
-                                              lineColor.withAlphaComponent(0).cgColor] as CFArray,
-                                     locations: [0, 1]) {
-            context.drawLinearGradient(gradient,
-                                       start: CGPoint(x: 0, y: plotTop),
-                                       end: CGPoint(x: 0, y: plotBottom),
-                                       options: [])
+        if let selected {
+            let point = position(series.samples[selected])
+            context.setStrokeColor(lineColor.withAlphaComponent(0.8).cgColor)
+            context.setLineWidth(1)
+            context.move(to: CGPoint(x: point.x, y: plot.minY))
+            context.addLine(to: CGPoint(x: point.x, y: plot.maxY))
+            context.strokePath()
+            let marker = CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)
+            context.setFillColor(lineColor.cgColor)
+            context.fillEllipse(in: marker)
+            context.setStrokeColor(theme.card.cgColor)
+            context.setLineWidth(1.5)
+            context.strokeEllipse(in: marker)
         }
-        context.restoreGState()
-
-        // 折线本体。
-        let stroke = UIBezierPath()
-        stroke.move(to: points[0])
-        points.dropFirst().forEach { stroke.addLine(to: $0) }
-        context.setStrokeColor(lineColor.cgColor)
-        context.setLineWidth(lineWidth)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.addPath(stroke.cgPath)
-        context.strokePath()
-    }
-
-    /// 等距降采样，保留最后一个点以反映最新读数。
-    private func sampledValues() -> [Double] {
-        guard values.count > maximumPointCount else { return values }
-        let step = Int(ceil(Double(values.count) / Double(maximumPointCount)))
-        var result = stride(from: 0, to: values.count, by: step).map { values[$0] }
-        if let last = values.last, result.last != last { result.append(last) }
-        return result
     }
 }
