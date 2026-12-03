@@ -51,7 +51,7 @@ final class TailingConnection: @unchecked Sendable {
     private var mediaStarted = false
     private var mediaSize: InstrumentFrameSize?
     private var isZeeho: Bool { profile.isZeeho }
-    private var dashboard: String { profile.isZeeho ? CWL("极核") : CWL("台铃") }
+    private var dashboard: String { qianjiang ? "钱江" : (profile.isZeeho ? CWL("极核") : CWL("台铃")) }
 
     init(localIP: String, targetIP: String, profile: TailingDisplayProfile, phone: TailingPhoneInfo, qianjiang: Bool = false,
          ports: TailingPorts = .ios, identityProvider: @escaping () throws -> TailingIdentity = TailingIdentity.load,

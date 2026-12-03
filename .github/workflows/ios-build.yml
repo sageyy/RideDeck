@@ -65,6 +65,13 @@ jobs:
             Tools/VehicleModelSmoke.swift -o /tmp/ridedeck-model-smoke
           /tmp/ridedeck-model-smoke
 
+      - name: 测试仪表媒体握手参数和视频队列上限
+        run: |
+          instrument=RideDeck/Services/CarPlayCore/Instrument
+          xcrun swiftc "$instrument"/{CfmotoProfile,PxcConnection,EasyConnDiscovery,TailingSocket,TailingProtocol,TailingConnection,TailingDiscovery,TailingDisplayProfile,TailingIdentity,TailingNS150LAIdentity,InstrumentFrameAdmission}.swift \
+            RideDeck/Services/CarPlayCore/Core/Localization.swift Tools/InstrumentProtocolSmoke.swift -o /tmp/ridedeck-instrument-smoke
+          /tmp/ridedeck-instrument-smoke
+
       - name: 测试骑行草稿、GPX 隐私和车辆手账
         run: |
           xcrun swiftc RideDeck/Models/Models.swift RideDeck/Services/RideRoute.swift RideDeck/Services/VehicleCareStore.swift \

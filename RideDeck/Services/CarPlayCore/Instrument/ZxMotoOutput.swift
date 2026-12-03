@@ -12,6 +12,7 @@ struct ZxMotoProfile: Equatable {
 }
 
 final class ZxMotoOutput {
+    private let incomingVideo = InstrumentFrameAdmission()
     var onLog: ((String) -> Void)?
     var onState: ((String) -> Void)?
     private let queue = DispatchQueue(label: "CarWithin.zxmoto", qos: .userInitiated)
@@ -67,7 +68,18 @@ final class ZxMotoOutput {
 
     func append(_ data: Data, codec: VideoCodec, keyframe: Bool) {
         guard codec == .h264 else { return }
-        queue.async { [weak self] in self?.session?.append(data, keyframe: keyframe) }
+        let count = data.count
+        switch incomingVideo.reserve(bytes: count, keyframe: keyframe) {
+        case .discard: return
+        case .requestIDR:
+            queue.async { [weak self] in self?.configuration?.requestKeyframe() }
+            return
+        case .accept: break
+        }
+        queue.async { [weak self, incomingVideo] in
+            defer { incomingVideo.release(bytes: count) }
+            self?.session?.append(data, keyframe: keyframe)
+        }
     }
 
     func stop() {

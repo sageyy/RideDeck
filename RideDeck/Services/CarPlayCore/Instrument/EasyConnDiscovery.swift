@@ -9,10 +9,11 @@ final class EasyConnDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDe
     private var result: Endpoint?
     private let completed = DispatchSemaphore(value: 0)
     private let expected: String?
-    init(expected: String?) { self.expected = expected }
-    static func find(expected: String?, timeout: Double = 4) -> Endpoint? {
+    private let localAddress: String
+    init(expected: String?, localAddress: String) { self.expected = expected; self.localAddress = localAddress }
+    static func find(expected: String?, localAddress: String, timeout: Double = 4) -> Endpoint? {
         precondition(!Thread.isMainThread)
-        let search = EasyConnDiscovery(expected: expected)
+        let search = EasyConnDiscovery(expected: expected, localAddress: localAddress)
         DispatchQueue.main.async { search.browser.delegate = search; search.browser.searchForServices(ofType: "_EasyConn._tcp.", inDomain: "local.") }
         _ = search.completed.wait(timeout: .now() + timeout)
         var endpoint: Endpoint?
@@ -30,7 +31,7 @@ final class EasyConnDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDe
     func netServiceDidResolveAddress(_ sender: NetService) {
         guard result == nil, (1...65535).contains(sender.port) else { return }
         let txt = sender.txtRecordData().map(NetService.dictionary(fromTXTRecord:)) ?? [:]
-        guard let data = txt["packagename"], let package = String(data: data, encoding: .utf8), !package.isEmpty else { return }
+        guard let data = txt["packagename"], let package = String(data: data, encoding: .utf8), !package.isEmpty, package.utf8.count <= 255 else { return }
         for data in sender.addresses ?? [] {
             var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             let ip: String? = data.withUnsafeBytes { raw in
@@ -40,7 +41,8 @@ final class EasyConnDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDe
                       getnameinfo(sa, socklen_t(data.count), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { return nil }
                 return String(cString: host)
             }
-            guard let ip, !ip.hasPrefix("127."), expected == nil || expected == ip else { continue }
+            guard let ip, ip != localAddress, !ip.hasPrefix("127."),
+                  expected.map({ $0 == ip }) ?? (PxcConnection.gateway(for: ip) == PxcConnection.gateway(for: localAddress)) else { continue }
             result = Endpoint(address: ip, port: UInt16(sender.port), package: package); completed.signal(); return
         }
     }

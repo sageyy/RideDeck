@@ -7,6 +7,7 @@ import TDSCarKitCore
 #endif
 
 final class Kove800XEYOutput {
+    private let incomingVideo = InstrumentFrameAdmission()
     private let queue = DispatchQueue(label: "CarWithin.kove800xEY", qos: .userInitiated)
     private var control: NWConnection?
     private var video: NWConnection?
@@ -51,7 +52,16 @@ final class Kove800XEYOutput {
 
     func append(_ data: Data, codec: VideoCodec, keyframe: Bool) {
         guard codec == .h264, !data.isEmpty else { return }
-        queue.async { [weak self] in
+        let count = data.count
+        switch incomingVideo.reserve(bytes: count, keyframe: keyframe) {
+        case .discard: return
+        case .requestIDR:
+            queue.async { [weak self] in self?.requestKeyframe?() }
+            return
+        case .accept: break
+        }
+        queue.async { [weak self, incomingVideo] in
+            defer { incomingVideo.release(bytes: count) }
             guard let self, self.running, self.videoReady else { return }
             guard self.pendingVideoBytes <= self.maximumVideoBacklog else {
                 self.awaitingKeyframe = true
@@ -203,7 +213,7 @@ final class Kove800XEYOutput {
             if let data {
                 guard self.controlBuffer.count + data.count <= 265_546 else {
                     self.log("凯越：控制应答超出长度上限")
-                    self.stopLocked(notify: false)
+                    self.transportFailed()
                     return
                 }
                 self.controlBuffer.append(data)
@@ -238,7 +248,7 @@ final class Kove800XEYOutput {
             if let data {
                 guard self.videoBuffer.count + data.count <= 1_065_548 else {
                     self.log("凯越：视频应答超出长度上限")
-                    self.stopLocked(notify: false)
+                    self.transportFailed()
                     return
                 }
                 self.videoBuffer.append(data)
@@ -250,8 +260,8 @@ final class Kove800XEYOutput {
                 return
             }
             if isComplete {
-                self.transportFailed()
                 self.log("凯越：视频通道已关闭")
+                self.transportFailed()
             } else {
                 self.receiveVideo(c)
             }

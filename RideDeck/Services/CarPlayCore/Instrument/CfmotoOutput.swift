@@ -159,7 +159,14 @@ final class CfmotoOutput {
                         let remaining = nextFrame - ProcessInfo.processInfo.systemUptime
                         if emptyReplies {
                             guard try connection.waitForH264Request() else { continue }
-                            if !ready || remaining > 0 {
+                            if ready, profile.pxcVariant == .ns150gx25 {
+                                // This firmware pulls the next frame only after the reply. Keep its pull open until the frame interval.
+                                while active {
+                                    let delay = nextFrame - ProcessInfo.processInfo.systemUptime
+                                    if delay <= 0 { break }
+                                    Thread.sleep(forTimeInterval: min(delay, 0.02))
+                                }
+                            } else if !ready || nextFrame > ProcessInfo.processInfo.systemUptime {
                                 try connection.sendEmptyFrame()
                                 continue
                             }

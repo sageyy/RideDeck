@@ -172,6 +172,10 @@ def main() -> None:
                 continue
             resource_files.append(path)
 
+    resource_files.extend(ROOT / name for name in (
+        "THIRD_PARTY_NOTICES.txt", "LICENSES/KoveMirror-MIT.txt", "LICENSES/MOTO-HUB-AGPL-3.0.txt",
+    ))
+
     source_entries: List[Tuple[str, str]] = []
     resource_entries: List[Tuple[str, str]] = []
 
