@@ -143,7 +143,7 @@ final class TelemetryService {
 
     /// 未做向导时，用起骑瞬间的重力做近似参考（方向不可靠，仅保证数值不跳成 180°）。
     func captureFallbackReference() {
-        queue.async { [weak self] in
+        queue.addOperation { [weak self] in
             guard let self, !self.isCalibrated, self.fallbackReference == nil else { return }
             if let gravity = self.lastGravity {
                 self.fallbackReference = gravity
@@ -157,7 +157,7 @@ final class TelemetryService {
     // MARK: - 校准向导
 
     func beginLeanCalibration() {
-        queue.async { [weak self] in
+        queue.addOperation { [weak self] in
             guard let self else { return }
             self.isCalibrated = false
             self.calibrationPhase = .upright
@@ -180,7 +180,7 @@ final class TelemetryService {
     }
 
     func cancelLeanCalibration() {
-        queue.async { [weak self] in
+        queue.addOperation { [weak self] in
             guard let self else { return }
             self.calibrationPhase = nil
             self.uprightSamples.removeAll()
