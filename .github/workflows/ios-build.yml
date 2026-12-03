@@ -1,4 +1,4 @@
-name: iOS Build
+name: iOS 在线编译
 
 on:
   push:
@@ -7,12 +7,13 @@ on:
 
 jobs:
   build:
+    name: 编译 RideDeck
     runs-on: macos-15-intel
     steps:
-      - name: Checkout source
+      - name: 检出源码
         uses: actions/checkout@v4
 
-      - name: Stage accessory identity from public CarWithin IPA
+      - name: 从公开的 CarWithin 安装包准备配件身份文件
         shell: bash
         run: |
           set -euo pipefail
@@ -26,27 +27,32 @@ jobs:
             -d RideDeck/Resources/BundledIdentity/
           ls -l RideDeck/Resources/BundledIdentity
 
-      - name: Test CarPlay network and retry policy
+      - name: 测试 CarPlay 网络与重试策略
         run: |
           xcrun swiftc RideDeck/Services/CarPlayNetwork.swift Tools/CarPlayNetworkSmoke.swift -o /tmp/ridedeck-carplay-smoke
           /tmp/ridedeck-carplay-smoke
 
-      - name: Test lean calibration and vehicle output preferences
+      - name: 测试倾角校准和车辆输出设置
         run: |
           xcrun swiftc RideDeck/Services/LeanCalibration.swift RideDeck/Services/VehicleOutputPreferenceStore.swift \
             RideDeck/Services/CarPlayCore/Instrument/CfmotoProfile.swift Tools/RidePreferencesSmoke.swift -o /tmp/ridedeck-preferences-smoke
           /tmp/ridedeck-preferences-smoke
 
-      - name: Test ride G filtering and peak validation
+      - name: 测试骑行 G 值滤波和峰值验证
         run: |
           xcrun swiftc RideDeck/Services/LeanCalibration.swift RideDeck/Services/RideGFilter.swift \
             Tools/RideGSmoke.swift -o /tmp/ridedeck-g-smoke
           /tmp/ridedeck-g-smoke
 
-      - name: Generate Xcode project
+      - name: 测试首页天气解析与权限状态
+        run: |
+          xcrun swiftc RideDeck/Services/HomeWeather.swift Tools/HomeWeatherSmoke.swift -o /tmp/ridedeck-weather-smoke
+          /tmp/ridedeck-weather-smoke
+
+      - name: 生成 Xcode 工程
         run: python3 Tools/generate_project.py
 
-      - name: Build unsigned iOS device target
+      - name: 编译未签名的 iOS 安装包
         shell: bash
         run: |
           set -o pipefail
@@ -58,13 +64,13 @@ jobs:
             -derivedDataPath build/source 2>&1 | tee build.log
           status=${PIPESTATUS[0]}
           set -e
-          echo "::group::xcodebuild errors"
+          echo "::group::Xcode 编译错误"
           grep -E "error:" build.log | head -n 40 | while IFS= read -r line; do
             echo "::error::${line}"
           done || true
           echo "::endgroup::"
           if [ "${status}" -ne 0 ]; then
-            echo "::group::build.log tail"
+            echo "::group::编译日志末尾"
             tail -n 15 build.log | while IFS= read -r line; do
               echo "::error::${line}"
             done || true
@@ -78,7 +84,7 @@ jobs:
             if [ -f "Payload/RideDeck.app/${identity}" ]; then
               ls -l "Payload/RideDeck.app/${identity}"
             else
-              echo "::error::${identity} is missing from RideDeck.app, CarPlay will report a missing MFi identity"
+              echo "::error::${identity} 未打包进 RideDeck.app，CarPlay 将提示缺少 MFi 身份"
               missing=1
             fi
           done
@@ -88,7 +94,7 @@ jobs:
           zip -qr RideDeck-unsigned.ipa Payload
           ls -lh RideDeck-unsigned.ipa
 
-      - name: Upload build artifacts
+      - name: 上传编译产物
         uses: actions/upload-artifact@v4
         if: always()
         with:

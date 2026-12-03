@@ -186,6 +186,10 @@ final class TelemetryService {
     }
 }
 
+extension Notification.Name {
+    static let rideLocationChanged = Notification.Name("RideDeckRideLocationChanged")
+}
+
 /// CoreLocation：速度、里程、海拔、航向与轨迹点。
 final class LocationService: NSObject, CLLocationManagerDelegate {
     static let shared = LocationService()
@@ -225,7 +229,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     func stop() { manager.stopUpdatingLocation() }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        if isDenied { lastLocation = nil }
         onAuthorizationChanged?(manager.authorizationStatus)
+        NotificationCenter.default.post(name: .rideLocationChanged, object: self)
         if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
             manager.startUpdatingLocation()
         }
@@ -235,6 +241,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         guard let location = locations.last else { return }
         lastLocation = location
         onLocation?(location)
+        NotificationCenter.default.post(name: .rideLocationChanged, object: self)
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

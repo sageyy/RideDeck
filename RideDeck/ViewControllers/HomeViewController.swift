@@ -33,10 +33,16 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let silhouette = BikeSilhouetteView()
     private let bikeImageView = UIImageView()
 
-    private let liveSpeedLabel = UIView.rd_label("0", size: 15, weight: .heavy)
-    private let liveDistanceLabel = UIView.rd_label("0.0", size: 15, weight: .heavy)
-    private let liveLeanTitleLabel = UIView.rd_label("参考倾角", size: 13, weight: .semibold)
-    private let liveLeanLabel = UIView.rd_label("0", size: 15, weight: .heavy)
+    private let weather = HomeWeatherService()
+    private let weatherIcon = UIImageView()
+    private let weatherLabel = UIView.rd_label("正在定位天气…", size: 12, weight: .medium)
+    private let weatherSourceButton = UIButton(type: .custom)
+    private var weatherTimer: Timer?
+    private var weatherIsVisible = false
+
+    private let todaySpeedLabel = UIView.rd_label("0", size: 15, weight: .heavy)
+    private let todayLeanLabel = UIView.rd_label("0", size: 15, weight: .heavy)
+    private let todayDistanceLabel = UIView.rd_label("0.0", size: 15, weight: .heavy)
 
     // MARK: - 实时四宫格
 
@@ -106,7 +112,19 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         refreshCarPlay()
         refreshRecent()
         refreshLive(with: RideRecorder.shared.snapshot)
+        weatherIsVisible = true
+        refreshWeather()
+        weatherTimer?.invalidate()
+        weatherTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            self?.refreshWeather()
+        }
+    }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        weatherIsVisible = false
+        weatherTimer?.invalidate()
+        weatherTimer = nil
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -129,7 +147,10 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
                                       cornerRadius: Theme.mediumRadius).cgPath
     }
 
-    deinit { NotificationCenter.default.removeObserver(self) }
+    deinit {
+        weatherTimer?.invalidate()
+        NotificationCenter.default.removeObserver(self)
+    }
 
     // MARK: - 页面搭建
 
@@ -232,7 +253,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         ])
     }
 
-    /// 车型卡片：半透明车型水印 + 车型名/类别 + 切换车辆 + 摩托舞台 + 三行实时概览。
+    /// 车型卡片：车型名、当前位置天气、车型图和当前车辆的今日骑行汇总。
     private func buildHeroCard() {
         heroWatermark.alpha = 0.04
         heroCard.addSubview(heroWatermark)
@@ -276,23 +297,45 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             bikeImageView.bottomAnchor.constraint(equalTo: bikeStage.bottomAnchor)
         ])
 
-        let live = UIStackView()
-        live.axis = .vertical
-        live.spacing = 10
-        live.addArrangedSubview(liveRow(title: "当前速度", value: liveSpeedLabel, unit: "km/h"))
-        live.addArrangedSubview(liveRow(title: "本次里程", value: liveDistanceLabel, unit: "km"))
-        live.addArrangedSubview(liveRow(title: "参考倾角", value: liveLeanLabel, unit: "°", titleLabel: liveLeanTitleLabel))
+        let weatherRow = buildWeatherRow()
+        let today = UIStackView(arrangedSubviews: [
+            summaryRow(title: "今日最大速度", value: todaySpeedLabel, unit: "km/h"),
+            summaryRow(title: "今日最大倾角", value: todayLeanLabel, unit: "°"),
+            summaryRow(title: "今日合计里程", value: todayDistanceLabel, unit: "km")
+        ])
+        today.axis = .vertical
+        today.spacing = 10
 
-        let stack = UIStackView(arrangedSubviews: [picker, bikeStage, live])
+        let stack = UIStackView(arrangedSubviews: [picker, weatherRow, bikeStage, today])
         stack.axis = .vertical
         stack.spacing = 14
+        stack.setCustomSpacing(6, after: picker)
+        stack.setCustomSpacing(6, after: weatherRow)
         heroCard.rd_fill(with: stack, insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
         heroCard.sendSubviewToBack(heroWatermark)
     }
 
-    private func liveRow(title: String, value: UILabel, unit: String, titleLabel: UILabel? = nil) -> UIStackView {
-        let left = titleLabel ?? UIView.rd_label(title, size: 13, weight: .semibold,
-                                   color: Theme.shared.secondaryText)
+    private func buildWeatherRow() -> UIStackView {
+        weatherIcon.contentMode = .scaleAspectFit
+        weatherIcon.widthAnchor.constraint(equalToConstant: 15).isActive = true
+        weatherIcon.heightAnchor.constraint(equalToConstant: 15).isActive = true
+
+        weatherSourceButton.setTitle("Open-Meteo", for: .normal)
+        weatherSourceButton.titleLabel?.font = .systemFont(ofSize: 10)
+        weatherSourceButton.accessibilityLabel = "天气来源：Open-Meteo"
+        weatherSourceButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        weatherSourceButton.addTarget(self, action: #selector(openWeatherSource), for: .touchUpInside)
+        let row = UIStackView(arrangedSubviews: [weatherIcon, weatherLabel, UIView(), weatherSourceButton])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = 5
+        weather.onChange = { [weak self] state in self?.applyWeather(state) }
+        applyWeather(weather.state)
+        return row
+    }
+
+    private func summaryRow(title: String, value: UILabel, unit: String) -> UIStackView {
+        let left = UIView.rd_label(title, size: 13, weight: .semibold, color: Theme.shared.secondaryText)
         secondaryLabels.append(left)
         let row = UIStackView(arrangedSubviews: [left, valueStack(value, unit: unit, unitSize: 12)])
         row.axis = .horizontal
@@ -471,7 +514,10 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
          .carPlayStatusChanged,
          .carPlayDidFail,
          .instrumentStatusChanged,
-         .rideStateChanged].forEach {
+         .rideRecordsChanged,
+         .rideLocationChanged,
+         UIApplication.didBecomeActiveNotification,
+         UIApplication.significantTimeChangeNotification].forEach {
             NotificationCenter.default.addObserver(self, selector: #selector(handle(_:)), name: $0, object: nil)
         }
     }
@@ -490,8 +536,14 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         case .instrumentStatusChanged:
             refreshConnections()
             refreshCarPlay()
-        case .rideStateChanged:
+        case .rideRecordsChanged:
             refreshRecent()
+            refreshToday()
+        case .rideLocationChanged:
+            refreshWeather()
+        case UIApplication.didBecomeActiveNotification, UIApplication.significantTimeChangeNotification:
+            refreshToday()
+            refreshWeather()
         default:
             break
         }
@@ -506,6 +558,8 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             self.presentStartFailure(message)
         }
     }
+
+    @objc private func openWeatherSource() { UIApplication.shared.open(HomeWeatherService.attributionURL) }
 
     @objc private func toggleBluetooth() { InstrumentBluetoothService.shared.toggle() }
 
@@ -576,6 +630,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         heroWatermark.text = vehicle.name
         bikeNameLabel.text = vehicle.name
         bikeCategoryLabel.text = vehicle.category.displayName
+        refreshToday(vehicleID: vehicle.id)
 
         if let fileName = vehicle.imageFileName,
            let url = RideStore.shared.imageURL(for: fileName),
@@ -592,17 +647,45 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         }
     }
 
-    private func refreshLive(with snapshot: RideSnapshot) {
-        let speed = max(0, snapshot.speed).rounded()
-        liveSpeedLabel.text = "\(Int(speed))"
-        liveDistanceLabel.text = String(format: "%.1f", max(0, snapshot.distance))
-        let telemetry = TelemetryService.shared
-        let angle = telemetry.hasLeanReading ? "\(Int(snapshot.lean.rounded()))" : "—"
-        liveLeanTitleLabel.text = telemetry.isCalibrated ? "实时倾角" : "参考倾角"
-        liveLeanLabel.text = angle
+    private func refreshToday(vehicleID: UUID? = nil) {
+        let records = Calendar.autoupdatingCurrent.dateInterval(of: .day, for: Date()).map { day in
+            RideStore.shared.records(vehicleID: vehicleID ?? VehicleStore.shared.selectedVehicle.id, during: day)
+        } ?? []
+        todaySpeedLabel.text = String(format: "%.1f", records.map(\.maxSpeed).max() ?? 0)
+        todayLeanLabel.text = String(format: "%.0f", records.map(\.maxLean).max() ?? 0)
+        todayDistanceLabel.text = String(format: "%.1f", records.reduce(0) { $0 + $1.distance })
+    }
 
-        qaSpeedLabel.text = "\(Int(speed))"
-        qaLeanLabel.text = angle
+    private func refreshWeather() {
+        guard weatherIsVisible, UIApplication.shared.applicationState == .active else { return }
+        let location = LocationService.shared
+        weather.update(location: location.lastLocation, denied: location.isDenied)
+    }
+
+    private func applyWeather(_ state: HomeWeatherService.State) {
+        let text: String
+        let symbol: String
+        weatherSourceButton.isHidden = true
+        switch state {
+        case .locating: (text, symbol) = ("正在定位天气…", "location")
+        case .denied: (text, symbol) = ("开启定位后显示天气", "location.slash")
+        case .loading: (text, symbol) = ("正在获取天气…", "cloud")
+        case .unavailable: (text, symbol) = ("天气暂不可用", "cloud")
+        case .current(let weather):
+            let condition = weather.presentation
+            text = "\(condition.text)  \(String(format: "%.0f", weather.temperature))°C"
+            symbol = condition.symbol
+            weatherSourceButton.isHidden = false
+        }
+        weatherIcon.image = UIImage(systemName: symbol)
+        weatherLabel.text = text
+        weatherLabel.accessibilityLabel = "当前位置天气：\(text)"
+    }
+
+    private func refreshLive(with snapshot: RideSnapshot) {
+        let telemetry = TelemetryService.shared
+        qaSpeedLabel.text = "\(Int(max(0, snapshot.speed).rounded()))"
+        qaLeanLabel.text = telemetry.hasLeanReading ? "\(Int(snapshot.lean.rounded()))" : "—"
         qaGLabel.text = String(format: "%.2f", max(0, snapshot.gForce))
         qaAltLabel.text = "\(Int(snapshot.altitude.rounded()))"
     }
@@ -736,9 +819,12 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         switchButton.layer.borderColor = theme.border.cgColor
         switchButton.setTitleColor(theme.secondaryText, for: .normal)
 
-        liveSpeedLabel.textColor = theme.text
-        liveDistanceLabel.textColor = theme.text
-        liveLeanLabel.textColor = theme.orange
+        weatherIcon.tintColor = theme.blue
+        weatherLabel.textColor = theme.secondaryText
+        weatherSourceButton.setTitleColor(theme.secondaryText, for: .normal)
+        todaySpeedLabel.textColor = theme.text
+        todayLeanLabel.textColor = theme.orange
+        todayDistanceLabel.textColor = theme.text
         secondaryLabels.forEach { $0.textColor = theme.secondaryText }
 
         let colors = [theme.green, theme.orange, theme.text, theme.blue]

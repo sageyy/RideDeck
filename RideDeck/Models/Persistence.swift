@@ -22,6 +22,10 @@ final class PersistenceController {
     }
 }
 
+extension Notification.Name {
+    static let rideRecordsChanged = Notification.Name("RideDeckRideRecordsChanged")
+}
+
 /// 车辆与骑行记录的本地仓储：实体只保存 id/日期/二进制 JSON，解码后给 UI 使用强类型模型。
 final class RideStore {
     static let shared = RideStore()
@@ -63,8 +67,16 @@ final class RideStore {
 
     // MARK: 骑行记录
 
-    func records() -> [RideRecord] {
+    func records(vehicleID: UUID? = nil, during period: DateInterval? = nil) -> [RideRecord] {
         let request = NSFetchRequest<NSManagedObject>(entityName: "RideRecordEntity")
+        var conditions: [NSPredicate] = []
+        if let vehicleID {
+            conditions.append(NSPredicate(format: "vehicleID == %@", vehicleID.uuidString))
+        }
+        if let period {
+            conditions.append(NSPredicate(format: "date >= %@ AND date < %@", period.start as NSDate, period.end as NSDate))
+        }
+        if !conditions.isEmpty { request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: conditions) }
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
         let objects = (try? PersistenceController.shared.context.fetch(request)) ?? []
         return objects.compactMap { object in
@@ -83,6 +95,7 @@ final class RideStore {
         object.setValue(record.vehicleID.uuidString, forKey: "vehicleID")
         object.setValue(data, forKey: "payload")
         PersistenceController.shared.save()
+        NotificationCenter.default.post(name: .rideRecordsChanged, object: self)
     }
 
     func delete(recordID: UUID) {
@@ -91,6 +104,7 @@ final class RideStore {
         request.predicate = NSPredicate(format: "id == %@", recordID.uuidString)
         if let objects = try? context.fetch(request) { objects.forEach(context.delete) }
         PersistenceController.shared.save()
+        NotificationCenter.default.post(name: .rideRecordsChanged, object: self)
     }
 
     // MARK: 车辆图片（本地文件，不依赖网络）
