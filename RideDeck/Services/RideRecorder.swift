@@ -44,8 +44,8 @@ final class RideRecorder {
         }
         TelemetryService.shared.onUpdate = { [weak self] lean, g, _ in
             guard let self else { return }
-            // 低速/停车时不计倾角，避免原地扶车、倒放手机产生假数据。
-            self.snapshot.lean = self.snapshot.speed >= 5 ? lean : 0
+            // 校准后倾角在任何速度下都有效；停车扶车时数值会自然回到 0° 附近。
+            self.snapshot.lean = lean
             self.snapshot.gForce = g
             self.publish()
         }
@@ -115,7 +115,7 @@ final class RideRecorder {
         if location.verticalAccuracy >= 0 {
             snapshot.altitude = location.altitude
         }
-        snapshot.lean = speed >= 5 ? TelemetryService.shared.lean : 0
+        snapshot.lean = TelemetryService.shared.lean
         guard snapshot.isRecording, !snapshot.isPaused else { publish(); return }
 
         if let previous = lastDistanceLocation {

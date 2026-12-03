@@ -70,7 +70,7 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // 系统每次排版可能重排 tabBar 子视图，保证橙色骑行键始终在最上层。
-        if let container = centerContainer { tabBar.bringSubviewToFront(container) }
+        if let container = centerContainer { view.bringSubviewToFront(container) }
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
@@ -81,11 +81,13 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
         let container = UIView()
         container.backgroundColor = .clear
         container.translatesAutoresizingMaskIntoConstraints = false
-        tabBar.addSubview(container)
+        // 放在 tabBar 之外（控制器的 view 上）：tabBar 内部的背景模糊层会在选中项变化时
+        // 重新排到最前，把高出顶边的按钮下半截盖住，看起来像被白色横线切开。
+        view.addSubview(container)
         centerContainer = container
 
         NSLayoutConstraint.activate([
-            container.centerXAnchor.constraint(equalTo: tabBar.centerXAnchor),
+            container.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             container.topAnchor.constraint(equalTo: tabBar.topAnchor, constant: -16),
             container.widthAnchor.constraint(equalToConstant: 72),
             container.heightAnchor.constraint(equalToConstant: 76)
@@ -151,6 +153,22 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
         tabBar.unselectedItemTintColor = theme.secondaryText
         tabBar.layer.borderWidth = 1.0 / UIScreen.main.scale
         tabBar.layer.borderColor = theme.border.cgColor
+
+        // iOS 15 起分隔线来自 UITabBarAppearance 的 shadowColor，只清 shadowImage 仍会留一条线。
+        let appearance = UITabBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = theme.navBackground
+        appearance.shadowColor = .clear
+        let itemAppearance = UITabBarItemAppearance()
+        itemAppearance.normal.iconColor = theme.secondaryText
+        itemAppearance.normal.titleTextAttributes = [.foregroundColor: theme.secondaryText]
+        itemAppearance.selected.iconColor = theme.text
+        itemAppearance.selected.titleTextAttributes = [.foregroundColor: theme.text]
+        appearance.stackedLayoutAppearance = itemAppearance
+        appearance.inlineLayoutAppearance = itemAppearance
+        appearance.compactInlineLayoutAppearance = itemAppearance
+        tabBar.standardAppearance = appearance
+        tabBar.scrollEdgeAppearance = appearance
 
         centerButton.backgroundColor = theme.orange
         centerButton.layer.shadowColor = theme.orange.cgColor

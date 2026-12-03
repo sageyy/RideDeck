@@ -46,6 +46,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private var isDockExpanded = false
 
     private var trackCoordinates: [CLLocationCoordinate2D] = []
+    private var calibrationView: LeanCalibrationView?
 
     override var prefersStatusBarHidden: Bool { true }
 
@@ -75,18 +76,85 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         registerNotifications()
         applyTheme()
 
-        // 进入 HUD 即开始记录（已在记录中则续用当前会话）。
-        if !RideRecorder.shared.snapshot.isRecording {
-            RideRecorder.shared.start(vehicle: VehicleStore.shared.selectedVehicle)
-        }
+        // 进入 HUD：已在记录中就续用当前会话，否则先做一次倾角校准再起表。
         loadExistingTrack()
         refresh(with: RideRecorder.shared.snapshot)
         refreshState()
         refreshLayerButton()
         startBreathing()
+
+        if RideRecorder.shared.snapshot.isRecording {
+            startRecordingIfNeeded()
+        } else {
+            beginLeanCalibration()
+        }
     }
 
-    deinit { NotificationCenter.default.removeObserver(self) }
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        guard calibrationView != nil else { return }
+        TelemetryService.shared.onCalibrationPhase = nil
+        TelemetryService.shared.onCalibrationOutcome = nil
+        TelemetryService.shared.cancelLeanCalibration()
+    }
+
+    // MARK: - 起骑校准
+
+    /// 起骑向导：放好手机 → 向左倾斜 → 向右倾斜，可跳过（跳过则用起骑姿态做近似）。
+    private func beginLeanCalibration() {
+        let overlay = LeanCalibrationView()
+        view.addSubview(overlay)
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            overlay.topAnchor.constraint(equalTo: view.topAnchor),
+            overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        overlay.alpha = 0
+        UIView.animate(withDuration: 0.25) { overlay.alpha = 1 }
+        overlay.onSkip = { [weak self, weak overlay] in
+            guard let overlay else { return }
+            TelemetryService.shared.cancelLeanCalibration()
+            self?.finishCalibration(overlay)
+        }
+        overlay.onRetry = { TelemetryService.shared.beginLeanCalibration() }
+        calibrationView = overlay
+
+        let telemetry = TelemetryService.shared
+        telemetry.onCalibrationPhase = { [weak self] phase, progress in
+            guard let self, self.calibrationView === overlay else { return }
+            overlay.render(phase: phase, progress: progress)
+        }
+        telemetry.onCalibrationOutcome = { [weak self] outcome in
+            guard let self, self.calibrationView === overlay else { return }
+            switch outcome {
+            case .success:
+                self.finishCalibration(overlay)
+            case .failed(let message):
+                overlay.render(failure: message)
+            }
+        }
+        telemetry.beginLeanCalibration()
+    }
+
+    private func finishCalibration(_ overlay: LeanCalibrationView) {
+        let telemetry = TelemetryService.shared
+        telemetry.onCalibrationPhase = nil
+        telemetry.onCalibrationOutcome = nil
+        calibrationView = nil
+        startRecordingIfNeeded()
+        UIView.animate(withDuration: 0.22, animations: { overlay.alpha = 0 },
+                       completion: { _ in overlay.removeFromSuperview() })
+    }
+
+    private func startRecordingIfNeeded() {
+        guard !RideRecorder.shared.snapshot.isRecording else { return }
+        RideRecorder.shared.start(vehicle: VehicleStore.shared.selectedVehicle)
+        loadExistingTrack()
+        refresh(with: RideRecorder.shared.snapshot)
+        refreshState()
+    }
 
     // MARK: - 显示层搭建
 
