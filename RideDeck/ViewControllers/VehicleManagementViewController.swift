@@ -41,8 +41,8 @@ private final class VehicleRowView: UIView {
 
         metaLabel.text = {
             var parts: [String] = []
-            if vehicle.isCfmoto { parts.append(vehicle.resolvedBrand.displayName) }
-            parts.append(vehicle.category.displayName)
+            if vehicle.resolvedBrand != .other { parts.append(vehicle.resolvedBrand.displayName) }
+            parts.append(vehicle.projectionModel?.title ?? vehicle.category.displayName)
             if isSelected { parts.append("当前用车") }
             return parts.joined(separator: " · ")
         }()
@@ -157,7 +157,8 @@ final class VehicleEditViewController: RDSettingsPageHost,
     private let wifiChannelField = UITextField()
     private let bluetoothNameField = UITextField()
     private let bluetoothIdentifierField = UITextField()
-    private let categoryMenu = ChoiceMenu(items: VehicleCategory.allCases.map(\.displayName))
+    private let modelMenu = ChoiceMenu(items: ["未指定型号"])
+    private var modelChoices: [VehicleModelPreset] = []
     private let brandMenu = ChoiceMenu(items: VehicleBrand.allCases.map(\.displayName))
     /// 五个手把按键各用一个下拉菜单；按键集合扩展时这里自动跟随。
     private var handlebarMenus: [HandlebarKey: ChoiceMenu] = [:]
@@ -200,9 +201,8 @@ final class VehicleEditViewController: RDSettingsPageHost,
         bluetoothNameField.text = draft.bluetoothName
         bluetoothIdentifierField.text = draft.bluetoothIdentifier
         wifiPasswordField.isSecureTextEntry = true
-        let categories = VehicleCategory.allCases
-        categoryMenu.selectedSegmentIndex = categories.firstIndex(of: draft.category) ?? 0
-        categoryMenu.addTarget(self, action: #selector(categoryChanged(_:)), for: .valueChanged)
+        syncModelMenu()
+        modelMenu.addTarget(self, action: #selector(modelChanged(_:)), for: .valueChanged)
         let brands = VehicleBrand.allCases
         brandMenu.selectedSegmentIndex = brands.firstIndex(of: draft.resolvedBrand) ?? 0
         brandMenu.addTarget(self, action: #selector(brandChanged(_:)), for: .valueChanged)
@@ -241,7 +241,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
         let rows: [SettingsRow] = [
             .field("名称", nameField, placeholder: "例如 ZX-4R"),
             .control("品牌", icon: ("tag.fill", .systemIndigo), brandMenu),
-            .control("类别", icon: ("car.fill", .systemTeal), categoryMenu),
+            .control("型号", icon: ("car.fill", .systemTeal), modelMenu),
             .field("备注", noteField, placeholder: "可选"),
             .action("车辆图片",
                     icon: ("photo", .systemBlue),
@@ -297,7 +297,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
             let vehicle = draft
             sections.append(SettingsSection("车辆专属输出", [
                 .page("投屏输出设置", icon: ("airplayvideo", .systemOrange),
-                      detail: { VehicleOutputSettings(vehicle: vehicle).effectiveOutput.title }) {
+                      detail: { VehicleOutputSettings(vehicle: vehicle).effectiveOutputTitle }) {
                     RDOutputSettingsViewController(vehicle: vehicle)
                 }
             ]))
@@ -316,16 +316,26 @@ final class VehicleEditViewController: RDSettingsPageHost,
         return sections
     }
 
-    @objc private func categoryChanged(_ sender: ChoiceMenu) {
-        let categories = VehicleCategory.allCases
-        guard categories.indices.contains(sender.selectedSegmentIndex) else { return }
-        draft.category = categories[sender.selectedSegmentIndex]
+    private func syncModelMenu() {
+        modelChoices = VehicleModelCatalog.models(for: draft.resolvedBrand)
+        let index = modelChoices.firstIndex { $0.id == draft.modelID }.map { $0 + 1 } ?? 0
+        modelMenu.replaceItems(["未指定型号"] + modelChoices.map(\.title), selectedIndex: index)
+        modelMenu.isEnabled = !modelChoices.isEmpty
+    }
+
+    @objc private func modelChanged(_ sender: ChoiceMenu) {
+        let index = sender.selectedSegmentIndex - 1
+        draft.selectProjectionModel(modelChoices.indices.contains(index) ? modelChoices[index] : nil)
+        reloadPage()
     }
 
     @objc private func brandChanged(_ sender: ChoiceMenu) {
         let brands = VehicleBrand.allCases
         guard brands.indices.contains(sender.selectedSegmentIndex) else { return }
-        draft.brand = brands[sender.selectedSegmentIndex]
+        let brand = brands[sender.selectedSegmentIndex]
+        if draft.resolvedBrand != brand { draft.selectProjectionModel(nil) }
+        draft.brand = brand
+        syncModelMenu()
         // 品牌决定是否显示手把按键分组；先收起键盘，页面才会立即重建。
         view.endEditing(true)
         reloadPage()

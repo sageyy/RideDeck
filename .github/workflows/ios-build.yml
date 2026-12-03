@@ -56,6 +56,14 @@ jobs:
             Tools/HandlebarInputSmoke.swift -o /tmp/ridedeck-handlebar-smoke
           /tmp/ridedeck-handlebar-smoke
 
+      - name: 测试车辆型号、自动输出和旧设置迁移
+        run: |
+          xcrun swiftc RideDeck/Models/Models.swift RideDeck/Models/VehicleModelCatalog.swift \
+            RideDeck/Services/DashboardOutput.swift RideDeck/Services/CarPlayCore/Instrument/CfmotoProfile.swift \
+            RideDeck/Services/CarPlayCore/CarPlayControls.swift RideDeck/Services/CarPlayCore/Core/Localization.swift \
+            Tools/VehicleModelSmoke.swift -o /tmp/ridedeck-model-smoke
+          /tmp/ridedeck-model-smoke
+
       - name: 生成 Xcode 工程
         run: python3 Tools/generate_project.py
 

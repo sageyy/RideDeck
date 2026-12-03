@@ -35,7 +35,7 @@ RideDeck 是一款面向 iPhone 的摩托骑行记录与骑行仪表应用：本
 ## CarPlay 接入与移植范围
 
 - 先在 iOS「设置 → Wi-Fi」连仪表热点，仪表停留在「手机互联」。打开 RideDeck，选择车辆后点**一键启动**。车辆页可保存独立的 SSID、信道、开放网络选项及蓝牙绑定；手把学习不是启动的前提。系统 Wi-Fi / 蓝牙连上，只表示传输可用，CarPlay 卡片收到关键帧后才显示「已连接」。
-- 在「设置 → 输出设置」选择浏览器、春风 / 张雪自适应 PXC、九号 4.3 / 5 / 7 寸、台铃 4.3 寸、极核 6.2 / SE+ / AE2 Pro、AirPlay、CarLife、CarLink Relay 或仅本机。CarLife 和 CarLink 为实验模式；CarLink 还需要另行部署的局域网中继。iPad 可开启接收模式，发送端在同网段发现接收端。
+- 在「车辆管理 → 编辑车辆」选择品牌和型号，再在「投屏输出设置」选择按车辆自动识别、浏览器、仅本机或 AirPlay。自动识别使用已保存的车型或仪表预设；九号、极核未指定型号时回退到浏览器，不猜仪表规格。见[车型资料与兼容范围](docs/vehicle-projection-models.md)。iPad 可开启接收模式，发送端在同网段发现接收端。
 - 保留 RideDeck 的首页、HUD、记录和车辆管理，接入了 CarWithin 的浏览器自适应、音频路由、画中画、仪表手把输入、ANT BMS 卡片（手机及兼容的九号仪表）和版本历史 / 手动检查更新。自动加入 Wi-Fi 需要侧载签名保留相应权限；iOS 后台不允许 App 主动加入时，由系统自动加入，或手动进系统 Wi-Fi。回到正确网络后应用再续连。
 - 版本检查使用 RideDeck 的 GitHub Releases，不会把 CarWithin 的 IPA 当成更新。若没有公开 Release，测试包在 Actions 的 `ridedeck-build`。维护者可用 `python Tools/make_ios_update.py <ipa> --notes <notes.txt> --output ios-update.json` 生成发布元数据。
 - 本仓库不替换为上游整套 UI，也不复制原项目的支付二维码。鸣谢、支持及反馈入口链接到原项目。新增输出对照表和真机复测步骤见 [CarPlay 移植说明](docs/carplay-port.md)。

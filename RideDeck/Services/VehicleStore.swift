@@ -35,6 +35,23 @@ final class VehicleStore {
         applyBinding(for: vehicle)
     }
 
+    /// 旧版每车手工选的仪表移到车型字段，IP、音频及其他输出偏好仍保留。
+    func migrateLegacyInstrumentModels() {
+        let key = "ridedeck.vehicleModels.didMigrate"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        var updated = vehicles
+        var overrides: [(VehicleOutputSettings, DashboardOutput)] = []
+        for index in updated.indices {
+            let output = VehicleOutputSettings(vehicle: updated[index])
+            let previous = output.legacyStoredDashboardOutput
+            let mode = updated[index].migrateLegacyProjection(previous, pxcEnabled: output.legacyPXCEnabled)
+            if mode != previous { overrides.append((output, mode)) }
+        }
+        if updated != vehicles { commit(updated) }
+        for (output, mode) in overrides { output.dashboardOutput = mode }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
     /// 把车辆的 Wi-Fi / 蓝牙绑定写入连接服务；App 启动时也调用一次。
     func applyBindingForSelectedVehicle() {
         applyBinding(for: selectedVehicle)

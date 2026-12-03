@@ -13,12 +13,22 @@ enum VehicleCategory: String, Codable, CaseIterable {
 enum VehicleBrand: String, Codable, CaseIterable {
     case cfmoto
     case zhangxue
+    case sundiroHonda
+    case wuyangHonda
+    case ninebot
+    case zeeho
+    case tailg
     case other
 
     var displayName: String {
         switch self {
         case .cfmoto: return "春风 CFMOTO"
         case .zhangxue: return "张雪机车"
+        case .sundiroHonda: return "新大洲本田"
+        case .wuyangHonda: return "五羊-本田"
+        case .ninebot: return "九号 Ninebot"
+        case .zeeho: return "极核 ZEEHO"
+        case .tailg: return "台铃 TAILG"
         case .other: return "其他品牌"
         }
     }
@@ -148,13 +158,16 @@ struct Vehicle: Identifiable, Codable, Equatable {
     var handlebarBindings: [String: String]?
     /// 学习到的手把按键信号（HandlebarKey.rawValue → 媒体事件 rawValue），按车辆保存。
     var handlebarSignatures: [String: String]?
+    /// 无型号的旧车辆档案继续保留原品牌及剪影类别。
+    var modelID: String?
 
     init(id: UUID = UUID(), name: String, category: VehicleCategory, imageFileName: String? = nil, note: String = "",
          brand: VehicleBrand? = nil,
          wifiSSID: String? = nil, wifiPassword: String? = nil,
          bluetoothName: String? = nil, bluetoothIdentifier: String? = nil,
          handlebarBindings: [String: String]? = nil,
-         handlebarSignatures: [String: String]? = nil) {
+         handlebarSignatures: [String: String]? = nil,
+         modelID: String? = nil) {
         self.id = id
         self.name = name
         self.category = category
@@ -167,6 +180,7 @@ struct Vehicle: Identifiable, Codable, Equatable {
         self.bluetoothIdentifier = bluetoothIdentifier
         self.handlebarBindings = handlebarBindings
         self.handlebarSignatures = handlebarSignatures
+        self.modelID = modelID
     }
 
     var resolvedBrand: VehicleBrand { brand ?? .other }

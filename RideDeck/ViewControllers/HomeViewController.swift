@@ -629,7 +629,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         let vehicle = VehicleStore.shared.selectedVehicle
         heroWatermark.text = vehicle.name
         bikeNameLabel.text = vehicle.name
-        bikeCategoryLabel.text = vehicle.category.displayName
+        bikeCategoryLabel.text = vehicle.projectionModel?.title ?? vehicle.category.displayName
         refreshToday(vehicleID: vehicle.id)
 
         if let fileName = vehicle.imageFileName,

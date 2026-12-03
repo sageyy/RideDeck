@@ -1,0 +1,49 @@
+import Foundation
+
+@main
+struct VehicleModelSmoke {
+    static func main() throws {
+        precondition(DashboardOutput.selectableModes == [.automatic, .browser, .phone, .airPlay])
+        precondition(DashboardOutput.ninebot43.rawValue == 6 && DashboardOutput.zeehoAE2.rawValue == 12)
+        let models = VehicleModelCatalog.all
+        precondition(Set(models.map(\.id)).count == models.count)
+        for brand in VehicleBrand.allCases where brand != .other {
+            precondition(!VehicleModelCatalog.models(for: brand).isEmpty)
+        }
+        for preset in models {
+            var vehicle = Vehicle(name: "测试", category: .sport)
+            vehicle.selectProjectionModel(preset)
+            precondition(vehicle.resolvedBrand == preset.brand && vehicle.projectionModel?.id == preset.id)
+            precondition(vehicle.projectionOutput(for: .automatic) == preset.output)
+            for override in [DashboardOutput.browser, .phone, .airPlay] {
+                precondition(vehicle.projectionOutput(for: override) == override)
+            }
+            let reloaded = try JSONDecoder().decode(Vehicle.self, from: JSONEncoder().encode(vehicle))
+            precondition(reloaded == vehicle)
+        }
+
+        // 旧版车辆可没有 modelID；手工选择的仪表搬到型号，不改车辆名称和绑定。
+        let original = Vehicle(name: "旧车辆", category: .scooter, wifiSSID: "仪表热点")
+        let encoded = try JSONEncoder().encode(original)
+        precondition(!String(decoding: encoded, as: UTF8.self).contains("modelID"))
+        for legacy in [DashboardOutput.cfmoto, .zhangxue, .ninebot43, .ninebot5, .ninebot7,
+                       .tailing, .zeeho62, .zeehoSEPlus, .zeehoAE2] {
+            var vehicle = try JSONDecoder().decode(Vehicle.self, from: encoded)
+            precondition(vehicle.migrateLegacyProjection(legacy, pxcEnabled: true) == .automatic)
+            precondition(vehicle.projectionOutput(for: .automatic) == legacy)
+            precondition(vehicle.id == original.id && vehicle.name == original.name && vehicle.wifiSSID == original.wifiSSID)
+        }
+        var cfmoto = Vehicle(name: "春风", category: .street, brand: .cfmoto)
+        precondition(cfmoto.migrateLegacyProjection(.automatic, pxcEnabled: false) == .browser)
+        precondition(cfmoto.migrateLegacyProjection(.phone, pxcEnabled: true) == .phone)
+        precondition(cfmoto.migrateLegacyProjection(.carLife, pxcEnabled: true) == .automatic)
+        var ninebot = Vehicle(name: "九号", category: .scooter, brand: .ninebot)
+        precondition(ninebot.projectionOutput(for: .automatic) == .browser, "未选型号时不能猜屏幕尺寸")
+        ninebot.modelID = "cfmoto-150aura"
+        precondition(ninebot.projectionModel == nil)
+        let a = CfmotoProfile.adaptiveCfmoto.scoped(to: original.id, variant: 2, modelID: "a")
+        let b = CfmotoProfile.adaptiveCfmoto.scoped(to: original.id, variant: 2, modelID: "b")
+        precondition(a.storageKey != b.storageKey)
+        print("车辆型号、自动输出与旧版迁移测试通过")
+    }
+}

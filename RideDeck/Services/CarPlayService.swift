@@ -308,7 +308,7 @@ final class CarPlayService {
             preparePictureInPicture()
             pictureInPicture?.setAutomatic(true)
         }
-        if mode.instrument || mode == .carLife || mode == .carLink { setOutput("正在连接\(mode.title)…") }
+        if mode.instrument || mode == .carLife || mode == .carLink { setOutput("正在连接\(outputSettings.outputTitle(for: mode))…") }
         if mode == .airPlay { setOutput("正在准备 AirPlay 画面…") }
         receiver.start(configuration: config, identity: identity, advertise: true, preferredViewer: primaryViewer)
         if skippedLocalVideo && mode != .airPlay { receiver.reduceBackgroundLoad() }

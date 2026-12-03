@@ -82,11 +82,8 @@ final class VehicleOutputSettings {
         set { set(newValue, Key.followDashboardScreen) }
     }
 
-    /// 是否把 CarPlay 画面转成 PXC 输出给春风 / 张雪仪表。
-    var cfmotoOutputEnabled: Bool {
-        get { bool(forKey: Key.cfmotoOutput, fallback: true) }
-        set { set(newValue, Key.cfmotoOutput) }
-    }
+    /// 仅用于升级迁移；新版由品牌 / 型号及输出方式决定。
+    var legacyPXCEnabled: Bool { bool(forKey: Key.cfmotoOutput, fallback: true) }
 
     /// 仪表 IP；留空时按本机 Wi-Fi 网段推网关 .1。
     var cfmotoDashboardIP: String {
@@ -108,18 +105,28 @@ final class VehicleOutputSettings {
         }
     }
 
-    var dashboardOutput: DashboardOutput {
-        get { DashboardOutput(rawValue: integer(forKey: Key.dashboardOutput)) ?? .automatic }
-        set { set(newValue.rawValue, Key.dashboardOutput) }
+    var legacyStoredDashboardOutput: DashboardOutput {
+        DashboardOutput(rawValue: integer(forKey: Key.dashboardOutput)) ?? .automatic
     }
-    var effectiveOutput: DashboardOutput {
-        if dashboardOutput != .automatic { return dashboardOutput }
-        guard cfmotoOutputEnabled else { return .browser }
-        switch vehicle.brand {
-        case .cfmoto: return .cfmoto
-        case .zhangxue: return .zhangxue
-        default: return .browser
+    var dashboardOutput: DashboardOutput {
+        get {
+            let saved = legacyStoredDashboardOutput
+            return saved.isSelectableMode ? saved : .automatic
         }
+        set { set((newValue.isSelectableMode ? newValue : .automatic).rawValue, Key.dashboardOutput) }
+    }
+    var effectiveOutput: DashboardOutput { vehicle.projectionOutput(for: dashboardOutput) }
+    var effectiveOutputTitle: String { outputTitle(for: effectiveOutput) }
+
+    func outputTitle(for mode: DashboardOutput) -> String {
+        guard mode.instrument else { return mode.title }
+        if let model = vehicle.projectionModel, model.output == mode {
+            return "\(vehicle.resolvedBrand.displayName) · \(model.title)"
+        }
+        if mode == .cfmoto, vehicle.resolvedBrand != .cfmoto {
+            return "\(vehicle.resolvedBrand.displayName)仪表（PXC）"
+        }
+        return mode.title
     }
     func outputAddress(for mode: DashboardOutput) -> String {
         if mode == .cfmoto { return cfmotoDashboardIP }
@@ -179,7 +186,21 @@ final class VehicleOutputSettings {
     }
 
     func pxcProfile(for output: DashboardOutput) -> CfmotoProfile {
-        let profile = output == .zhangxue ? CfmotoProfile.adaptiveZhangxue : cfmotoProfile
-        return profile.scoped(to: vehicleID, variant: output == .zhangxue ? 0 : cfmotoScreenIndex)
+        let model = vehicle.projectionModel
+        let profile: CfmotoProfile
+        let variant: Int
+        if output == .zhangxue {
+            profile = model?.initialPXCProfile ?? .adaptiveZhangxue
+            variant = 0
+        } else if vehicle.resolvedBrand == .sundiroHonda || vehicle.resolvedBrand == .wuyangHonda {
+            let base = cfmotoProfile
+            profile = CfmotoProfile(width: base.width, height: base.height, fps: base.fps, bitrate: base.bitrate,
+                                    label: vehicle.resolvedBrand.displayName, storageKey: vehicle.resolvedBrand.rawValue)
+            variant = cfmotoScreenIndex
+        } else {
+            variant = cfmotoScreenIndex
+            profile = variant == 2 ? model?.initialPXCProfile ?? .adaptiveCfmoto : cfmotoProfile
+        }
+        return profile.scoped(to: vehicleID, variant: variant, modelID: model?.id)
     }
 }

@@ -31,6 +31,12 @@ final class ChoiceMenu: UIControl {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    func replaceItems(_ titles: [String], selectedIndex: Int) {
+        items = titles
+        disabledItems.removeAll()
+        selectedSegmentIndex = selectedIndex
+    }
+
     func setTitle(_ title: String?, forSegmentAt index: Int) {
         guard items.indices.contains(index) else { return }
         items[index] = title ?? ""; refresh()

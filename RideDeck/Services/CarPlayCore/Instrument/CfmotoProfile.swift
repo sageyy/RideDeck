@@ -34,9 +34,10 @@ struct CfmotoProfile: Equatable {
     }
 
     /// Keep negotiated sizes separate for each vehicle and screen option.
-    func scoped(to vehicleID: UUID, variant: Int) -> CfmotoProfile {
-        CfmotoProfile(width: width, height: height, fps: fps, bitrate: bitrate, label: label,
-                      storageKey: "ridedeck.pxc.\(vehicleID.uuidString).\(storageKey).\(variant).")
+    func scoped(to vehicleID: UUID, variant: Int, modelID: String? = nil) -> CfmotoProfile {
+        let modelKey = modelID.map { "\($0)." } ?? ""
+        return CfmotoProfile(width: width, height: height, fps: fps, bitrate: bitrate, label: label,
+                             storageKey: "ridedeck.pxc.\(vehicleID.uuidString).\(storageKey).\(modelKey)\(variant).")
     }
 
     var defaultEncodingSize: (width: Int, height: Int) { (encodeWidth, encodeHeight) }

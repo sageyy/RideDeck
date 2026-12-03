@@ -26,6 +26,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         RideRecorder.shared.prepare()
         LocationService.shared.setBackgroundRecordingEnabled(SettingsStore.shared.backgroundRecording)
         VehicleOutputPreferenceStore().migrateLegacy(to: VehicleStore.shared.selectedVehicle.id)
+        VehicleStore.shared.migrateLegacyInstrumentModels()
         VehicleStore.shared.applyBindingForSelectedVehicle()
         Theme.shared.apply(nil)
         UIApplication.shared.isIdleTimerDisabled = false

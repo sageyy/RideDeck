@@ -174,7 +174,7 @@ final class SettingsViewController: RDSettingsPageHost {
                     CarPlayService.shared.bms.settingsPage()
                 },
                 .page("当前车辆的输出设置", icon: ("slider.horizontal.3", .systemGray),
-                      detail: { SettingsStore.shared.vehicleOutput.effectiveOutput.title }) {
+                      detail: { SettingsStore.shared.vehicleOutput.effectiveOutputTitle }) {
                     RDOutputSettingsViewController(vehicle: current)
                 }
             ]),
@@ -301,12 +301,12 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     private let followScreenSwitch = UISwitch()
     private let audioSwitch = UISwitch()
     private let rightHandDriveSwitch = UISwitch()
-    private let modeMenu = ChoiceMenu(items: DashboardOutput.allCases.map(\.title))
+    private let modeMenu = ChoiceMenu(items: DashboardOutput.selectableModes.map(\.title))
     private let connectionMenu = ChoiceMenu(items: ["本机 CarPlay", "iPad 接收模式", "发送到 iPad"])
     private let iconMenu = ChoiceMenu(items: ReceiverConfiguration.iconSizes.map(\.title))
     private let aspectMenu = ChoiceMenu(items: ReceiverConfiguration.aspectRatios.map(\.title))
     private let audioMenu = ChoiceMenu(items: ["App 播放", "手机 / 系统音频", "浏览器播放"])
-    private let pxcMenu = ChoiceMenu(items: ["5 寸", "6.2 寸", "自适应"])
+    private let pxcMenu = ChoiceMenu(items: ["5 寸", "6.2 寸", "按车型 / 自动"])
     private let performanceMenu = ChoiceMenu(items: BrowserPerformance.allCases.map(\.title))
     private let zeehoFPSMenu = ChoiceMenu(items: ZeehoFrameRate.allCases.map(\.title))
     private let zeehoVideoMenu = ChoiceMenu(items: ZeehoVideoMode.allCases.map(\.title))
@@ -370,7 +370,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
             .info("设置车辆", vehicle.name),
             .control("连接模式", connectionMenu),
             .control("输出方式", modeMenu),
-            .info("实际输出", mode.title)
+            .info("实际输出", store.effectiveOutputTitle)
         ]
         if isCurrentVehicle {
             rows += [
@@ -387,7 +387,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
                 .action("输出状态", detail: { [weak self] in self?.service.outputStatus }) {}
             ]
         }
-        var sections = [SettingsSection("CarPlay", footer: "仅保存到这辆车，下次连接时生效。发送到 iPad 时，两台设备必须在同一 Wi-Fi 上。", rows)]
+        var sections = [SettingsSection("CarPlay", footer: "仪表由车辆编辑页的品牌和型号决定。输出方式仅保存到这辆车，下次连接时生效。发送到 iPad 时，两台设备须在同一 Wi-Fi。", rows)]
         if store.connectionMode == 2 {
             var targets: [SettingsRow] = [.action("重新搜索 iPad") { [weak self] in self?.service.discoverReceivers() }]
             if service.remoteTargets.isEmpty { targets.append(.info("接收端", "等待发现；请先在 iPad 上启动接收")) }
@@ -431,11 +431,11 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         }
         if mode.instrument || mode == .carLife || mode == .carLink {
             var rows: [SettingsRow] = [.field("仪表 / 接收端 IP", addressField, placeholder: mode == .carLink ? "必填" : "留空自动发现或使用网段 .1")]
-            if mode == .cfmoto { rows.append(.control("春风仪表屏幕", pxcMenu)) }
+            if mode == .cfmoto { rows.append(.control("PXC 初始画布", pxcMenu)) }
             if mode == .zeehoSEPlus {
                 rows += [.control("极核画布", zeehoCanvasMenu), .control("输出帧率", zeehoFPSMenu), .control("视频模式", zeehoVideoMenu)]
             }
-            sections.append(SettingsSection(mode.title, footer: "仪表请停在手机互联界面，退出官方投屏。在车辆编辑页保存仪表 Wi-Fi 预设。", rows))
+            sections.append(SettingsSection(store.effectiveOutputTitle, footer: "仪表请停在手机互联界面，退出官方投屏。在车辆编辑页保存仪表 Wi-Fi 预设。", rows))
         }
         return sections
     }
@@ -446,7 +446,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         followScreenSwitch.isOn = store.followDashboardScreen
         audioSwitch.isOn = store.carPlayAudioEnabled
         rightHandDriveSwitch.isOn = store.rightHandDrive
-        modeMenu.selectedSegmentIndex = store.dashboardOutput.rawValue
+        modeMenu.selectedSegmentIndex = DashboardOutput.selectableModes.firstIndex(of: store.dashboardOutput) ?? 0
         connectionMenu.selectedSegmentIndex = store.connectionMode
         iconMenu.selectedSegmentIndex = store.iconSizeIndex
         aspectMenu.selectedSegmentIndex = store.aspectRatioIndex
@@ -466,7 +466,9 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         view.endEditing(true)
         let index = sender.selectedSegmentIndex
         switch sender {
-        case modeMenu: store.dashboardOutput = DashboardOutput(rawValue: index) ?? .automatic
+        case modeMenu:
+            guard DashboardOutput.selectableModes.indices.contains(index) else { return }
+            store.dashboardOutput = DashboardOutput.selectableModes[index]
         case connectionMenu:
             guard index != 1 || UIDevice.current.userInterfaceIdiom == .pad else {
                 connectionMenu.selectedSegmentIndex = store.connectionMode
