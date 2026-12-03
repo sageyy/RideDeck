@@ -216,7 +216,7 @@ final class InstrumentWiFiService {
               isOpen || !password.isEmpty else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard userInitiated || now - lastJoin >= 25 else { return }
-        let id = UUID(), name = ssid
+        let id = UUID(), name = ssid, oldAddress = address
         joinID = id; lastJoin = now
         publish()
         DiagnosticLogStore.shared.append("[Wi-Fi] 请求加入仪表网络「\(name)」")
@@ -225,9 +225,9 @@ final class InstrumentWiFiService {
                 guard let self, self.joinID == id else { return }
                 self.joinID = nil
                 switch result {
-                case .success:
+                case .success(let outcome):
                     // fetchCurrent 可能因签名或定位权限返回 nil；记录系统确认过的绑定和当时的 IP。
-                    if let address = self.address {
+                    if let address = self.address, outcome == .alreadyAssociated || address != oldAddress {
                         self.verifiedSSID = name; self.verifiedAddress = address; self.currentSSID = nil
                     }
                     DiagnosticLogStore.shared.append("[Wi-Fi] 系统接受加入「\(name)」请求，等待有效 IP")

@@ -548,12 +548,13 @@ final class VehicleEditViewController: RDSettingsPageHost,
         wifiReadAttempt = 0
         let reason = wifiReadFailureReason(auth: auth, precise: precise)
         let remembered = (wifiSSIDField.text?.isEmpty == false ? wifiSSIDField.text : draft.wifiSSID) ?? ""
-        if !remembered.isEmpty {
-            wifiSSIDField.text = remembered
-            draft.wifiSSID = remembered
+        let suggested = remembered.isEmpty ? (RememberedInstrumentWiFi.lastName ?? "") : remembered
+        if !suggested.isEmpty {
+            wifiSSIDField.text = suggested
+            draft.wifiSSID = suggested
             log("[Wi-Fi] 已回填上次使用的仪表 Wi-Fi：\(remembered)")
             showWiFiManualAlert(title: "未读取到 Wi-Fi 名称",
-                                message: reason + "\n\n已填入上次使用的“\(remembered)”，请确认密码后保存。")
+                                message: reason + "\n\n已填入上次使用的“\(suggested)”，请确认密码后保存。")
         } else {
             showWiFiManualAlert(title: "未读取到 Wi-Fi 名称", message: reason)
         }

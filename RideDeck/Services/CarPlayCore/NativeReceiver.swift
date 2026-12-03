@@ -648,6 +648,8 @@ final class NativeReceiver {
             }
             if try state.media?.teardown(request.body) == true {
                 state.media = nil
+                state.reportedVideo = false
+                DispatchQueue.main.async { [weak self] in self?.onCarPlayDisconnected?() }
                 log("CarPlay TEARDOWN: all media stopped; control connection may remain open")
             }
             return RTSPResponse()

@@ -31,3 +31,14 @@ struct CarPlayNetwork: Equatable {
         }
     }
 }
+
+/// Keep only the dashboard-reported name for use when iOS does not expose a current SSID.
+enum RememberedInstrumentWiFi {
+    private static let key = "ridedeck.lastInstrumentWiFiName"
+    static var lastName: String? { UserDefaults.standard.string(forKey: key) }
+    static func remember(_ name: String) {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value != "-", value.utf8.count <= 32 else { return }
+        UserDefaults.standard.set(value, forKey: key)
+    }
+}

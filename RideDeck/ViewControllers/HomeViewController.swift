@@ -513,7 +513,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         DiagnosticLogStore.shared.append("[启动] \(automatic ? "自动" : "手动")，车辆 \(vehicle.name)")
         VehicleStore.shared.applyBindingForSelectedVehicle()
         InstrumentBluetoothService.shared.connectIfBound()
-        carPlay.connect()
+        carPlay.connect(joinWiFi: !automatic)
     }
 
     private func presentStartFailure(_ message: String) {

@@ -36,6 +36,9 @@ final class CarPlayService {
     private var firstFrameDeadline: TimeInterval?
     private var lastReceiverLog = "无"
     private var retryCount = 0
+    private var manualJoinPending = false
+    private var requestedMode = 0
+    private var requestedOutput: DashboardOutput = .browser
     private var adaptationCount = 0
     private var skippedLocalVideo = false
     private var browserLightMode = false
@@ -51,9 +54,9 @@ final class CarPlayService {
     var onStatus: ((Bool, String) -> Void)?
     private var settings: SettingsStore { .shared }
     private var wifi: InstrumentWiFiService { .shared }
-    private var mode: DashboardOutput { settings.effectiveOutput }
+    private var mode: DashboardOutput { isRunning ? requestedOutput : settings.effectiveOutput }
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
-    private var connectionMode: Int { settings.connectionMode }
+    private var connectionMode: Int { isRunning ? requestedMode : settings.connectionMode }
     private var canRun: Bool {
         UIApplication.shared.applicationState != .background || keepAlive.isRunning
             || (receiver != nil && pictureInPicture?.canKeepSessionInBackground == true)
@@ -116,7 +119,7 @@ final class CarPlayService {
         return surface!
     }
 
-    func connect() {
+    func connect(joinWiFi: Bool = true) {
         guard !isRunning else { return }
         lastError = nil
         guard let identity = (try? AccessoryIdentityStore.load()) ?? (try? AccessoryIdentityStore.loadFromBundle()) else {
@@ -128,6 +131,8 @@ final class CarPlayService {
             return
         }
         self.identity = identity
+        requestedMode = settings.connectionMode; requestedOutput = settings.effectiveOutput
+        manualJoinPending = joinWiFi
         isRunning = true
         retryCount = 0; adaptationCount = 0; browserLightMode = false
         primaryViewer = nil
@@ -207,7 +212,11 @@ final class CarPlayService {
         guard let network, !wifi.isLookingUp || (wifi.currentSSID ?? wifi.verifiedSSID) != nil else {
             candidate = nil
             let hasKnownMismatch = wifi.currentSSID.map { !wifi.ssid.isEmpty && $0 != wifi.ssid } ?? false
-            if network == nil && settings.autoJoinDashboardWiFi && !wifi.isLookingUp { wifi.joinIfNeeded() }
+            if network == nil, !wifi.isLookingUp, manualJoinPending || settings.autoJoinDashboardWiFi,
+               UIApplication.shared.applicationState == .active {
+                wifi.joinIfNeeded(userInitiated: false)
+                manualJoinPending = false
+            }
             let hint = wifi.address == nil || hasKnownMismatch || !sameSubnetTarget.isEmpty
                 ? "等待仪表 Wi-Fi：请连接正确热点并等待分配 IP"
                 : "已连接 Wi-Fi，但未读到名称；请授权精确定位或在车辆页填写 SSID"
@@ -215,6 +224,7 @@ final class CarPlayService {
             return
         }
         guard candidate == network else { candidate = network; return }
+        manualJoinPending = false
         startAttempt(network)
     }
 

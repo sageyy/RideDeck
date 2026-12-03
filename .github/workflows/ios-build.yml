@@ -26,6 +26,11 @@ jobs:
             -d RideDeck/Resources/BundledIdentity/
           ls -l RideDeck/Resources/BundledIdentity
 
+      - name: Test CarPlay network and retry policy
+        run: |
+          xcrun swiftc RideDeck/Services/CarPlayNetwork.swift Tools/CarPlayNetworkSmoke.swift -o /tmp/ridedeck-carplay-smoke
+          /tmp/ridedeck-carplay-smoke
+
       - name: Generate Xcode project
         run: python3 Tools/generate_project.py
 
