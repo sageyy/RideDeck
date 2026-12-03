@@ -28,6 +28,9 @@ struct ReceiverConfiguration {
     var showTouches = false
     var oemIconPNG: Data?
     var oemIconLabel = "RideDeck"
+    /// 春风 / 张雪仪表输出（PXC）：仪表 IP 留空时按本机网段推 .1。
+    var cfmotoAddress: String?
+    var cfmotoProfile: CfmotoProfile?
 
     static func wifiIPv4Address() -> String? { localIPv4Addresses(interface: "en0").first }
 

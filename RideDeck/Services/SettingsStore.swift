@@ -20,6 +20,9 @@ final class SettingsStore {
         static let autoStartOnLaunch = "ridedeck.settings.autoStartOnLaunch"
         static let keepAliveCarPlay = "ridedeck.settings.keepAliveCarPlay"
         static let autoReconnectCarPlay = "ridedeck.settings.autoReconnectCarPlay"
+        static let cfmotoOutput = "ridedeck.settings.cfmotoOutput"
+        static let cfmotoAddress = "ridedeck.settings.cfmotoAddress"
+        static let cfmotoScreen = "ridedeck.settings.cfmotoScreen"
     }
 
     private let defaults = UserDefaults.standard
@@ -36,7 +39,10 @@ final class SettingsStore {
             Key.followDashboardScreen: true,
             Key.autoStartOnLaunch: false,
             Key.keepAliveCarPlay: true,
-            Key.autoReconnectCarPlay: true
+            Key.autoReconnectCarPlay: true,
+            Key.cfmotoOutput: true,
+            Key.cfmotoAddress: "",
+            Key.cfmotoScreen: 1
         ])
     }
 
@@ -111,6 +117,28 @@ final class SettingsStore {
     var autoReconnectCarPlay: Bool {
         get { defaults.bool(forKey: Key.autoReconnectCarPlay) }
         set { set(newValue, Key.autoReconnectCarPlay) }
+    }
+
+    /// 是否把 CarPlay 画面转成 PXC 输出给春风 / 张雪仪表。
+    var cfmotoOutputEnabled: Bool {
+        get { defaults.bool(forKey: Key.cfmotoOutput) }
+        set { set(newValue, Key.cfmotoOutput) }
+    }
+
+    /// 仪表 IP；留空时按本机 Wi-Fi 网段推网关 .1。
+    var cfmotoDashboardIP: String {
+        get { defaults.string(forKey: Key.cfmotoAddress) ?? "" }
+        set { set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), Key.cfmotoAddress) }
+    }
+
+    /// 0 5 寸 800×386，1 6.2 寸 1024×515。
+    var cfmotoScreenIndex: Int {
+        get { defaults.integer(forKey: Key.cfmotoScreen) }
+        set { set(newValue, Key.cfmotoScreen) }
+    }
+
+    var cfmotoProfile: CfmotoProfile {
+        cfmotoScreenIndex == 0 ? .fiveInch : .sixInch
     }
 
     private func set(_ value: Any, _ key: String) {

@@ -331,6 +331,9 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     private let resolutionMenu = ChoiceMenu(items: ["480P", "720P", "1080P"])
     private let audioSwitch = UISwitch()
     private let followSwitch = UISwitch()
+    private let cfmotoSwitch = UISwitch()
+    private let cfmotoScreenMenu = ChoiceMenu(items: ["5 寸 800×386", "6.2 寸 1024×515"])
+    private let cfmotoIPField = UITextField()
 
     init() { super.init(title: "输出设置") }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -340,9 +343,20 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         resolutionMenu.selectedSegmentIndex = SettingsStore.shared.resolutionIndex
         audioSwitch.setOn(SettingsStore.shared.carPlayAudioEnabled, animated: false)
         followSwitch.setOn(SettingsStore.shared.followDashboardScreen, animated: false)
+        cfmotoSwitch.setOn(SettingsStore.shared.cfmotoOutputEnabled, animated: false)
+        cfmotoScreenMenu.selectedSegmentIndex = SettingsStore.shared.cfmotoScreenIndex
+        cfmotoIPField.text = SettingsStore.shared.cfmotoDashboardIP
+        cfmotoIPField.placeholder = "留空自动用本机网段的 .1"
+        cfmotoIPField.keyboardType = .numbersAndPunctuation
+        cfmotoIPField.returnKeyType = .done
+        cfmotoIPField.autocorrectionType = .no
+        cfmotoIPField.autocapitalizationType = .none
+        cfmotoIPField.addTarget(self, action: #selector(cfmotoIPChanged), for: .editingDidEnd)
         resolutionMenu.addTarget(self, action: #selector(resolutionChanged(_:)), for: .valueChanged)
         audioSwitch.addTarget(self, action: #selector(audioChanged(_:)), for: .valueChanged)
         followSwitch.addTarget(self, action: #selector(followChanged(_:)), for: .valueChanged)
+        cfmotoSwitch.addTarget(self, action: #selector(cfmotoChanged(_:)), for: .valueChanged)
+        cfmotoScreenMenu.addTarget(self, action: #selector(cfmotoScreenChanged(_:)), for: .valueChanged)
     }
 
     override func buildSections() -> [SettingsSection] {
@@ -353,6 +367,14 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
                 .control("画面上限", icon: ("rectangle.on.rectangle", Theme.shared.green), resolutionMenu),
                 .control("声音", icon: ("speaker.wave.2", .systemOrange), audioSwitch),
                 .info("当前状态", CarPlayService.shared.statusMessage)
+            ]),
+            SettingsSection("春风 / 张雪仪表输出",
+                            footer: "仪表需停在「手机互联」页并退出官方投屏。留空仪表 IP 时按本机 Wi-Fi 网段推到 .1；仍连不上就填仪表实际 IP（可在路由器/仪表信息里看到）。",
+                            [
+                .control("启用 PXC 输出", icon: ("motorcycle.fill", Theme.shared.orange), cfmotoSwitch),
+                .field("仪表 IP", cfmotoIPField, placeholder: "留空自动用本机网段的 .1"),
+                .control("仪表屏幕", icon: ("rectangle", .systemTeal), cfmotoScreenMenu),
+                .info("仪表状态", CarPlayService.shared.cfmotoStatus)
             ])
         ]
     }
@@ -368,6 +390,25 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
 
     @objc private func followChanged(_ sender: UISwitch) {
         SettingsStore.shared.followDashboardScreen = sender.isOn
+        reloadPage()
+    }
+
+    @objc private func cfmotoChanged(_ sender: UISwitch) {
+        SettingsStore.shared.cfmotoOutputEnabled = sender.isOn
+        DiagnosticLogStore.shared.append("[设置] 春风仪表输出：\(sender.isOn ? "开" : "关")")
+        reloadPage()
+    }
+
+    @objc private func cfmotoScreenChanged(_ sender: ChoiceMenu) {
+        SettingsStore.shared.cfmotoScreenIndex = sender.selectedSegmentIndex
+        DiagnosticLogStore.shared.append("[设置] 春风仪表屏幕：\(SettingsStore.shared.cfmotoProfile.label)")
+        reloadPage()
+    }
+
+    @objc private func cfmotoIPChanged() {
+        SettingsStore.shared.cfmotoDashboardIP = cfmotoIPField.text ?? ""
+        cfmotoIPField.text = SettingsStore.shared.cfmotoDashboardIP
+        DiagnosticLogStore.shared.append("[设置] 春风仪表 IP：\(SettingsStore.shared.cfmotoDashboardIP.isEmpty ? "自动（网段 .1）" : SettingsStore.shared.cfmotoDashboardIP)")
         reloadPage()
     }
 }

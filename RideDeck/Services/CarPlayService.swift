@@ -34,6 +34,9 @@ final class CarPlayService {
     /// 最近一次车机上报的屏幕（「跟随车机」的依据）。
     private(set) var currentScreen: CarScreen?
 
+    /// 春风仪表输出的最近状态，设置页「输出设置」直接展示。
+    private(set) var cfmotoStatus = "未启动"
+
     private(set) var isConnected = false
     private(set) var statusMessage = "未连接"
     /// 最近一次启动失败的原因；主页据此给出明确提示，不再“点了没反应”。
@@ -170,6 +173,19 @@ final class CarPlayService {
         // CarPlay 首页上的 RideDeck 车辆按钮，点按后回到 App（CarWithin 同名功能）。
         config.oemIconPNG = Self.vehicleButtonIcon
         config.oemIconLabel = "RideDeck"
+        // 春风 / 张雪仪表要再走一遍 PXC 输出（TCP 10920/10921/10922），否则仪表屏幕上没有画面。
+        let vehicle = VehicleStore.shared.selectedVehicle
+        if settings.cfmotoOutputEnabled, vehicle.brand == .cfmoto {
+            config.cfmotoProfile = settings.cfmotoProfile
+            config.cfmotoAddress = settings.cfmotoDashboardIP.isEmpty ? nil : settings.cfmotoDashboardIP
+            let target = settings.cfmotoDashboardIP.isEmpty
+                ? (PxcConnection.gateway(for: address) ?? "未找到网关")
+                : settings.cfmotoDashboardIP
+            log("春风输出：仪表 \(target)，\(settings.cfmotoProfile.label)，PXC 10920/10921/10922")
+            cfmotoStatus = "正在连接仪表 \(target)…"
+        } else {
+            cfmotoStatus = settings.cfmotoOutputEnabled ? "未启用（当前车辆不是春风）" : "未启用"
+        }
         do {
             try config.validate(requiresLocalAddress: true)
         } catch {
@@ -195,6 +211,24 @@ final class CarPlayService {
         receiver.onVideo = { [weak self] data, codec in
             guard let self, let surface = self.surface else { return }
             try? surface.enqueue(accessUnit: data, codec: codec)
+        }
+        receiver.onCfmotoState = { [weak self] state in
+            guard let self else { return }
+            self.cfmotoStatus = state
+            self.log("[春风] \(state)")
+            NotificationCenter.default.post(name: .carPlayStatusChanged, object: nil)
+        }
+        receiver.onCfmotoMediaSize = { [weak self] width, height in
+            guard let self else { return }
+            self.log("[春风] 仪表协商尺寸 \(width)×\(height)，下次启动按该尺寸出画")
+            self.cfmotoStatus = "仪表已连接，正在投屏（\(width)×\(height)）"
+            NotificationCenter.default.post(name: .carPlayStatusChanged, object: nil)
+        }
+        receiver.onCfmotoConnectionFailed = { [weak self] in
+            guard let self else { return }
+            self.cfmotoStatus = "仪表输出已断开，可在诊断日志查看原因"
+            self.log("[春风] 仪表输出链路断开")
+            NotificationCenter.default.post(name: .carPlayStatusChanged, object: nil)
         }
         sessionActive = true
         receiver.start(configuration: config, identity: identity)
@@ -257,6 +291,7 @@ final class CarPlayService {
         pictureInPicture?.stop()
         surface?.reset()
         sessionActive = false
+        cfmotoStatus = "未启动"
         HandlebarKeyService.shared.setCarPlayActive(false)
     }
 
@@ -330,6 +365,12 @@ final class CarPlayService {
         if settings.followDashboardScreen, let screen {
             width = screen.width
             height = screen.height
+        }
+        // 春风仪表走过一次握手后会记住原生尺寸；直接按它出画，省掉一层二次缩放。
+        if settings.cfmotoOutputEnabled, VehicleStore.shared.selectedVehicle.brand == .cfmoto,
+           let negotiated = settings.cfmotoProfile.negotiatedDisplaySize() {
+            width = negotiated.width
+            height = negotiated.height
         }
         let scale = min(1.0,
                         (Double(cap.width * cap.height) / Double(max(width * height, 1))).squareRoot(),

@@ -33,6 +33,8 @@ final class NativeReceiver {
     private var keyframeReason = ""
 
     private let videoOutput = VideoOutputServer()
+    /// 春风 / 张雪仪表输出：把 CarPlay 的 H.264 重新编码后按 PXC 协议送给仪表。
+    private let cfmoto = CfmotoOutput(name: "cfmoto")
 
     var onLog: ((String) -> Void)?
     var onListening: ((UInt16) -> Void)?
@@ -44,6 +46,9 @@ final class NativeReceiver {
     var onCarPlayDisconnected: (() -> Void)?
     var onCarUIRequested: (() -> Void)?
     var onBrowserDisplay: ((BrowserDisplay?, UUID?) -> Void)?
+    var onCfmotoState: ((String) -> Void)?
+    var onCfmotoMediaSize: ((Int, Int) -> Void)?
+    var onCfmotoConnectionFailed: (() -> Void)?
 
     func setLocalVideoEnabled(_ enabled: Bool) {
         queue.async { [weak self] in
@@ -101,8 +106,32 @@ final class NativeReceiver {
                          [String(describing: configuration.width), String(describing: configuration.height),
                           String(describing: configuration.maxFPS), String(describing: configuration.videoCodec.displayName),
                           String(describing: configuration.audioEnabled ? CWL("已启用（PCM/AAC/Opus）") : CWL("已关闭"))]))
+            if let profile = configuration.cfmotoProfile,
+               let target = configuration.cfmotoAddress.flatMap({ $0.isEmpty ? nil : $0 })
+                   ?? PxcConnection.gateway(for: configuration.address) {
+                self.startCfmoto(profile: profile, target: target, configuration: configuration)
+            }
             self.listen(configuration: configuration, identity: identity, port: configuration.port, onReady: listening)
         }
+    }
+
+    /// 春风仪表是“手机当服务端、仪表反过来连”的拓扑，必须先开监听再去探测仪表。
+    private func startCfmoto(profile: CfmotoProfile, target: String, configuration: ReceiverConfiguration) {
+        let phone = TailingPhoneInfo.current(width: configuration.width, height: configuration.height)
+        cfmoto.start(localAddress: configuration.address, targetAddress: target, phone: phone, profile: profile,
+                     onState: { [weak self] in self?.onCfmotoState?($0) },
+                     onLog: { [weak self] in self?.log($0) },
+                     requestKeyframe: { [weak self] in self?.requestKeyFrame(reason: CWL("春风解码恢复")) },
+                     onMediaSize: { [weak self] width, height in
+                         DispatchQueue.main.async { self?.onCfmotoMediaSize?(width, height) }
+                     },
+                     onConnectionFailed: { [weak self] in
+                         DispatchQueue.main.async { self?.onCfmotoConnectionFailed?() }
+                     },
+                     onKeyEvent: { [weak self] event in
+                         self?.log(String(format: "春风控制通道按键 0x%08x id=%u", event.command, event.identifier))
+                     })
+        log(CWL("春风输出已启动：仪表 {1}，{2}", [String(describing: target), String(describing: profile.label)]))
     }
 
     private func listen(configuration: ReceiverConfiguration, identity: AccessoryIdentity, port: UInt16?, onReady: ((UInt16) -> Void)?) {
@@ -278,6 +307,7 @@ final class NativeReceiver {
         DispatchQueue.main.async { [weak self] in self?.discoveryService?.stop(); self?.discoveryService = nil }
         generation = UUID(); listener?.cancel(); listener = nil
         videoOutput.stop()
+        cfmoto.stop()
         localSkipping = false; keyframeWantedSince = nil; keyframeLastSent = nil; keyframeAttempts = 0
         touchSlots.reset()
         for connection in connections.values { connection.cancel() }
@@ -366,6 +396,9 @@ final class NativeReceiver {
                     let keyframe = Self.containsRandomAccess(data, codec: codec)
                     if keyframe { self.keyframeArrived() }
                     self.videoOutput.append(data, codec: codec)
+                    if configuration.cfmotoProfile != nil {
+                        self.cfmoto.append(data, codec: codec, keyframe: keyframe)
+                    }
                     guard self.localVideoEnabled else { return }
                     if self.localSkipping {
                         guard keyframe, self.localInFlight < self.maximumLocalInFlight / 2,
