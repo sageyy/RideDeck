@@ -148,7 +148,6 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
         tabBar.isTranslucent = true
         tabBar.backgroundImage = UIImage()
         tabBar.shadowImage = UIImage()
-        tabBar.backgroundColor = theme.navBackground
         tabBar.tintColor = theme.text
         tabBar.unselectedItemTintColor = theme.secondaryText
         tabBar.layer.borderWidth = 1.0 / UIScreen.main.scale
