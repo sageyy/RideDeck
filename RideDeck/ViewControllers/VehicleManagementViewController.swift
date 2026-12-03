@@ -148,6 +148,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
                                        CLLocationManagerDelegate {
 
     private let isNew: Bool
+    private let showConnection: Bool
     private var draft: Vehicle
     private let nameField = UITextField()
     private let noteField = UITextField()
@@ -180,8 +181,9 @@ final class VehicleEditViewController: RDSettingsPageHost,
     private var requestedFullAccuracy = false
     private var learningAlert: UIAlertController?
 
-    init(vehicle: Vehicle?) {
+    init(vehicle: Vehicle?, showConnection: Bool = false) {
         self.isNew = vehicle == nil
+        self.showConnection = showConnection
         self.draft = vehicle ?? Vehicle(name: "", category: .sport)
         super.init(title: vehicle == nil ? "新增车辆" : "编辑车辆")
     }
@@ -253,12 +255,12 @@ final class VehicleEditViewController: RDSettingsPageHost,
         let connectionRows: [SettingsRow] = [
             .action("绑定 Wi-Fi",
                     icon: ("wifi", .systemBlue),
-                    detail: { [weak self] in self?.draft.wifiSSID?.isEmpty == false ? self?.draft.wifiSSID : "未绑定" }) { [weak self] in
+                    detail: { [weak self] in self?.enteredWiFiSSID ?? "未绑定" }) { [weak self] in
                 self?.bindWiFiFromSystem()
             },
             .action("绑定蓝牙",
                     icon: ("bluetooth", .systemBlue),
-                    detail: { [weak self] in self?.draft.bluetoothName?.isEmpty == false ? self?.draft.bluetoothName : "未绑定" }) { [weak self] in
+                    detail: { [weak self] in self?.draft.boundBluetoothDescription ?? "未绑定" }) { [weak self] in
                 self?.bindBluetoothFromSystem()
             },
             .note(bluetoothHintLabel),
@@ -272,9 +274,10 @@ final class VehicleEditViewController: RDSettingsPageHost,
         var sections = [
             SettingsSection("车辆信息", footer: "车辆图片仅保存在 iPhone 本机，不会上传。", rows),
             SettingsSection("车辆连接绑定",
-                            footer: "点“绑定 Wi-Fi/蓝牙”会跳转系统设置；连好网络返回 RideDeck 后会自动读取并回填。每辆车单独保存，切换车辆时套用该车配置。",
+                            footer: "连接绑定按车辆保存，改完请点右上角“保存”。清空已有的 Wi-Fi 名称时，必须确认解除绑定。",
                             connectionRows)
         ]
+        if showConnection { sections.swapAt(0, 1) }
         if draft.isCfmoto {
             var keyRows: [SettingsRow] = []
             for key in HandlebarKey.allCases {
@@ -535,13 +538,12 @@ final class VehicleEditViewController: RDSettingsPageHost,
                 self.wifiTimeout?.cancel()
                 self.wifiTimeout = nil
                 self.readingWiFi = false
-                if let ssid = network?.ssid, !ssid.isEmpty {
+                if let network, !network.ssid.isEmpty {
+                    let ssid = network.ssid
                     self.awaitingWiFiReturn = false
                     self.wifiReadAttempt = 0
                     self.log("[Wi-Fi] 读取成功：\(ssid)")
-                    self.wifiSSIDField.text = ssid
-                    self.draft.wifiSSID = ssid
-                    self.promptWiFiPassword(ssid)
+                    self.promptWiFiPassword(ssid, isOpen: !network.isSecure)
                     return
                 }
                 let reason = self.wifiReadFailureReason(auth: auth, precise: precise)
@@ -559,22 +561,12 @@ final class VehicleEditViewController: RDSettingsPageHost,
         }
     }
 
-    /// 读取失败：先回填上次使用的仪表 Wi-Fi（CarWithin 的 prefillRememberedInstrumentWiFi），再给出手动入口。
+    /// 读取失败不修改表单，避免把别的车辆上次连接的热点写入本车。
     private func finishWiFiReadFailure(auth: CLAuthorizationStatus, precise: Bool) {
         awaitingWiFiReturn = false
         wifiReadAttempt = 0
-        let reason = wifiReadFailureReason(auth: auth, precise: precise)
-        let remembered = (wifiSSIDField.text?.isEmpty == false ? wifiSSIDField.text : draft.wifiSSID) ?? ""
-        let suggested = remembered.isEmpty ? (RememberedInstrumentWiFi.lastName ?? "") : remembered
-        if !suggested.isEmpty {
-            wifiSSIDField.text = suggested
-            draft.wifiSSID = suggested
-            log("[Wi-Fi] 已回填上次使用的仪表 Wi-Fi：\(remembered)")
-            showWiFiManualAlert(title: "未读取到 Wi-Fi 名称",
-                                message: reason + "\n\n已填入上次使用的“\(suggested)”，请确认密码后保存。")
-        } else {
-            showWiFiManualAlert(title: "未读取到 Wi-Fi 名称", message: reason)
-        }
+        showWiFiManualAlert(title: "未读取到 Wi-Fi 名称",
+                            message: wifiReadFailureReason(auth: auth, precise: precise) + "\n\n此车辆的 Wi-Fi 配置未改动。")
     }
 
     private func wifiReadFailureReason(auth: CLAuthorizationStatus, precise: Bool) -> String {
@@ -634,25 +626,27 @@ final class VehicleEditViewController: RDSettingsPageHost,
         DiagnosticLogStore.shared.append(message)
     }
 
-    private func promptWiFiPassword(_ ssid: String) {
-        let alert = UIAlertController(title: "输入 Wi-Fi 密码",
-                                      message: "已读取当前网络“\(ssid)”，密码只保存在本机车辆档案。",
+    private func promptWiFiPassword(_ ssid: String, isOpen: Bool) {
+        let alert = UIAlertController(title: isOpen ? "使用当前 Wi-Fi？" : "输入 Wi-Fi 密码",
+                                      message: "已读取当前网络“\(ssid)”。请确认是这辆车的仪表热点；回到车辆页点“保存”后才会应用。",
                                       preferredStyle: .alert)
-        alert.addTextField { [weak self] field in
-            field.placeholder = "密码（开放网络留空）"
-            field.isSecureTextEntry = true
-            field.text = self?.draft.wifiPassword
+        if !isOpen {
+            let currentName = wifiSSIDField.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let currentPassword = currentName == ssid ? wifiPasswordField.text : nil
+            alert.addTextField { field in
+                field.placeholder = "密码（手动连接可留空）"
+                field.isSecureTextEntry = true
+                field.text = currentPassword
+            }
         }
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "保存到车辆", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: "填入连接设置", style: .default) { [weak self, weak alert] _ in
             guard let self else { return }
-            let password = alert.textFields?.first?.text ?? ""
             self.wifiSSIDField.text = ssid
-            self.wifiPasswordField.text = password
-            self.draft.wifiSSID = ssid
-            self.draft.wifiPassword = password
-            self.log("[Wi-Fi] 已保存到车辆：\(ssid)，密码 \(password.isEmpty ? "空" : "已填写")")
-            self.reloadPage()
+            self.wifiPasswordField.text = alert?.textFields?.first?.text ?? ""
+            self.wifiOpenSwitch.isOn = isOpen
+            self.refreshPageDetails()
+            self.log("[Wi-Fi] 已填入待保存的网络：\(ssid)")
         })
         present(alert, animated: true)
     }
@@ -691,17 +685,41 @@ final class VehicleEditViewController: RDSettingsPageHost,
 
     // MARK: - 保存 / 删除
 
-    @objc private func save() {
-        guard syncDraftFromFields(), storePendingImage() else { return }
-        log("[车辆] 保存 \(draft.name)：Wi-Fi \(draft.wifiSSID ?? "无")，蓝牙 \(draft.bluetoothName ?? "无")，品牌 \(draft.brand?.displayName ?? "未选")")
-        if isNew { VehicleStore.shared.add(draft) } else { VehicleStore.shared.update(draft) }
-        navigationController?.popViewController(animated: true)
+    @objc private func save() { saveVehicle(makeCurrent: false) }
+
+    private func useAsCurrent() { saveVehicle(makeCurrent: true) }
+
+    private var enteredWiFiSSID: String? {
+        guard let ssid = wifiSSIDField.text?.trimmingCharacters(in: .whitespacesAndNewlines), !ssid.isEmpty else { return nil }
+        return ssid
     }
 
-    private func useAsCurrent() {
-        guard syncDraftFromFields(), storePendingImage() else { return }
+    private func saveVehicle(makeCurrent: Bool, allowWiFiRemoval: Bool = false) {
+        view.endEditing(true)
+        if let oldSSID = draft.boundWiFiSSID, enteredWiFiSSID == nil, !allowWiFiRemoval {
+            let alert = UIAlertController(title: "解除 Wi-Fi 绑定？",
+                                          message: "已清空 Wi-Fi 名称。解除后将移除「\(draft.name)」的“\(oldSSID)”及其密码，不影响车辆档案或蓝牙绑定。",
+                                          preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "恢复原绑定", style: .cancel) { [weak self] _ in
+                guard let self else { return }
+                self.wifiSSIDField.text = self.draft.wifiSSID
+                self.wifiPasswordField.text = self.draft.wifiPassword
+                self.wifiOpenSwitch.isOn = self.draft.wifiIsOpen ?? false
+                self.wifiChannelField.text = String(self.draft.wifiChannel ?? 36)
+                self.refreshPageDetails()
+            })
+            alert.addAction(UIAlertAction(title: "解除绑定并保存", style: .destructive) { [weak self] _ in
+                self?.saveVehicle(makeCurrent: makeCurrent, allowWiFiRemoval: true)
+            })
+            present(alert, animated: true)
+            return
+        }
+        let original = draft
+        guard syncDraftFromFields(allowWiFiRemoval: allowWiFiRemoval) else { return }
+        guard storePendingImage() else { draft = original; return }
+        log("[车辆] 保存 \(draft.name)：Wi-Fi \(draft.wifiSSID ?? "无")，蓝牙 \(draft.bluetoothName ?? "无")，品牌 \(draft.brand?.displayName ?? "未选")")
         if isNew { VehicleStore.shared.add(draft) } else { VehicleStore.shared.update(draft) }
-        VehicleStore.shared.select(draft)
+        if makeCurrent { VehicleStore.shared.select(draft) }
         navigationController?.popViewController(animated: true)
     }
 
@@ -719,7 +737,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
     }
 
     @discardableResult
-    private func syncDraftFromFields() -> Bool {
+    private func syncDraftFromFields(allowWiFiRemoval: Bool) -> Bool {
         let name = nameField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !name.isEmpty else {
             showAlert("请输入车辆名称", "名称不能为空。")
@@ -730,12 +748,10 @@ final class VehicleEditViewController: RDSettingsPageHost,
             showAlert("Wi-Fi 信道无效", "请输入 1–196，或留空使用 36。")
             return false
         }
-        draft.wifiChannel = channel
-        draft.wifiIsOpen = wifiOpenSwitch.isOn
+        guard draft.applyWiFiEdit(ssid: enteredWiFiSSID, password: wifiPasswordField.text, channel: channel,
+                                  isOpen: wifiOpenSwitch.isOn, allowRemoval: allowWiFiRemoval) else { return false }
         draft.name = name
         draft.note = noteField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        draft.wifiSSID = wifiSSIDField.text?.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft.wifiPassword = wifiPasswordField.text
         draft.bluetoothName = bluetoothNameField.text?.trimmingCharacters(in: .whitespacesAndNewlines)
         draft.bluetoothIdentifier = bluetoothIdentifierField.text?.trimmingCharacters(in: .whitespacesAndNewlines)
         return true

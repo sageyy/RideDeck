@@ -185,6 +185,29 @@ struct Vehicle: Identifiable, Codable, Equatable {
 
     var resolvedBrand: VehicleBrand { brand ?? .other }
 
+    var boundWiFiSSID: String? { Self.nonBlank(wifiSSID) }
+
+    var boundBluetoothDescription: String? {
+        Self.nonBlank(bluetoothName) ?? Self.nonBlank(bluetoothIdentifier).map { _ in "已绑定设备标识" }
+    }
+
+    /// 清空已有的 SSID 必须显式确认，拒绝时整组 Wi-Fi 参数保持原样。
+    mutating func applyWiFiEdit(ssid: String?, password: String?, channel: UInt8, isOpen: Bool,
+                                allowRemoval: Bool) -> Bool {
+        let name = Self.nonBlank(ssid)
+        guard name != nil || boundWiFiSSID == nil || allowRemoval else { return false }
+        wifiSSID = name
+        wifiPassword = name == nil || isOpen || password?.isEmpty == true ? nil : password
+        wifiChannel = name == nil ? nil : channel
+        wifiIsOpen = name == nil ? nil : isOpen
+        return true
+    }
+
+    private static func nonBlank(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        return value
+    }
+
     /// 春风使用 CarWithin 的五键方案，其他品牌暂不显示手把按键。
     var isCfmoto: Bool { resolvedBrand == .cfmoto }
 

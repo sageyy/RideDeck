@@ -93,7 +93,8 @@ enum SettingsIcon {
             color.setFill()
             UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 7).fill()
             let configuration = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-            if let glyph = UIImage(systemName: symbol, withConfiguration: configuration)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+            let source = symbol == "bluetooth" ? BluetoothGlyph.image : UIImage(systemName: symbol, withConfiguration: configuration)
+            if let glyph = source?.withTintColor(.white, renderingMode: .alwaysOriginal) {
                 let fitted = glyph.size.width > 22 ? CGSize(width: 22, height: glyph.size.height * 22 / glyph.size.width) : glyph.size
                 glyph.draw(in: CGRect(x: (size.width - fitted.width) / 2, y: (size.height - fitted.height) / 2, width: fitted.width, height: fitted.height))
             }
@@ -101,6 +102,24 @@ enum SettingsIcon {
         cache[key] = image
         return image
     }
+}
+
+/// 蓝牙图标不依赖 SF Symbols；模板图可用于连接状态色或设置页的白色图标。
+enum BluetoothGlyph {
+    static let image = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).image { _ in
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: 4, y: 4))
+        path.addLine(to: CGPoint(x: 12, y: 11.5))
+        path.addLine(to: CGPoint(x: 8, y: 15))
+        path.addLine(to: CGPoint(x: 8, y: 1))
+        path.addLine(to: CGPoint(x: 12, y: 4.5))
+        path.addLine(to: CGPoint(x: 4, y: 12))
+        path.lineWidth = 1.5
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        UIColor.black.setStroke()
+        path.stroke()
+    }.withRenderingMode(.alwaysTemplate)
 }
 
 struct SettingsRow {

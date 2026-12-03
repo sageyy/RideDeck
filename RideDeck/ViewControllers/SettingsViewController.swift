@@ -85,8 +85,6 @@ class RDSettingsPageHost: UIViewController {
 /// `UINavigationController(rootViewController: SettingsViewController())`。
 final class SettingsViewController: RDSettingsPageHost {
 
-    private let ssidField = UITextField()
-    private let passwordField = UITextField()
     private let themeSwitch = UISwitch()
     private let liveTrackSwitch = UISwitch()
     private let autoJoinWiFiSwitch = UISwitch()
@@ -101,13 +99,6 @@ final class SettingsViewController: RDSettingsPageHost {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        ssidField.text = InstrumentWiFiService.shared.ssid
-        passwordField.text = InstrumentWiFiService.shared.password
-        passwordField.isSecureTextEntry = true
-        [ssidField, passwordField].forEach { field in
-            field.returnKeyType = .done
-            field.addTarget(self, action: #selector(wifiFieldDidEnd), for: .editingDidEnd)
-        }
         themeSwitch.addTarget(self, action: #selector(themeSwitchChanged(_:)), for: .valueChanged)
         liveTrackSwitch.addTarget(self, action: #selector(liveTrackChanged(_:)), for: .valueChanged)
         autoJoinWiFiSwitch.addTarget(self, action: #selector(autoJoinWiFiChanged(_:)), for: .valueChanged)
@@ -125,12 +116,6 @@ final class SettingsViewController: RDSettingsPageHost {
                                                selector: #selector(statusChanged(_:)),
                                                name: .carPlayStatusChanged,
                                                object: nil)
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        ssidField.text = InstrumentWiFiService.shared.ssid
-        passwordField.text = InstrumentWiFiService.shared.password
-        super.viewWillAppear(animated)
     }
 
     override func buildSections() -> [SettingsSection] {
@@ -152,17 +137,17 @@ final class SettingsViewController: RDSettingsPageHost {
                 },
                 .action("仪表 Wi-Fi",
                         icon: ("wifi", theme.blue),
-                        detail: { InstrumentWiFiService.shared.statusText }) { [weak self] in
-                    self?.persistWiFiFields()
+                        detail: { InstrumentWiFiService.shared.statusText }) {
                     InstrumentWiFiService.shared.toggle()
                 },
                 .control("自动加入仪表 Wi-Fi", icon: ("wifi", theme.green), autoJoinWiFiSwitch)
             ]),
-            SettingsSection("Wi-Fi 与网络", footer: "当前车辆：\(current.name)", [
-                .field("Wi-Fi 名称", ssidField, placeholder: "RideDeck_Dashboard"),
-                .field("Wi-Fi 密码", passwordField, placeholder: "可选"),
-                .info("Wi-Fi 预设", current.wifiSSID ?? "未设置"),
-                .info("蓝牙绑定", current.bluetoothName ?? "未设置")
+            SettingsSection("当前车辆 · 仪表绑定", footer: "以上是「\(current.name)」的绑定，不是实时连接状态。每辆车单独保存，切换车辆时自动套用。", [
+                .info("Wi-Fi 名称", current.boundWiFiSSID ?? "未绑定"),
+                .info("蓝牙绑定", current.boundBluetoothDescription ?? "未绑定"),
+                .page("编辑此车辆的连接", icon: ("slider.horizontal.3", theme.blue)) {
+                    VehicleEditViewController(vehicle: VehicleStore.shared.selectedVehicle, showConnection: true)
+                }
             ]),
             SettingsSection("输出与投屏", footer: "每辆车保存自己的输出方式、仪表 IP、画面和声音，切换车辆后自动读取。", [
                 .action("当前输出",
@@ -213,21 +198,6 @@ final class SettingsViewController: RDSettingsPageHost {
         autoStartSwitch.setOn(settings.autoStartOnLaunch, animated: false)
         keepAliveSwitch.setOn(settings.keepAliveCarPlay, animated: false)
         autoReconnectSwitch.setOn(settings.autoReconnectCarPlay, animated: false)
-    }
-
-    /// 输入框结束编辑或点击连接时把配置写入服务，避免离开页面丢失输入。
-    @objc private func wifiFieldDidEnd() { persistWiFiFields() }
-
-    private func persistWiFiFields() {
-        let ssid = ssidField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let password = passwordField.text ?? ""
-        var vehicle = VehicleStore.shared.selectedVehicle
-        if (vehicle.wifiSSID ?? "") != ssid || (vehicle.wifiPassword ?? "") != password {
-            vehicle.wifiSSID = ssid; vehicle.wifiPassword = password
-            VehicleStore.shared.update(vehicle)
-        }
-        ssidField.text = ssid
-        passwordField.text = password
     }
 
     @objc private func themeSwitchChanged(_ sender: UISwitch) {

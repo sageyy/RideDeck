@@ -44,6 +44,20 @@ struct VehicleModelSmoke {
         let a = CfmotoProfile.adaptiveCfmoto.scoped(to: original.id, variant: 2, modelID: "a")
         let b = CfmotoProfile.adaptiveCfmoto.scoped(to: original.id, variant: 2, modelID: "b")
         precondition(a.storageKey != b.storageKey)
-        print("车辆型号、自动输出与旧版迁移测试通过")
+        var binding = Vehicle(name: "车辆 A", category: .scooter, wifiSSID: "Dashboard-A", wifiPassword: "password",
+                              bluetoothIdentifier: UUID().uuidString)
+        binding.wifiChannel = 44
+        let saved = binding
+        precondition(!binding.applyWiFiEdit(ssid: "  ", password: nil, channel: 36, isOpen: true, allowRemoval: false))
+        precondition(binding == saved, "误清空 SSID 时不得改动任何已保存字段")
+        precondition(binding.boundWiFiSSID == "Dashboard-A" && binding.boundBluetoothDescription == "已绑定设备标识")
+        precondition(binding.applyWiFiEdit(ssid: nil, password: "password", channel: 44, isOpen: false, allowRemoval: true))
+        precondition(binding.boundWiFiSSID == nil && binding.wifiPassword == nil && binding.wifiChannel == nil && binding.wifiIsOpen == nil)
+        precondition(binding.name == saved.name && binding.id == saved.id && binding.bluetoothIdentifier == saved.bluetoothIdentifier)
+        precondition(binding.applyWiFiEdit(ssid: nil, password: nil, channel: 36, isOpen: false, allowRemoval: false),
+                     "未绑定仪表的车辆仍可保存")
+        precondition(binding.applyWiFiEdit(ssid: "Dashboard-B", password: nil, channel: 36, isOpen: true, allowRemoval: false))
+        precondition(binding.boundWiFiSSID == "Dashboard-B" && binding.wifiIsOpen == true)
+        print("车辆型号、自动输出、旧版迁移和 Wi-Fi 绑定保护测试通过")
     }
 }

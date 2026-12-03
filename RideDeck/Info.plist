@@ -50,7 +50,7 @@
 		<string>bluetooth-central</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>RideDeck 使用位置记录速度、里程、海拔与轨迹。查看首页天气时，会向天气服务发送约略位置。</string>
+	<string>RideDeck 使用位置记录速度、里程、海拔与轨迹。查看首页天气时，会向天气服务发送约略位置，并在本机暂存最近的天气与约略位置。</string>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
 	<dict>
 		<key>WiFiName</key>

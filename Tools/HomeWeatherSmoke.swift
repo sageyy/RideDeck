@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 @main
@@ -18,11 +19,29 @@ struct HomeWeatherSmoke {
         ))
         precondition(rain.presentation.text == "下雨")
 
-        let service = HomeWeatherService()
-        service.update(location: nil, denied: true)
-        precondition(service.state == .denied)
-        service.update(location: nil, denied: false)
-        precondition(service.state == .locating)
-        print("首页天气测试通过")
+        let suite = "ridedeck-weather-smoke-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let now = Date()
+        let position = CLLocation(latitude: 30.2, longitude: 120.1)
+        let away = CLLocation(latitude: 31.2, longitude: 121.1)
+        let fix = CLLocation(coordinate: position.coordinate, altitude: 0, horizontalAccuracy: 500,
+                             verticalAccuracy: -1, timestamp: now)
+        let cache = HomeWeatherCache(weather: rain, obtained: now.addingTimeInterval(-60),
+                                     latitude: position.coordinate.latitude, longitude: position.coordinate.longitude)
+        precondition(cache.age(near: fix, now: now) == 60)
+        precondition(cache.age(near: away, now: now) == nil, "换城市不能显示旧天气")
+        precondition(cache.age(near: position, now: now.addingTimeInterval(3600)) == nil)
+        defaults.set(try JSONEncoder().encode(cache), forKey: HomeWeatherCache.key)
+        let service = HomeWeatherService(defaults: defaults)
+        service.update(location: nil, denied: false, now: now)
+        precondition(service.state == .locating, "还未确认地区时不展示缓存")
+        service.update(location: fix, denied: false, now: now)
+        precondition(service.state == .current(rain, cached: false), "重启后应立即显示同地区的近期天气")
+        service.update(location: fix, denied: false, now: now.addingTimeInterval(900))
+        precondition(service.state == .current(rain, cached: true), "后台刷新时仍可显示缓存")
+        service.update(location: fix, denied: true, now: now)
+        precondition(service.state == .denied && defaults.data(forKey: HomeWeatherCache.key) == nil)
+        print("首页天气解析、区域缓存与定位权限测试通过")
     }
 }

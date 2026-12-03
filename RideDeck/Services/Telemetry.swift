@@ -199,6 +199,12 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         return status == .denied || status == .restricted
     }
 
+    /// 天气可以用系统最近一次定位，不必等新的骑行定位回调；不会用于计算轨迹或速度。
+    var weatherLocation: CLLocation? {
+        guard manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways else { return nil }
+        return lastLocation ?? manager.location
+    }
+
     func requestAuthorization() {
         manager.requestWhenInUseAuthorization()
     }

@@ -10,7 +10,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let titleLabel = UIView.rd_label("RideDeck", size: 22, weight: .heavy)
 
     private let blePill = UIButton(type: .custom)
-    private let bleIcon = UIImageView(image: HomeViewController.makeBluetoothIcon())
+    private let bleIcon = UIImageView(image: BluetoothGlyph.image)
     private let bleLabel = UIView.rd_label("未连接", size: 12, weight: .semibold)
 
     private let wifiPill = UIButton(type: .custom)
@@ -36,7 +36,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let weather = HomeWeatherService()
     private let weatherIcon = UIImageView()
     private let weatherLabel = UIView.rd_label("正在定位天气…", size: 12, weight: .medium)
-    private let weatherSourceButton = UIButton(type: .custom)
+    private let weatherSourceButton = UIButton(type: .system)
     private var weatherTimer: Timer?
     private var weatherIsVisible = false
 
@@ -115,7 +115,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         weatherIsVisible = true
         refreshWeather()
         weatherTimer?.invalidate()
-        weatherTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        weatherTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.refreshWeather()
         }
     }
@@ -212,24 +212,6 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         button.addTarget(self, action: action, for: .touchUpInside)
     }
 
-    /// 绘制可随连接状态变色的蓝牙图标，不依赖系统符号库。
-    private static func makeBluetoothIcon() -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).image { _ in
-            let path = UIBezierPath()
-            path.move(to: CGPoint(x: 4, y: 4))
-            path.addLine(to: CGPoint(x: 12, y: 11.5))
-            path.addLine(to: CGPoint(x: 8, y: 15))
-            path.addLine(to: CGPoint(x: 8, y: 1))
-            path.addLine(to: CGPoint(x: 12, y: 4.5))
-            path.addLine(to: CGPoint(x: 4, y: 12))
-            path.lineWidth = 1.5
-            path.lineCapStyle = .round
-            path.lineJoinStyle = .round
-            UIColor.black.setStroke()
-            path.stroke()
-        }.withRenderingMode(.alwaysTemplate)
-    }
-
     private func setupScroll() {
         view.addSubview(scrollView)
         scrollView.translatesAutoresizingMaskIntoConstraints = false
@@ -320,10 +302,10 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         weatherIcon.widthAnchor.constraint(equalToConstant: 15).isActive = true
         weatherIcon.heightAnchor.constraint(equalToConstant: 15).isActive = true
 
-        weatherSourceButton.setTitle("Open-Meteo", for: .normal)
-        weatherSourceButton.titleLabel?.font = .systemFont(ofSize: 10)
-        weatherSourceButton.accessibilityLabel = "天气来源：Open-Meteo"
-        weatherSourceButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        weatherSourceButton.setImage(UIImage(systemName: "info.circle"), for: .normal)
+        weatherSourceButton.accessibilityLabel = "天气数据来源"
+        weatherSourceButton.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        weatherSourceButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
         weatherSourceButton.addTarget(self, action: #selector(openWeatherSource), for: .touchUpInside)
         let row = UIStackView(arrangedSubviews: [weatherIcon, weatherLabel, UIView(), weatherSourceButton])
         row.axis = .horizontal
@@ -559,7 +541,19 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         }
     }
 
-    @objc private func openWeatherSource() { UIApplication.shared.open(HomeWeatherService.attributionURL) }
+    @objc private func openWeatherSource() {
+        let alert = UIAlertController(title: "天气数据来源",
+                                      message: "天气数据由 Open-Meteo 提供，采用 CC BY 4.0 许可。RideDeck 将天气描述译为中文，温度按整数显示。",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "访问 Open-Meteo", style: .default) { _ in
+            UIApplication.shared.open(HomeWeatherService.attributionURL)
+        })
+        alert.addAction(UIAlertAction(title: "查看 CC BY 4.0 许可", style: .default) { _ in
+            UIApplication.shared.open(HomeWeatherService.licenseURL)
+        })
+        alert.addAction(UIAlertAction(title: "关闭", style: .cancel))
+        present(alert, animated: true)
+    }
 
     @objc private func toggleBluetooth() { InstrumentBluetoothService.shared.toggle() }
 
@@ -659,7 +653,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private func refreshWeather() {
         guard weatherIsVisible, UIApplication.shared.applicationState == .active else { return }
         let location = LocationService.shared
-        weather.update(location: location.lastLocation, denied: location.isDenied)
+        weather.update(location: location.weatherLocation, denied: location.isDenied)
     }
 
     private func applyWeather(_ state: HomeWeatherService.State) {
@@ -671,9 +665,9 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         case .denied: (text, symbol) = ("开启定位后显示天气", "location.slash")
         case .loading: (text, symbol) = ("正在获取天气…", "cloud")
         case .unavailable: (text, symbol) = ("天气暂不可用", "cloud")
-        case .current(let weather):
+        case .current(let weather, let cached):
             let condition = weather.presentation
-            text = "\(condition.text)  \(String(format: "%.0f", weather.temperature))°C"
+            text = "\(condition.text)  \(String(format: "%.0f", weather.temperature))°C" + (cached ? " · 缓存" : "")
             symbol = condition.symbol
             weatherSourceButton.isHidden = false
         }
@@ -821,7 +815,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
         weatherIcon.tintColor = theme.blue
         weatherLabel.textColor = theme.secondaryText
-        weatherSourceButton.setTitleColor(theme.secondaryText, for: .normal)
+        weatherSourceButton.tintColor = theme.secondaryText
         todaySpeedLabel.textColor = theme.text
         todayLeanLabel.textColor = theme.orange
         todayDistanceLabel.textColor = theme.text
