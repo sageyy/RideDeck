@@ -1,4 +1,5 @@
 import UIKit
+import SwiftUI
 
 /// 关于页：版本号、AGPL-3.0 许可、来源与版权声明、数据边界说明。
 /// 沿用 CarWithin 关于页的分组/行样式，但不包含任何支持或反馈入口。
@@ -22,11 +23,25 @@ final class AboutViewController: RDSettingsPageHost {
     override func buildSections() -> [SettingsSection] {
         [
             SettingsSection([.view(identityCard)]),
+            SettingsSection("版本与更新", [
+                .action("检查更新", icon: ("arrow.triangle.2.circlepath", .systemBlue)) { [weak self] in self?.checkUpdates() },
+                .page("版本历史", icon: ("clock.arrow.circlepath", .systemIndigo)) {
+                    UIHostingController(rootView: NavigationStack {
+                        ReleaseHistoryView(installed: Self.installedVersion, canDownload: { !CarPlayService.shared.isRunning })
+                    })
+                },
+                .externalLink("GitHub 在线构建", icon: ("hammer", .systemGray), detail: "Actions") {
+                    UIApplication.shared.open(URL(string: "https://github.com/sageyy/RideDeck/actions")!)
+                }
+            ]),
             SettingsSection("许可与来源", [
                 .info("应用名称", "RideDeck"),
                 .info("版本", Self.versionText),
                 .info("开源许可", "AGPL-3.0"),
-                .info("来源声明", "源自 sageyy/CarWithin")
+                .info("来源声明", "源自 sageyy/CarWithin"),
+                .externalLink("原项目、鸣谢与反馈", icon: ("link", .systemBlue), detail: "CarWithin") {
+                    UIApplication.shared.open(URL(string: "https://github.com/sageyy/CarWithin")!)
+                }
             ]),
             SettingsSection(footer: "RideDeck 与复制的 CarWithin 代码均遵循 AGPL-3.0，详见仓库 LICENSE 与 THIRD_PARTY_NOTICES.txt。", [
                 .guide("版权说明",
@@ -37,7 +52,7 @@ final class AboutViewController: RDSettingsPageHost {
                        "通过 CoreMotion / CoreLocation 读取 iPhone 的倾角、G 值、气压海拔、速度、里程与轨迹。"),
                 .guide("不读取车辆 OBD",
                        icon: ("car.fill", .systemGray),
-                       "不提供油量、电量、剩余续航、车锁、鸣笛、防盗等车辆数据，也没有车辆远程控制能力。")
+                       "不读 OBD，也没有车辆远程控制能力。只有用户主动开启蚂蚁 ANT BMS 后才通过蓝牙读取该 BMS 的电池数据。")
             ])
         ]
     }
@@ -88,6 +103,34 @@ final class AboutViewController: RDSettingsPageHost {
             appIconView.heightAnchor.constraint(equalToConstant: 72),
             identityCard.heightAnchor.constraint(greaterThanOrEqualToConstant: 180)
         ])
+    }
+
+    private static var installedVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    }
+    private var checking = false
+
+    private func checkUpdates() {
+        guard !checking else { return }
+        checking = true
+        Task { [weak self] in
+            do {
+                let release = try await AppReleaseService().latest()
+                guard let self else { return }
+                self.checking = false
+                guard self.viewIfLoaded?.window != nil else { return }
+                let details = ReleaseDetailView(release: release, installed: Self.installedVersion,
+                                                latestTag: release.tag_name, canDownload: { !CarPlayService.shared.isRunning })
+                self.present(UIHostingController(rootView: NavigationStack { details }), animated: true)
+            } catch {
+                guard let self else { return }
+                self.checking = false
+                guard self.viewIfLoaded?.window != nil else { return }
+                let alert = UIAlertController(title: "检查更新", message: error.localizedDescription, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "好", style: .default))
+                self.present(alert, animated: true)
+            }
+        }
     }
 
     private static var versionText: String {

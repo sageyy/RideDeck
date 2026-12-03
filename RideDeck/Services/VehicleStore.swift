@@ -27,6 +27,7 @@ final class VehicleStore {
     }
 
     func select(_ vehicle: Vehicle) {
+        if selectedVehicle.id != vehicle.id, CarPlayService.shared.isRunning { CarPlayService.shared.disconnect() }
         UserDefaults.standard.set(vehicle.id.uuidString, forKey: selectedKey)
         applyBinding(for: vehicle)
     }

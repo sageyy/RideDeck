@@ -126,13 +126,15 @@ final class CarPlayService {
             fail("缺少有效的 MFi 身份，请从设置导入后重试")
             return
         }
-        if connectionMode == 2 && !remoteTargets.contains(where: { $0.deviceID == settings.remoteReceiverID }) {
+        if connectionMode == 2 && settings.remoteReceiverID == nil {
             fail("请先在输出设置中发现并选择同一 Wi-Fi 下的 iPad 接收端")
             return
         }
         self.identity = identity
         requestedMode = settings.connectionMode; requestedOutput = settings.effectiveOutput
         manualJoinPending = joinWiFi
+        if requestedMode == 2 && remoteTargets.isEmpty { discoverReceivers() }
+        if requestedMode == 0 { InstrumentBluetoothService.shared.connectIfBound() }
         isRunning = true
         retryCount = 0; adaptationCount = 0; browserLightMode = false
         primaryViewer = nil
@@ -223,6 +225,10 @@ final class CarPlayService {
             setStatus(false, hint)
             return
         }
+        if connectionMode == 2, !remoteTargets.contains(where: { $0.deviceID == settings.remoteReceiverID }) {
+            setStatus(false, "正在等待已绑定的 iPad 接收端…")
+            return
+        }
         guard candidate == network else { candidate = network; return }
         manualJoinPending = false
         startAttempt(network)
@@ -271,7 +277,11 @@ final class CarPlayService {
             live.port = port
             if self.connectionMode == 1 {
                 self.setStatus(false, "正在广播 iPad 接收端，等待 iPhone…")
-                self.bluetooth.start(configuration: live)
+                if !live.ssid.isEmpty {
+                    self.bluetooth.start(configuration: live)
+                } else {
+                    self.setOutput("Wi-Fi 名称不可用，已开启局域网发现；填写 SSID 后可使用蓝牙引导")
+                }
             } else {
                 self.firstFrameDeadline = self.now + 55
                 self.controlBrowser.start()

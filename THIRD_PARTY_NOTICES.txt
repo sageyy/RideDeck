@@ -79,3 +79,13 @@ SOFTWARE.
 ANT BMS framing and field layout adapt lswlc33/maibms, copyright (c) 2026 lswlc33,
 under the MIT License: https://github.com/lswlc33/maibms
 The complete notice is in App/ANTBMS-LICENSE.txt and is bundled with the app.
+
+
+CarLifeOutput adapts the CarLife implementation from OpenXPlay-Stream, copyright 2026 OpenXPlay.org,
+under AGPL-3.0-only: https://github.com/OpenXPlay/OpenXPlay-Stream
+CarLink Relay interoperates with OpenXPlay-Stream. Its external oxp-clink executable is not bundled.
+The browser receiver offers a link to this application's corresponding source.
+
+Ninebot, Tailing and Zeeho protocol and media adaptations originate in xmz28's Ninebot Pro iOS and CarWithin.
+Ninebot seven-inch uses KCP, copyright (c) 2017 Lin Wei, MIT; see LICENSES/KCP-LICENSE.txt.
+ANT BMS framing adapts lswlc33/maibms, copyright (c) 2026 lswlc33, MIT; see LICENSES/ANTBMS-LICENSE.txt.

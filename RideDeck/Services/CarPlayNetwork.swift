@@ -9,7 +9,7 @@ struct CarPlayNetwork: Equatable {
                         target: String, requiresSSID: Bool) -> Self? {
         guard let address, let local = ipv4(address), local[0] > 0, local[0] < 224,
               local[0] != 127, !(local[0] == 169 && local[1] == 254) else { return nil }
-        if !requiresSSID { return .init(address: address, ssid: "") }
+        if !requiresSSID { return .init(address: address, ssid: observedSSID ?? boundSSID) }
         if !target.isEmpty, let peer = ipv4(target), local.prefix(3) != peer.prefix(3) { return nil }
         if let observedSSID, !boundSSID.isEmpty, observedSSID != boundSSID { return nil }
         let name = observedSSID ?? boundSSID

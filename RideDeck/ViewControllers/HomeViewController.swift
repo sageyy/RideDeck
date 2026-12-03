@@ -512,7 +512,6 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         let vehicle = VehicleStore.shared.selectedVehicle
         DiagnosticLogStore.shared.append("[启动] \(automatic ? "自动" : "手动")，车辆 \(vehicle.name)")
         VehicleStore.shared.applyBindingForSelectedVehicle()
-        InstrumentBluetoothService.shared.connectIfBound()
         carPlay.connect(joinWiFi: !automatic)
     }
 
@@ -605,7 +604,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private func applyPill(_ button: UIButton, icon: UIImageView, dot: UIView,
                            label: UILabel, text: String, on: Bool) {
         label.text = text
-        let color = on ? Theme.shared.green : Theme.shared.secondaryText
+        let color = on ? Theme.shared.green : (text.contains("待确认") ? Theme.shared.orange : Theme.shared.secondaryText)
         label.textColor = color
         icon.tintColor = color
         dot.backgroundColor = on ? Theme.shared.green : Theme.shared.offStatus

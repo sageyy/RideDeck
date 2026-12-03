@@ -125,7 +125,7 @@ final class SettingsViewController: RDSettingsPageHost {
         autoReconnectSwitch.addTarget(self, action: #selector(autoReconnectChanged(_:)), for: .valueChanged)
         appearanceMenu.addTarget(self, action: #selector(appearanceChanged(_:)), for: .valueChanged)
         resolutionMenu.addTarget(self, action: #selector(resolutionChanged(_:)), for: .valueChanged)
-        identityReady = (try? AccessoryIdentityStore.load()) != nil
+        identityReady = (try? AccessoryIdentityStore.load()) != nil || (try? AccessoryIdentityStore.loadFromBundle()) != nil
 
         NotificationCenter.default.addObserver(self,
                                                selector: #selector(statusChanged(_:)),
@@ -431,6 +431,9 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
                          .control("显示触点", touchesSwitch),
                          .action("复制浏览器地址", detail: { [weak self] in self?.service.browserURL?.absoluteString ?? "启动后可用" }) { [weak self] in
                              UIPasteboard.general.string = self?.service.browserURL?.absoluteString
+                         },
+                         .action("复制 HTTPS 证书安装页") { [weak self] in
+                             UIPasteboard.general.string = self?.service.browserURL?.appendingPathComponent("https-setup").absoluteString
                          }]
             } else { rows.append(.control("选择 AirPlay 设备", airPlayPicker)) }
             sections.append(SettingsSection(mode.title, footer: "HTTPS 使用本机证书，浏览器接收端须信任证书后才能使用 WebCodecs。", rows))

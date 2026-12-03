@@ -13,6 +13,7 @@ struct CarPlayNetworkSmoke {
         precondition(ready("192.168.0.8", nil)?.ssid == "MOTO", "Stored SSID works without Location permission")
         precondition(ready("192.168.0.8", "MOTO", "", "")?.address == "192.168.0.8", "No vehicle binding required with a readable SSID")
         precondition(ready("192.168.0.8", nil, "", "") == nil, "A same-phone request needs Wi-Fi identity")
+        precondition(ready("192.168.0.8", "MOTO", "", "", requiresSSID: false)?.ssid == "MOTO", "BLE receiver advertises detected SSID")
         precondition(ready("192.168.0.8", nil, "", "", requiresSSID: false)?.ssid == "", "iPad receiver can wait without credentials")
         precondition(ready("192.168.0.8", "MOTO") != ready("192.168.0.9", "MOTO"), "IP changes require a new advertised session")
         precondition([1, 2, 3, 4, 100].map(CarPlayNetwork.retryDelay(failures:)) == [2, 4, 8, 15, 15])

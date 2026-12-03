@@ -16,7 +16,7 @@ RideDeck 是一款面向 iPhone 的摩托骑行记录与骑行仪表应用：本
 - `RideDeck/Views/`：自绘图表、车辆剪影与 UIKit 辅助视图。
 - `RideDeck/Resources/`：资源目录、`Assets.xcassets`、本地化字符串 `Localizable.xcstrings` 与 Core Data 模型 `RideDeck.xcdatamodeld`。
 - `Tools/generate_project.py`：无第三方依赖的 Xcode 工程生成脚本。
-- `.github/workflows/ios-build.yml`：macOS runner 上的无签名模拟器编译工作流。
+- `.github/workflows/ios-build.yml`：macOS runner 上的无签名真机编译工作流。
 
 ## 地图与数据边界
 
@@ -24,6 +24,14 @@ RideDeck 是一款面向 iPhone 的摩托骑行记录与骑行仪表应用：本
 - 骑行数据（位置、速度、里程、海拔、姿态、轨迹、车辆设置）在设备端采集与本地持久化；日志写入本地文件。
 - CarPlay 画面、音频、触控与局域网投屏只在本地网络 / 配件链路上传输；代码不上传骑行数据到自建服务器。
 - 源码仓库不提交 MFi 证书、私钥或任何用户身份文件。构建工作流会在编译前从 CarWithin 的公开未签名 IPA 中提取其内置身份文件，只注入到本次构建产物里，不写回仓库。
+
+## CarPlay 接入与移植范围
+
+- 先在 iOS「设置 → Wi-Fi」连仪表热点，仪表停留在「手机互联」。打开 RideDeck，选择车辆后点**一键启动**。车辆页可保存独立的 SSID、信道、开放网络选项及蓝牙绑定；手把学习不是启动的前提。系统 Wi-Fi / 蓝牙连上，只表示传输可用，CarPlay 卡片收到关键帧后才显示「已连接」。
+- 在「设置 → 输出设置」选择浏览器、春风 / 张雪自适应 PXC、九号 4.3 / 5 / 7 寸、台铃 4.3 寸、极核 6.2 / SE+ / AE2 Pro、AirPlay、CarLife、CarLink Relay 或仅本机。CarLife 和 CarLink 为实验模式；CarLink 还需要另行部署的局域网中继。iPad 可开启接收模式，发送端在同网段发现接收端。
+- 保留 RideDeck 的首页、HUD、记录和车辆管理，接入了 CarWithin 的浏览器自适应、音频路由、画中画、仪表手把输入、ANT BMS 卡片（手机及兼容的九号仪表）和版本历史 / 手动检查更新。自动加入 Wi-Fi 需要侧载签名保留相应权限；iOS 后台不允许 App 主动加入时，由系统自动加入，或手动进系统 Wi-Fi。回到正确网络后应用再续连。
+- 版本检查使用 RideDeck 的 GitHub Releases，不会把 CarWithin 的 IPA 当成更新。若没有公开 Release，测试包在 Actions 的 `ridedeck-build`。维护者可用 `python Tools/make_ios_update.py <ipa> --notes <notes.txt> --output ios-update.json` 生成发布元数据。
+- 本仓库不替换为上游整套 UI，也不复制原项目的支付二维码。鸣谢、支持及反馈入口链接到原项目。新增输出对照表和真机复测步骤见 [CarPlay 移植说明](docs/carplay-port.md)。
 
 ## Windows 开发 + GitHub Actions 构建
 
@@ -51,7 +59,7 @@ Windows 上无法运行 `xcodebuild`，因此推荐“Windows 编辑源码、Git
    构建成功后会打包 `RideDeck-unsigned.ipa`。编译日志 `build.log` 与 IPA 都会通过 artifact 上传；工作流不需要钥匙串或签名证书。使用 `-sdk iphoneos` 是为了避开部分 macOS runner 上模拟器 runtime 与 Xcode SDK 版本不匹配的问题（与 CarWithin 的构建方式一致）。
 6. 如需在 Mac 本地构建，同样先运行 `python3 Tools/generate_project.py`，再打开 `RideDeck.xcodeproj`，或执行上面的 `xcodebuild` 命令。
 
-> App 入口位于 `RideDeck/AppDelegate.swift`（`@main`），`SceneDelegate` 的 configuration name 与 `Info.plist` 中的 `RideDeck` 一致，根控制器为 `MainTabBarController`。AppIcon 当前是纯色占位图，正式发布前请替换为设计稿图标。
+> App 入口位于 `RideDeck/AppDelegate.swift`（`@main`），`SceneDelegate` 的 configuration name 与 `Info.plist` 中的 `RideDeck` 一致，根控制器为 `MainTabBarController`。
 
 ## MFi 身份来源
 
