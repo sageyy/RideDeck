@@ -405,10 +405,8 @@ final class CarPlayService {
             self?.playAirPlay(id)
         }
         receiver.onHandlebarKey = { [weak self] event in
-            DispatchQueue.main.async { [weak self] in
-                guard self?.attempt == token else { return }
-                HandlebarKeyService.shared.deliverInstrumentEvent(event)
-            }
+            // NativeReceiver 已在主线程派发。RideDeck 只使用当前车辆映射，不能回退到全局旧配置。
+            if self?.attempt == token { HandlebarKeyService.shared.deliverInstrumentEvent(event) }
             return true
         }
         receiver.onRawProtocolFrame = { frame in

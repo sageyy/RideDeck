@@ -49,6 +49,13 @@ jobs:
           xcrun swiftc RideDeck/Services/HomeWeather.swift Tools/HomeWeatherSmoke.swift -o /tmp/ridedeck-weather-smoke
           /tmp/ridedeck-weather-smoke
 
+      - name: 测试春风手把键学习与映射
+        run: |
+          xcrun swiftc RideDeck/Models/Models.swift RideDeck/Services/CarPlayCore/CarPlayControls.swift \
+            RideDeck/Services/CarPlayCore/Core/Localization.swift RideDeck/Services/HandlebarInputPolicy.swift \
+            Tools/HandlebarInputSmoke.swift -o /tmp/ridedeck-handlebar-smoke
+          /tmp/ridedeck-handlebar-smoke
+
       - name: 生成 Xcode 工程
         run: python3 Tools/generate_project.py
 

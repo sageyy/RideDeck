@@ -215,21 +215,6 @@ final class VehicleEditViewController: RDSettingsPageHost,
                                                selector: #selector(appDidBecomeActive),
                                                name: UIApplication.didBecomeActiveNotification,
                                                object: nil)
-        HandlebarKeyService.shared.onLearned = { [weak self] key, signature in
-            guard let self else { return }
-            self.learningAlert?.dismiss(animated: true)
-            self.learningAlert = nil
-            self.draft.setHandlebarSignature(signature, for: key)
-            // 同一个信号只能属于一个按键，避免两行同时响应。
-            for other in HandlebarKey.allCases where other != key {
-                if self.draft.handlebarSignature(for: other) == signature {
-                    self.draft.setHandlebarSignature(nil, for: other)
-                }
-            }
-            if !self.isNew { VehicleStore.shared.update(self.draft) }
-            HandlebarKeyService.shared.refresh()
-            self.reloadPage()
-        }
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: isNew ? "添加" : "保存",
                                                             style: .done,
                                                             target: self,
@@ -238,8 +223,9 @@ final class VehicleEditViewController: RDSettingsPageHost,
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        // 离开页面时结束未完成的学习，避免媒体通道一直占着。
-        if HandlebarKeyService.shared.learningKey != nil {
+        // 弹出学习提示不是退出编辑页，不能在这时取消学习。
+        if (isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true),
+           learningAlert != nil {
             HandlebarKeyService.shared.cancelLearning()
             learningAlert?.dismiss(animated: false)
             learningAlert = nil
@@ -295,14 +281,16 @@ final class VehicleEditViewController: RDSettingsPageHost,
                 let menu = handlebarMenu(for: key)
                 menu.selectedSegmentIndex = HandlebarAction.allCases.firstIndex(of: draft.handlebarAction(for: key)) ?? 0
                 keyRows.append(.control(key.title, icon: (key.symbol, .systemTeal), menu))
-                keyRows.append(.action("学习\(key.title)",
+                guard HandlebarInputPolicy.learnableKeys.contains(key) else { continue }
+                let verb = draft.handlebarSignature(for: key) == nil ? "学习" : "重新学习"
+                keyRows.append(.action("\(verb)\(key.title)",
                                        icon: ("hand.tap", Theme.shared.orange),
                                        detail: { [weak self] in self?.learningDetail(for: key) }) { [weak self] in
-                    self?.handlebarLearnTapped(key)
+                    self?.beginHandlebarLearning(key)
                 })
             }
             sections.append(SettingsSection("手把按键",
-                                            footer: "先启动 CarPlay，再点“学习”并按下手把按键；学到的信号按车辆保存。双击由上/下键的节奏识别。学习期间会短暂接管媒体会话并固定手机音量，结束后恢复。",
+                                            footer: "只需学习上、下、SET 三个实体键。双击上、下键会自动识别，只需设置动作。学习前请连接仪表，保持 RideDeck 在前台并暂停音乐。按键设置按车辆保存。",
                                             keyRows))
         }
         if !isNew {
@@ -367,47 +355,59 @@ final class VehicleEditViewController: RDSettingsPageHost,
     private func learningDetail(for key: HandlebarKey) -> String? {
         guard let raw = draft.handlebarSignature(for: key) else { return "未学习" }
         if raw.hasPrefix("pxc:") { return "已学习 · 仪表按键" }
-        return HandlebarKeyService.MediaKey(rawValue: raw)?.title ?? raw
-    }
-
-    private func handlebarLearnTapped(_ key: HandlebarKey) {
-        guard draft.handlebarSignature(for: key) != nil else {
-            beginHandlebarLearning(key)
-            return
+        switch HandlebarInputPolicy.canonicalSignature(raw) {
+        case "volumeUp": return "已学习 · 音量加"
+        case "volumeDown": return "已学习 · 音量减"
+        case "togglePlayPause": return "已学习 · 播放/暂停"
+        case "nextTrack": return "已学习 · 下一曲"
+        case "previousTrack": return "已学习 · 上一曲"
+        default: return "已学习"
         }
-        let sheet = UIAlertController(title: "\(key.title) 已学习", message: nil, preferredStyle: .actionSheet)
-        sheet.addAction(UIAlertAction(title: "重新学习", style: .default) { [weak self] _ in
-            self?.beginHandlebarLearning(key)
-        })
-        sheet.addAction(UIAlertAction(title: "清除学习", style: .destructive) { [weak self] _ in
-            guard let self else { return }
-            self.draft.setHandlebarSignature(nil, for: key)
-            if !self.isNew { VehicleStore.shared.update(self.draft) }
-            HandlebarKeyService.shared.refresh()
-            self.reloadPage()
-        })
-        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
-        if let popover = sheet.popoverPresentationController {
-            popover.sourceView = view
-            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-        }
-        present(sheet, animated: true)
     }
 
     private func beginHandlebarLearning(_ key: HandlebarKey) {
-        log("[手把] 开始学习 \(key.title)")
-        HandlebarKeyService.shared.beginLearning(key)
+        guard draft.isCfmoto, HandlebarInputPolicy.learnableKeys.contains(key), learningAlert == nil else { return }
         let alert = UIAlertController(title: "学习\(key.title)",
-                                      message: "请按下手把上的\(key.title)。\n如果按键在 iPhone 上表现为音量或播放控制，会在这里被记录。",
+                                      message: "请单按一次手把上的\(key.title)，不要双击。\n没有反应时，请暂停音乐，并确认这辆车的仪表或蓝牙按键已连接。",
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
             HandlebarKeyService.shared.cancelLearning()
             self?.learningAlert = nil
-            self?.reloadPage()
         })
+        if draft.handlebarSignature(for: key) != nil {
+            alert.addAction(UIAlertAction(title: "清除学习", style: .destructive) { [weak self] _ in
+                guard let self else { return }
+                HandlebarKeyService.shared.cancelLearning()
+                self.learningAlert = nil
+                self.draft.setHandlebarSignature(nil, for: key)
+                self.persistHandlebarLearning()
+                self.reloadPage()
+            })
+        }
         learningAlert = alert
-        present(alert, animated: true)
-        reloadPage()
+        present(alert, animated: true) { [weak self, weak alert] in
+            guard let self, let alert, self.learningAlert === alert else { return }
+            HandlebarKeyService.shared.beginLearning(key) { [weak self] key, signature in
+                guard let self else { return }
+                self.learningAlert?.dismiss(animated: true)
+                self.learningAlert = nil
+                self.draft.setHandlebarSignature(signature, for: key)
+                for other in HandlebarInputPolicy.learnableKeys where other != key {
+                    if self.draft.handlebarSignature(for: other).map(HandlebarInputPolicy.canonicalSignature) == signature {
+                        self.draft.setHandlebarSignature(nil, for: other)
+                    }
+                }
+                self.persistHandlebarLearning()
+                self.reloadPage()
+            }
+        }
+    }
+
+    private func persistHandlebarLearning() {
+        guard !isNew, var saved = VehicleStore.shared.vehicles.first(where: { $0.id == draft.id }) else { return }
+        // 按键学习即时保存；车辆编辑页上其他尚未保存的字段不跟着写入。
+        saved.handlebarSignatures = draft.handlebarSignatures
+        VehicleStore.shared.update(saved)
     }
 
     // MARK: - Wi-Fi / 蓝牙绑定

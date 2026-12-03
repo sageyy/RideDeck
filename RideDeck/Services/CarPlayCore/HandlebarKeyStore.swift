@@ -360,13 +360,17 @@ final class HandlebarMediaCapture: NSObject {
     private var observingVolume = false
     private var lastVolume: Float?
     private var lastVolumeAt = DispatchTime(uptimeNanoseconds: 0)
+    private var lastVolumeKey: HandlebarMediaKey?
     /// One rocker detent can arrive as several rapid volume steps; anything inside this window is
     /// still the same physical press.
-    private static let burstWindow: UInt64 = 180_000_000
+    private static let burstWindow = UInt64(HandlebarInputPolicy.repeatWindow * 1_000_000_000)
     /// The dash turns a double press into two volume steps, so the first press is held back briefly
     /// to see whether a second one follows.
-    private static let doublePressWindow: TimeInterval = 0.35
-    private var pendingPress: (key: HandlebarMediaKey, work: DispatchWorkItem)?
+    private static let doublePressWindow = HandlebarInputPolicy.doublePressWindow
+    private var pendingPress: (key: HandlebarMediaKey, time: DispatchTime, id: UUID, work: DispatchWorkItem)?
+    var learnsSinglePresses = false {
+        didSet { if oldValue != learnsSinglePresses { resetPresses() } }
+    }
     private var publishedNowPlaying = false
     private(set) var isRunning = false
 
@@ -417,7 +421,12 @@ final class HandlebarMediaCapture: NSObject {
     var needsMediaSession = false {
         didSet {
             guard isRunning, needsMediaSession != oldValue else { return }
-            if needsMediaSession { holdAudioSession() } else { releaseAudioSession() }
+            if needsMediaSession {
+                startMediaWatchdog()
+                refreshNowPlaying()
+            } else {
+                releaseAudioSession()
+            }
         }
     }
 
@@ -426,7 +435,7 @@ final class HandlebarMediaCapture: NSObject {
         guard !isRunning else { return }
         isRunning = true
         registerCommands()
-        if needsMediaSession { holdAudioSession() }
+        if needsMediaSession { startMediaWatchdog() }
         volumeAttempts = 0
         prepareVolumeControl()
         startObservingVolume()
@@ -453,7 +462,7 @@ final class HandlebarMediaCapture: NSObject {
         // a reconnect in the background would never get a usable control if it were torn down here.
         restoringVolume = false
         pinnedVolumeApplied = false
-        cancelPendingPress()
+        resetPresses()
         releaseAudioSession()
         clearNowPlaying()
         onLog?(CWL("已停止接收媒体按键"))
@@ -495,7 +504,11 @@ final class HandlebarMediaCapture: NSObject {
         guard watchdog == nil else { return }
         let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
             guard let self, self.isRunning, self.needsMediaSession else { return }
-            guard let player = self.keepAlivePlayer, !player.isPlaying else { return }
+            guard let player = self.keepAlivePlayer else {
+                if !CarPlayAudio.isStreamingAudio { self.refreshNowPlaying() }
+                return
+            }
+            guard !player.isPlaying else { return }
             if player.play() { self.onLog?(CWL("媒体会话静音播放已恢复")) }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -564,6 +577,7 @@ final class HandlebarMediaCapture: NSObject {
         guard needsMediaSession else { return }
         // The takeover is skipped while CarPlay audio streams, so retry it on every refresh.
         if keepAlivePlayer == nil { holdAudioSession() }
+        guard keepAlivePlayer != nil else { return }
         let session = AVAudioSession.sharedInstance()
         var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
         info.removeValue(forKey: MPMediaItemPropertyTitle)
@@ -749,32 +763,42 @@ final class HandlebarMediaCapture: NSObject {
         // Undoing our own level change reads back as a step towards the pinned level.
         if locksVolume, volumeSlider != nil, abs(value - pinnedVolume) < 0.02 { return }
         let now = DispatchTime.now()
-        guard now.uptimeNanoseconds &- lastVolumeAt.uptimeNanoseconds > Self.burstWindow else { return }
-        lastVolumeAt = now
         let key: HandlebarMediaKey = delta > 0 ? .volumeUp : .volumeDown
-        registerPress(key)
+        let elapsed = now.uptimeNanoseconds &- lastVolumeAt.uptimeNanoseconds
+        // 相反方向是另一实体键，不吞掉连续拨上、拨下；拒绝同方向过近的重复步进。
+        if elapsed < Self.burstWindow, lastVolumeKey == key {
+            restoreVolume()
+            return
+        }
+        lastVolumeAt = now
+        lastVolumeKey = key
         restoreVolume()
+        registerPress(key, at: now)
     }
 
     /// Two presses of the same key inside the window are a double press; a lone press is delivered
     /// once the window closes.
-    private func registerPress(_ key: HandlebarMediaKey) {
+    private func registerPress(_ key: HandlebarMediaKey, at time: DispatchTime) {
+        if learnsSinglePresses { deliver(key); return }
         if let pending = pendingPress {
             pending.work.cancel()
             pendingPress = nil
-            if pending.key == key, let double = key.doublePressKey {
+            let interval = Double(time.uptimeNanoseconds &- pending.time.uptimeNanoseconds) / 1_000_000_000
+            if pending.key == key, interval <= Self.doublePressWindow, let double = key.doublePressKey {
                 deliver(double)
                 return
             }
             deliver(pending.key)
         }
+        guard isRunning else { return }
+        let id = UUID()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, let pending = self.pendingPress, pending.key == key else { return }
+            guard let self, self.pendingPress?.id == id else { return }
             self.pendingPress = nil
             self.deliver(key)
         }
-        pendingPress = (key, work)
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.doublePressWindow, execute: work)
+        pendingPress = (key, time, id, work)
+        DispatchQueue.main.asyncAfter(deadline: time + Self.doublePressWindow, execute: work)
     }
 
     private func deliver(_ key: HandlebarMediaKey) {
@@ -783,9 +807,11 @@ final class HandlebarMediaCapture: NSObject {
         onLog?(CWL("收到媒体键：{1}", [key.title]))
     }
 
-    private func cancelPendingPress() {
+    func resetPresses() {
         pendingPress?.work.cancel()
         pendingPress = nil
+        lastVolumeAt = DispatchTime(uptimeNanoseconds: 0)
+        lastVolumeKey = nil
     }
 
     /// Undo the level change so the next press is detectable again and the phone volume stays put.
