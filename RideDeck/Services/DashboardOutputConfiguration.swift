@@ -4,7 +4,9 @@ extension DashboardOutput {
     var zeeho: TailingDisplayProfile? {
         switch self {
         case .zeeho62: .zeeho62
-        case .zeehoSEPlus: .zeehoSEPlus
+        case .zeehoSEPlus, .qianjiang: .zeehoSEPlus
+        case .zeehoAE4i: .zeehoAE4i
+        case .zeehoAE5i: .zeehoAE5i
         case .zeehoAE2: .zeehoAE2
         default: nil
         }
@@ -17,7 +19,7 @@ extension DashboardOutput {
         default: nil
         }
     }
-    var instrument: Bool { pxc || zeeho != nil || ninebot != nil || self == .tailing }
+    var instrument: Bool { pxc || zeeho != nil || ninebot != nil || self == .tailing || self == .motorcycle || self == .zxmoto }
     func configure(_ config: inout ReceiverConfiguration, settings: VehicleOutputSettings) {
         let target = settings.outputAddress(for: self)
         let gateway = PxcConnection.gateway(for: config.address)
@@ -35,13 +37,20 @@ extension DashboardOutput {
         }
         if let zeeho {
             config.zeehoProfile = zeeho
-            config.zeehoAutomaticAddress = target.isEmpty
-            config.zeehoAddress = target
+            config.zeehoQianjiang = self == .qianjiang
+            config.zeehoAutomaticAddress = target.isEmpty && !config.zeehoQianjiang
+            config.zeehoAddress = config.zeehoQianjiang && target.isEmpty ? gateway : target
             if self == .zeehoSEPlus {
                 config.zeehoFrameRate = settings.zeehoFrameRate
                 config.zeehoVideoMode = settings.zeehoVideoMode
             }
         }
+        if self == .motorcycle {
+            config.motorcycleProfile = settings.projectionModel?.motorcycle
+            config.motorcycleAddress = target.isEmpty ? gateway : target
+            config.motorcyclePeripheral = settings.instrumentPeripheral
+        }
+        if self == .zxmoto { config.zxmotoAddress = target.isEmpty ? gateway : target }
         if let ninebot {
             config.ninebotMode = ninebot
             config.ninebotAddress = target.isEmpty ? gateway : target

@@ -59,7 +59,7 @@ jobs:
 
       - name: 测试车辆型号、自动输出、设置迁移与 Wi-Fi 绑定保护
         run: |
-          xcrun swiftc RideDeck/Models/Models.swift RideDeck/Models/VehicleModelCatalog.swift \
+          xcrun swiftc RideDeck/Models/Models.swift RideDeck/Models/VehicleModelCatalog.swift RideDeck/Models/MotorcycleProfile.swift \
             RideDeck/Services/DashboardOutput.swift RideDeck/Services/CarPlayCore/Instrument/CfmotoProfile.swift \
             RideDeck/Services/CarPlayCore/CarPlayControls.swift RideDeck/Services/CarPlayCore/Core/Localization.swift \
             Tools/VehicleModelSmoke.swift -o /tmp/ridedeck-model-smoke

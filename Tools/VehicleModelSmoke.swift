@@ -22,6 +22,34 @@ struct VehicleModelSmoke {
             precondition(reloaded == vehicle)
         }
 
+        let importedProfiles = Set(models.compactMap(\.motorcycle))
+        precondition(importedProfiles == Set(MotorcycleProfile.allCases))
+        for preset in models {
+            if let profile = preset.motorcycle {
+                precondition((profile.transport == .easyConn) == preset.output.pxc)
+                precondition((profile.transport != .easyConn) == (preset.output == .motorcycle))
+                precondition((320...2048).contains(profile.width) && (320...2048).contains(profile.height))
+            }
+        }
+        func model(_ id: String) -> VehicleModelPreset { models.first { $0.id == id }! }
+        let la = model("sundiro-ns150la-2026").initialPXCProfile!
+        precondition(la.width == 896 && la.height == 768 && la.pxcVariant == .ns150la)
+        let rt = model("cyclone-rt150e").initialPXCProfile!
+        precondition(rt.width == 480 && rt.height == 720 && rt.fps == 24 && rt.pxcVariant == .ns125la)
+        let scoped = rt.scoped(to: UUID(), variant: 0, modelID: "cyclone-rt150e")
+        precondition(scoped.packageOverride == rt.packageOverride && scoped.discoversEasyConn && scoped.pxcVariant == rt.pxcVariant)
+        precondition(model("sundiro-ns125la-abs").needsCarPlayAudio && model("cyclone-rt150e").needsCarPlayAudio)
+        precondition(model("sundiro-ns150gx-2025").initialPXCProfile?.pxcVariant == .ns150gx25)
+        precondition(model("sundiro-ns150gx-2026").initialPXCProfile == nil)
+        precondition(model("kove-625x").motorcycle?.transport == .yunmo)
+        precondition(model("kove-800x-travel23").initialPXCProfile?.pxcVariant == .yilianTravel)
+        precondition(model("kove-800x-travel24").motorcycle?.transport == .kove24)
+        precondition(model("kove-450rr-erya").motorcycle?.transport == .erya)
+        precondition(model("kove-450rr-h264").motorcycle?.transport == .kove450RRH264)
+        precondition(model("qianjiang-sai450").output == .qianjiang && model("qianjiang-600rs").initialPXCProfile?.pxcVariant == .qj600RS)
+        precondition(model("zhangxue-500rr-2025").output == .zxmoto && model("zhangxue-500rr-2026").defaultAddress == "192.168.21.1")
+        precondition(!models.contains { $0.title.contains("NS125LA CBS") })
+
         let aura = models.first { $0.id == "cfmoto-150aura" }!
         let other = models.first { $0.id != aura.id }!
         precondition(VehicleModelCatalog.suggestedName(current: "", previousModel: nil, nextModel: aura) == "150AURA")

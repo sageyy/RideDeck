@@ -18,6 +18,14 @@ enum VehicleBrand: String, Codable, CaseIterable {
     case ninebot
     case zeeho
     case tailg
+    case benelli
+    case voge
+    case zontes
+    case qianjiang
+    case kove
+    case morini
+    case shouqu
+    case cyclone
     case other
 
     var displayName: String {
@@ -29,6 +37,14 @@ enum VehicleBrand: String, Codable, CaseIterable {
         case .ninebot: return "九号 Ninebot"
         case .zeeho: return "极核 ZEEHO"
         case .tailg: return "台铃 TAILG"
+        case .benelli: return "贝纳利"
+        case .voge: return "无极"
+        case .zontes: return "升仕"
+        case .qianjiang: return "钱江"
+        case .kove: return "凯越"
+        case .morini: return "摩托莫里尼"
+        case .shouqu: return "首驱"
+        case .cyclone: return "赛科龙"
         case .other: return "其他品牌"
         }
     }

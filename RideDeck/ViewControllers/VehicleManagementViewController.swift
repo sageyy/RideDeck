@@ -324,7 +324,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
     private func syncModelMenu() {
         modelChoices = VehicleModelCatalog.models(for: draft.resolvedBrand)
         let index = modelChoices.firstIndex { $0.id == draft.modelID }.map { $0 + 1 } ?? 0
-        modelMenu.replaceItems(["未指定型号"] + modelChoices.map(\.title), selectedIndex: index)
+        modelMenu.replaceItems(["未指定型号"] + modelChoices.map(\.selectionTitle), selectedIndex: index)
         modelMenu.isEnabled = !modelChoices.isEmpty
     }
 

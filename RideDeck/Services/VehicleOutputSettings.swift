@@ -19,6 +19,9 @@ final class VehicleOutputSettings {
     private let preferences: VehicleOutputPreferenceStore
     private let frozen: [String: Any]?
     var vehicleID: UUID { vehicle.id }
+    var projectionModel: VehicleModelPreset? { vehicle.projectionModel }
+    var instrumentPeripheral: UUID? { vehicle.bluetoothIdentifier.flatMap(UUID.init(uuidString:)) }
+    var usesModelPXCProfile: Bool { projectionModel?.motorcycle?.transport == .easyConn }
 
     init(vehicle: Vehicle, preferences: VehicleOutputPreferenceStore = VehicleOutputPreferenceStore(), frozen: [String: Any]? = nil) {
         self.vehicle = vehicle
@@ -129,8 +132,11 @@ final class VehicleOutputSettings {
         return mode.title
     }
     func outputAddress(for mode: DashboardOutput) -> String {
-        if mode == .cfmoto { return cfmotoDashboardIP }
-        return string(forKey: "ridedeck.outputIP.\(mode.rawValue)") ?? mode.defaultIP
+        let presetAddress = projectionModel?.output == mode ? projectionModel?.defaultAddress : nil
+        let stored = mode == .cfmoto ? cfmotoDashboardIP : string(forKey: "ridedeck.outputIP.\(mode.rawValue)") ?? ""
+        if !stored.isEmpty { return stored }
+        if let presetAddress, !presetAddress.isEmpty { return presetAddress }
+        return mode.defaultIP
     }
     func setOutputAddress(_ address: String, for mode: DashboardOutput) {
         if mode == .cfmoto { cfmotoDashboardIP = address }
@@ -189,6 +195,9 @@ final class VehicleOutputSettings {
         let model = vehicle.projectionModel
         let profile: CfmotoProfile
         let variant: Int
+        if usesModelPXCProfile, let model, let preset = model.initialPXCProfile {
+            return preset.scoped(to: vehicleID, variant: 0, modelID: model.id)
+        }
         if output == .zhangxue {
             profile = model?.initialPXCProfile ?? .adaptiveZhangxue
             variant = 0

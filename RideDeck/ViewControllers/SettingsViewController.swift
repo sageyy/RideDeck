@@ -412,11 +412,19 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         }
         if mode.instrument || mode == .carLife || mode == .carLink {
             var rows: [SettingsRow] = [.field("仪表 / 接收端 IP", addressField, placeholder: mode == .carLink ? "必填" : "留空自动发现或使用网段 .1")]
-            if mode == .cfmoto { rows.append(.control("PXC 初始画布", pxcMenu)) }
+            if mode == .cfmoto, !store.usesModelPXCProfile { rows.append(.control("PXC 初始画布", pxcMenu)) }
             if mode == .zeehoSEPlus {
                 rows += [.control("极核画布", zeehoCanvasMenu), .control("输出帧率", zeehoFPSMenu), .control("视频模式", zeehoVideoMenu)]
             }
-            sections.append(SettingsSection(store.effectiveOutputTitle, footer: "仪表请停在手机互联界面，退出官方投屏。在车辆编辑页保存仪表 Wi-Fi 预设。", rows))
+            var hint = "仪表请停在手机互联界面，退出官方投屏。在车辆编辑页保存仪表 Wi-Fi 预设。"
+            if store.projectionModel?.experimental == true { hint += " 此车型预设为实验适配，兼容性取决于仪表固件。" }
+            if let model = store.projectionModel?.motorcycle {
+                if model.transport == .thinkerRide || model.transport == .kove24 { hint += " 请先扫描并绑定当前车辆的仪表蓝牙。" }
+                if model == .ns150la { hint += " 请连接 DIRECT-go-SDH- 开头的仪表热点。" }
+                if model == .sundiroNS125LA { hint += " 仅适用于 ABS 版 5 寸 TFT；请连接 DIRECT-LA- 开头的仪表热点。" }
+                if model == .zongshenRT150E { hint += " 请连接 ZS_ 开头的仪表热点，仪表停在二维码互联页。" }
+            }
+            sections.append(SettingsSection(store.effectiveOutputTitle, footer: hint, rows))
         }
         return sections
     }

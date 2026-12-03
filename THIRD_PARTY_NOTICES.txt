@@ -89,3 +89,22 @@ The browser receiver offers a link to this application's corresponding source.
 Ninebot, Tailing and Zeeho protocol and media adaptations originate in xmz28's Ninebot Pro iOS and CarWithin.
 Ninebot seven-inch uses KCP, copyright (c) 2017 Lin Wei, MIT; see LICENSES/KCP-LICENSE.txt.
 ANT BMS framing adapts lswlc33/maibms, copyright (c) 2026 lswlc33, MIT; see LICENSES/ANTBMS-LICENSE.txt.
+
+CarWithin instrument profile and transport update
+-------------------------------------------------
+Adapted from xmz28/CarWithin, revision 70c0ed5fde82f9d0710daa40875daf9fc0c05430:
+https://github.com/xmz28/CarWithin/tree/70c0ed5fde82f9d0710daa40875daf9fc0c05430
+The EasyConn, Shouqu, Yunmo, ThinkerRide, Erya/ITY, Kove and ZxMoto integrations
+are scoped to the selected instrument and vehicle in RideDeck. No captured
+phone identities or vehicle keys were imported.
+
+Yunmo/ThinkerRide adapt MOTO-HUB (vincenzobpt/MOTO-HUB, revision
+16b14b80065ef0a5d58af5c77cd4aa4965267df6), Copyright (C) 2026 Vincenzo
+Buonomano and contributors, AGPL-3.0-only. See LICENSES/MOTO-HUB-AGPL-3.0.txt.
+Kove24 adapts MapaX/KoveMirror, MIT. See LICENSES/KoveMirror-MIT.txt.
+Kove800XEY adapts xxjtong/carwithin-kove v1.0.7.3
+(e4c86510ca153a6c58661fb8ad434fca511242ac), AGPL-3.0-only.
+NS125LA wire facts: https://github.com/zs1211/ns125la-carwith (protocol
+notes); no source copied from that repository. Shouqu wire facts and sample
+layouts are described in upstream CarWithin THIRD_PARTY_NOTICES.txt; no
+original application assets, credentials or captured data are included.

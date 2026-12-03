@@ -35,6 +35,11 @@ struct ReceiverConfiguration {
     /// 留空表示自动取本机所在网段的网关（仪表热点一般是 .1）。
     var cfmotoAddress: String?
     var cfmotoProfile: CfmotoProfile?
+    var motorcycleProfile: MotorcycleProfile?
+    var motorcycleAddress: String?
+    var motorcyclePeripheral: UUID?
+    var zeehoQianjiang = false
+    var zxmotoAddress: String?
     var ninebotAddress: String?
     var ninebotMode: NinebotOutput.Mode = .fiveInch
     var tailingAddress: String?
@@ -168,6 +173,19 @@ struct ReceiverConfiguration {
                   !cfmotoAddress.hasSuffix(".0"), !cfmotoAddress.hasSuffix(".255") else {
                 throw ConfigurationError("请输入仪表真实的 IPv4 地址（不能用网段地址 .0 或广播地址 .255），留空则自动取网关 .1。")
             }
+        }
+        if let instrumentAddress = motorcycleAddress ?? zxmotoAddress {
+            var target = in_addr()
+            guard inet_pton(AF_INET, instrumentAddress, &target) == 1, instrumentAddress != address,
+                  !instrumentAddress.hasPrefix("127."), !instrumentAddress.hasPrefix("0."),
+                  !instrumentAddress.hasPrefix("169.254."), UInt32(bigEndian: target.s_addr) < 0xe0000000,
+                  !instrumentAddress.hasSuffix(".0"), !instrumentAddress.hasSuffix(".255") else {
+                throw ConfigurationError("请输入有效的仪表 IPv4 地址，或留空使用车型默认值。")
+            }
+        }
+        if let motorcycleProfile, (motorcycleProfile.transport == .thinkerRide || motorcycleProfile.transport == .kove24),
+           motorcyclePeripheral == nil {
+            throw ConfigurationError("请先在车辆编辑页扫描并绑定这辆车的仪表蓝牙，再启动 CarPlay。")
         }
         if let ninebotAddress {
             var target = in_addr()

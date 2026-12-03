@@ -73,6 +73,10 @@ final class NativeReceiver {
     var onZeehoState: ((String) -> Void)?
     private let ninebot = NinebotOutput()
     var onNinebotState: ((String) -> Void)?
+    private var motorcycleOutput: MotorcycleOutput?
+    private var koveTouringOutput: KoveOutput?
+    private var koveEYOutput: Kove800XEYOutput?
+    private var zxMotoOutput: ZxMotoOutput?
     private let cfmoto5 = CfmotoOutput(name: "cfmoto")
     var onCfmotoState: ((String) -> Void)?
     /// Main thread: the dashboard reported its native media size during PXC handshake.
@@ -152,7 +156,7 @@ final class NativeReceiver {
                 } else {
                     self.zeeho.start(localAddress: configuration.address,
                         targetAddress: configuration.zeehoAutomaticAddress ? "" : target,
-                        profile: configuration.zeehoProfile, frameRate: configuration.zeehoFrameRate,
+                        profile: configuration.zeehoProfile, qianjiang: configuration.zeehoQianjiang, frameRate: configuration.zeehoFrameRate,
                         videoMode: configuration.zeehoVideoMode,
                         sourceSize: InstrumentFrameSize(width: configuration.width, height: configuration.height), phone: phone,
                         onState: { [weak self] in self?.onZeehoState?($0) }, onLink: instrumentLink,
@@ -160,9 +164,9 @@ final class NativeReceiver {
                         requestKeyframe: { [weak self] in self?.requestKeyFrame(reason: CWL("极核解码恢复")) })
                 }
             }
-            if let profile = configuration.cfmotoProfile,
-               let target = configuration.cfmotoAddress.flatMap({ $0.isEmpty ? nil : $0 })
-                   ?? PxcConnection.gateway(for: configuration.address) {
+            if let profile = configuration.cfmotoProfile {
+                let target = configuration.cfmotoAddress ?? (profile.discoversEasyConn && !profile.pxcVariant.skipsEasyConnDiscovery
+                    ? "" : PxcConnection.gateway(for: configuration.address) ?? "")
                 let output = self.cfmoto5
                 let phone = configuration.tailingPhoneInfo ?? TailingPhoneInfo(package: Bundle.main.bundleIdentifier ?? "CarWithin",
                     versionCode: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0,
@@ -188,6 +192,52 @@ final class NativeReceiver {
                                  guard let self else { return }
                                  DispatchQueue.main.async { self.onRawProtocolFrame?(text) }
                              })
+            }
+            let transportGeneration = self.generation
+            let onTransportLink: (Bool) -> Void = { [weak self] connected in
+                self?.queue.async { [weak self] in
+                    guard let self, !self.stopping, self.generation == transportGeneration else { return }
+                    instrumentLink(connected)
+                }
+            }
+            let onTransportFailure: () -> Void = { [weak self] in
+                self?.queue.async { [weak self] in
+                    guard let self, !self.stopping, self.generation == transportGeneration else { return }
+                    DispatchQueue.main.async { self.onCfmotoConnectionFailed?() }
+                }
+            }
+            let transportState: (String) -> Void = { [weak self] in self?.onCfmotoState?($0) }
+            let transportLog: (String) -> Void = { [weak self] in self?.log($0) }
+            let keyframe: () -> Void = { [weak self] in self?.requestKeyFrame(reason: "仪表解码恢复") }
+            if let profile = configuration.motorcycleProfile, let target = configuration.motorcycleAddress {
+                switch profile.transport {
+                case .kove800XEY:
+                    let output = Kove800XEYOutput(); self.koveEYOutput = output
+                    output.start(targetAddress: target, width: profile.width, height: profile.height,
+                        onState: transportState, onLog: transportLog, requestKeyframe: keyframe,
+                        onLink: onTransportLink, onFailure: onTransportFailure)
+                case .kove24:
+                    if let device = configuration.motorcyclePeripheral {
+                        let output = KoveOutput(); self.koveTouringOutput = output
+                        output.start(localAddress: configuration.address, dashboardAddress: target, device: device,
+                            profile: Kove800XProfile(topPadding: 110), onState: transportState, onLog: transportLog,
+                            onControl: { [weak self] in self?.press($0) }, requestKeyframe: keyframe,
+                            onLink: onTransportLink, onFailure: onTransportFailure)
+                    }
+                case .easyConn: break // Routed by the existing PXC output above.
+                case .erya, .kove450RRH264, .shouqu, .yunmo, .thinkerRide:
+                    let output = MotorcycleOutput(name: "motorcycle"); self.motorcycleOutput = output
+                    output.start(localAddress: configuration.address, targetAddress: target,
+                        device: configuration.motorcyclePeripheral, profile: profile, onState: transportState,
+                        onLog: transportLog, requestKeyframe: keyframe, onLink: onTransportLink, onFailure: onTransportFailure)
+                }
+            }
+            if let target = configuration.zxmotoAddress {
+                let output = ZxMotoOutput(); self.zxMotoOutput = output
+                output.start(localAddress: configuration.address, targetAddress: target, port: 11111,
+                    sourceWidth: configuration.width, sourceHeight: configuration.height, performanceLog: false,
+                    onState: transportState, onLog: transportLog, requestKeyframe: keyframe,
+                    onLink: onTransportLink, onFailure: onTransportFailure)
             }
             if let target = configuration.ninebotAddress {
                 self.ninebot.start(localAddress: configuration.address, targetAddress: target, mode: configuration.ninebotMode,
@@ -426,6 +476,10 @@ final class NativeReceiver {
         zeeho62.stop()
         ninebot.stop()
         cfmoto5.stop()
+        motorcycleOutput?.stop(); motorcycleOutput = nil
+        koveTouringOutput?.stop(); koveTouringOutput = nil
+        koveEYOutput?.stop(); koveEYOutput = nil
+        zxMotoOutput?.stop(); zxMotoOutput = nil
         tailing.stop()
         carLink.stop()
         #if DEBUG
@@ -551,6 +605,10 @@ final class NativeReceiver {
                     }
                     if configuration.ninebotAddress != nil { self.ninebot.append(data, codec: codec, keyframe: keyframe) }
                     if configuration.cfmotoProfile != nil { self.cfmoto5.append(data, codec: codec, keyframe: keyframe) }
+                    self.motorcycleOutput?.append(data, codec: codec, keyframe: keyframe)
+                    self.koveTouringOutput?.append(data, codec: codec, keyframe: keyframe)
+                    self.koveEYOutput?.append(data, codec: codec, keyframe: keyframe)
+                    self.zxMotoOutput?.append(data, codec: codec, keyframe: keyframe)
                     if configuration.tailingAddress != nil { self.tailing.append(data, codec: codec) }
                     if configuration.carLifeEnabled { self.carLife.append(data, codec: codec) }
                     if configuration.carLinkRelayAddress != nil { self.carLink.append(data, codec: codec) }

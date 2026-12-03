@@ -9,14 +9,14 @@ final class ZeehoOutput {
 
     deinit { stop() }
 
-    func start(localAddress: String, targetAddress: String, profile: TailingDisplayProfile,
+    func start(localAddress: String, targetAddress: String, profile: TailingDisplayProfile, qianjiang: Bool = false,
                frameRate: ZeehoFrameRate = .fps25,
                videoMode: ZeehoVideoMode = .transcode, sourceSize: InstrumentFrameSize? = nil,
                phone: TailingPhoneInfo, onState: @escaping (String) -> Void, onLink: @escaping (Bool) -> Void,
                onLog: @escaping (String) -> Void, requestKeyframe: @escaping () -> Void) {
         stop()
         let next = Session(queue: queue, localAddress: localAddress, targetAddress: targetAddress,
-                           profile: profile, frameRate: frameRate, videoMode: videoMode,
+                           profile: profile, qianjiang: qianjiang, frameRate: frameRate, videoMode: videoMode,
                            sourceSize: sourceSize ?? profile.preferredSize, phone: phone,
                            onState: onState, onLink: onLink, onLog: onLog, requestKeyframe: requestKeyframe)
         session = next
@@ -81,7 +81,7 @@ final class ZeehoOutput {
         private var sentPicture = false
         private var status = ""
 
-        init(queue: DispatchQueue, localAddress: String, targetAddress: String, profile: TailingDisplayProfile,
+        init(queue: DispatchQueue, localAddress: String, targetAddress: String, profile: TailingDisplayProfile, qianjiang: Bool,
              frameRate: ZeehoFrameRate,
              videoMode: ZeehoVideoMode, sourceSize: InstrumentFrameSize,
              phone: TailingPhoneInfo, onState: @escaping (String) -> Void, onLink: @escaping (Bool) -> Void, onLog: @escaping (String) -> Void,
@@ -91,7 +91,7 @@ final class ZeehoOutput {
             self.sourceSize = sourceSize
             self.usesRelay = profile == .zeehoSEPlus && videoMode.effective(for: frameRate) == .relay
             self.connection = TailingConnection(localIP: localAddress, targetIP: targetAddress,
-                profile: profile, phone: phone, log: onLog)
+                profile: profile, phone: phone, qianjiang: qianjiang, log: onLog)
             self.onState = onState
             self.onLink = onLink
             self.onLog = onLog

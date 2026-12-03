@@ -1,5 +1,14 @@
 import Foundation
 
+enum PxcVariant: Equatable {
+    case standard, ns150la, ns125la, ns150gx25, yilianTravel, qj600RS
+
+    var packageName: String? { self == .ns125la || usesWakeProbe ? "com.sundirohonda.app" : nil }
+    var skipsEasyConnDiscovery: Bool { usesWakeProbe }
+    var usesWakeProbe: Bool { self == .ns150la || self == .ns150gx25 }
+    var respondsToEveryPull: Bool { usesWakeProbe }
+}
+
 /// 春风仪表（HUName 形如 CFMOTO-xxxxxx）的输出规格。
 /// 仪表原生像素：5 寸 800×386，6.2 寸 1024×515；H.264 4:2:0 要求偶数，
 /// 1024×515 按 1024×516 编码，协议里回给仪表的就是实际编码尺寸。
@@ -11,6 +20,16 @@ struct CfmotoProfile: Equatable {
     let label: String
     /// 协商尺寸的持久化前缀；春风与张雪各自记住自己的仪表尺寸。
     let storageKey: String
+    let discoversEasyConn: Bool
+    let pxcVariant: PxcVariant
+    let packageOverride: String?
+
+    init(width: Int, height: Int, fps: Int, bitrate: Int, label: String, storageKey: String = "easyconn",
+         discoversEasyConn: Bool = false, pxcVariant: PxcVariant = .standard, packageOverride: String? = nil) {
+        self.width = width; self.height = height; self.fps = fps; self.bitrate = bitrate
+        self.label = label; self.storageKey = storageKey; self.discoversEasyConn = discoversEasyConn
+        self.pxcVariant = pxcVariant; self.packageOverride = packageOverride
+    }
 
     static let fiveInch = CfmotoProfile(width: 800, height: 386, fps: 30, bitrate: 3_500_000, label: "春风 5 寸", storageKey: "cfmoto")
     static let sixInch = CfmotoProfile(width: 1024, height: 515, fps: 30, bitrate: 4_500_000, label: "春风 6.2 寸", storageKey: "cfmoto")
@@ -37,7 +56,8 @@ struct CfmotoProfile: Equatable {
     func scoped(to vehicleID: UUID, variant: Int, modelID: String? = nil) -> CfmotoProfile {
         let modelKey = modelID.map { "\($0)." } ?? ""
         return CfmotoProfile(width: width, height: height, fps: fps, bitrate: bitrate, label: label,
-                             storageKey: "ridedeck.pxc.\(vehicleID.uuidString).\(storageKey).\(modelKey)\(variant).")
+                             storageKey: "ridedeck.pxc.\(vehicleID.uuidString).\(storageKey).\(modelKey)\(variant).",
+                             discoversEasyConn: discoversEasyConn, pxcVariant: pxcVariant, packageOverride: packageOverride)
     }
 
     var defaultEncodingSize: (width: Int, height: Int) { (encodeWidth, encodeHeight) }

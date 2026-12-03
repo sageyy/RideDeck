@@ -1,7 +1,7 @@
 import Foundation
 
 enum DashboardOutput: Int, CaseIterable {
-    case automatic, browser, cfmoto, zhangxue, carLife, airPlay, ninebot43, ninebot5, ninebot7, tailing, zeeho62, zeehoSEPlus, zeehoAE2, carLink, phone
+    case automatic, browser, cfmoto, zhangxue, carLife, airPlay, ninebot43, ninebot5, ninebot7, tailing, zeeho62, zeehoSEPlus, zeehoAE2, carLink, phone, motorcycle, qianjiang, zeehoAE4i, zeehoAE5i, zxmoto
 
     var title: String {
         switch self {
@@ -20,6 +20,11 @@ enum DashboardOutput: Int, CaseIterable {
         case .zeehoAE2: "极核 AE2 Pro 5 寸"
         case .carLink: "CarLink Relay（实验）"
         case .phone: "仅本机"
+        case .motorcycle: "车型专用仪表"
+        case .qianjiang: "钱江赛 450 / 骁 650"
+        case .zeehoAE4i: "极核 AE4i Pro+"
+        case .zeehoAE5i: "极核 AE5i Pro"
+        case .zxmoto: "张雪 500RR 专用协议"
         }
     }
 

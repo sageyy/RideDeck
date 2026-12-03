@@ -103,7 +103,10 @@ final class CfmotoOutput {
             self.encodeHeight = profile.pxcHeight
             self.bitrate = profile.bitrate
             self.connection = PxcConnection(localIP: localAddress, targetIP: targetAddress,
-                                            phone: phone, dashboard: profile.label, log: onLog,
+                                            phone: phone, dashboard: profile.label,
+                                            identityProvider: profile.pxcVariant == .ns150la ? NS150LAIdentity.load : TailingIdentity.load,
+                                            discoversEasyConn: profile.discoversEasyConn, variant: profile.pxcVariant,
+                                            packageOverride: profile.packageOverride, log: onLog,
                                             onControlEvent: { request in
                                                 onKeyEvent(HandlebarKeyEvent(command: request.command,
                                                                              identifier: request.identifier,
@@ -148,23 +151,36 @@ final class CfmotoOutput {
                     report("仪表已连接，等待 CarPlay 画面…")
                     var first = true
                     var nextFrame = ProcessInfo.processInfo.systemUptime
+                    let emptyReplies = profile.pxcVariant.respondsToEveryPull
+                    let interval = 1 / Double(profile.discoversEasyConn ? min(profile.fps, size.fps) : profile.fps)
                     while active {
                         try connection.checkHealth()
                         let ready = queue.sync { latest != nil }
-                        if !ready { Thread.sleep(forTimeInterval: 0.05); continue }
                         let remaining = nextFrame - ProcessInfo.processInfo.systemUptime
-                        if remaining > 0 { Thread.sleep(forTimeInterval: min(remaining, 0.04)); continue }
-                        guard connection.waitForH264Request() else {
-                            report("等待仪表拉帧 · 链路保持中")
-                            continue
+                        if emptyReplies {
+                            guard try connection.waitForH264Request() else { continue }
+                            if !ready || remaining > 0 {
+                                try connection.sendEmptyFrame()
+                                continue
+                            }
+                        } else {
+                            if !ready || remaining > 0 {
+                                Thread.sleep(forTimeInterval: ready ? min(remaining, 0.04) : 0.05)
+                                continue
+                            }
+                            guard try connection.waitForH264Request() else {
+                                report("等待仪表拉帧 · 链路保持中")
+                                continue
+                            }
                         }
-                        nextFrame = ProcessInfo.processInfo.systemUptime + 1.0 / Double(profile.fps)
+                        nextFrame = ProcessInfo.processInfo.systemUptime + interval
                         guard active else { break }
                         let result = queue.sync { () -> H264EncodedFrame? in
                             guard active, let image = latest else { return nil }
                             return encode(image, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: first)
                         }
                         guard let result else {
+                            if emptyReplies { try connection.sendEmptyFrame(); continue }
                             // 仪表已经拉帧，这里保留请求，等一帧可编码画面用关键帧补上。
                             var recovered: H264EncodedFrame?
                             for _ in 0..<20 where active && recovered == nil {
@@ -175,12 +191,12 @@ final class CfmotoOutput {
                                 }
                             }
                             guard let recovered else { throw TailingError.timeout("等待 H.264 编码画面") }
-                            guard connection.sendH264(recovered.data) else { continue }
+                            guard try connection.sendH264(recovered.data, keyframe: recovered.isKeyframe) else { continue }
                             first = false
                             report("正在投屏 · \(profile.title) · H.264")
                             continue
                         }
-                        guard connection.sendH264(result.data) else { continue }
+                        guard try connection.sendH264(result.data, keyframe: result.isKeyframe) else { continue }
                         first = false
                         report("正在投屏 · \(profile.title) · H.264")
                     }

@@ -92,6 +92,8 @@ enum TailingDisplayProfile: Equatable, Sendable {
     case zeeho62
     case zeehoSEPlus
     case zeehoAE2
+    case zeehoAE4i
+    case zeehoAE5i
 
     var isZeeho: Bool { self != .tailing43 }
 
@@ -101,6 +103,8 @@ enum TailingDisplayProfile: Equatable, Sendable {
         case .tailing43: return InstrumentFrameSize(width: 480, height: 272)
         case .zeeho62, .zeehoAE2: return InstrumentFrameSize(width: 1024, height: 480)
         case .zeehoSEPlus: return InstrumentFrameSize(width: 800, height: 480)
+        case .zeehoAE4i: return InstrumentFrameSize(width: 2048, height: 968)
+        case .zeehoAE5i: return InstrumentFrameSize(width: 1024, height: 600)
         }
     }
 
@@ -114,6 +118,11 @@ enum TailingDisplayProfile: Equatable, Sendable {
         case .zeehoAE2:
             guard (240...1920).contains(reported.width), (240...1080).contains(reported.height) else { return nil }
             return InstrumentFrameSize(width: reported.width & ~1, height: reported.height & ~1)
+        case .zeehoAE4i, .zeehoAE5i:
+            guard (1024...2048).contains(reported.width), (480...1080).contains(reported.height),
+                  reported.width >= reported.height, reported.width.isMultiple(of: 2),
+                  reported.height.isMultiple(of: 2) else { return nil }
+            return reported
         case .zeehoSEPlus:
             // Use the PXC media dimensions verbatim. Bound pixel-buffer allocations and
             // require even dimensions for the encoder's 4:2:0 chroma format.

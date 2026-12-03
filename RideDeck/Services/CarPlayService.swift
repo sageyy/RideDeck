@@ -259,6 +259,7 @@ final class CarPlayService {
             config.oemIconPNG = Self.vehicleButtonIcon; config.oemIconLabel = "RideDeck"
             let route = outputSettings.audioRouteIndex
             config.audioEnabled = outputSettings.carPlayAudioEnabled && route != 1 && !mode.instrument && mode != .airPlay && mode != .carLife
+            if mode == .cfmoto, outputSettings.projectionModel?.needsCarPlayAudio == true { config.audioEnabled = true }
             config.browserAudio = config.audioEnabled && route == 2 && mode == .browser
             mode.configure(&config, settings: outputSettings)
             if mode.instrument, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
@@ -395,7 +396,7 @@ final class CarPlayService {
         if mode == .browser { receiver.onVideoOutputState = output }
         receiver.onCfmotoConnectionFailed = { [weak self] in
             guard self?.attempt == token else { return }
-            self?.recover("仪表 PXC 链路已断开")
+            self?.recover("仪表投屏链路已断开")
         }
         receiver.onCfmotoMediaSize = { [weak self] width, height in
             guard let self, self.attempt == token else { return }
@@ -496,8 +497,12 @@ final class CarPlayService {
         if mode.pxc {
             let profile = outputSettings.pxcProfile(for: mode)
             let size = profile.negotiatedDisplaySize() ?? profile.defaultEncodingSize
-            return (size.width, size.height, profile.fps, .h264)
+            return (size.width, size.height, max(30, profile.fps), .h264)
         }
+        if mode == .motorcycle, let profile = outputSettings.projectionModel?.motorcycle {
+            return (profile.width, profile.height, 30, .h264)
+        }
+        if mode == .zxmoto || mode == .qianjiang { return (800, 400, 30, .h264) }
         if let profile = mode.zeeho {
             if profile == .zeehoSEPlus {
                 let size = outputSettings.zeehoCanvas.size
