@@ -8,7 +8,9 @@ enum RideSharing {
     static func choosePrivacy(for format: Format, record: RideRecord, from host: UIViewController, anchor: UIView) {
         guard !record.track.isEmpty else { notice("这次骑行没有可分享的 GPS 轨迹。", on: host); return }
         let alert = UIAlertController(title: format == .gpx ? "导出 GPX 线路" : "分享线路图片",
-                                      message: "推荐隐藏起点和终点周围 500 米内的轨迹。GPX 可在支持该格式的导航 App 中导入。",
+                                      message: format == .gpx
+                                        ? "推荐隐藏起终点周围 500 米内的轨迹。GPX 可在支持该格式的导航 App 中导入。"
+                                        : "推荐隐藏起终点周围 500 米内的轨迹。道路底图可能需要联网加载，骑行统计仍按全程显示。",
                                       preferredStyle: .actionSheet)
         alert.addAction(UIAlertAction(title: "隐藏起终点附近（推荐）", style: .default) { [weak host, weak anchor] _ in
             guard let host, let anchor else { return }
@@ -29,7 +31,7 @@ enum RideSharing {
             return
         }
         if format == .picture {
-            share([picture(segments, record: record, masked: masking)], from: host, anchor: anchor)
+            RidePosterExport.begin(segments: segments, record: record, masked: masking, from: host, anchor: anchor)
             return
         }
         guard let data = RideRoute.gpx(segments) else { return }
@@ -53,26 +55,6 @@ enum RideSharing {
         activity.popoverPresentationController?.sourceView = anchor
         activity.popoverPresentationController?.sourceRect = anchor.bounds
         host.present(activity, animated: true)
-    }
-
-    private static func picture(_ segments: [[TrackPoint]], record: RideRecord, masked: Bool) -> UIImage {
-        let size = CGSize(width: 560, height: 660)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 2
-        return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            UIColor(red: 0.07, green: 0.10, blue: 0.13, alpha: 1).setFill()
-            context.fill(CGRect(origin: .zero, size: size))
-            func text(_ title: String, x: CGFloat, y: CGFloat, size: CGFloat, weight: UIFont.Weight, color: UIColor = .white) {
-                (title as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.foregroundColor: color, .font: UIFont.systemFont(ofSize: size, weight: weight)])
-            }
-            text("RideDeck", x: 30, y: 28, size: 31, weight: .heavy)
-            text(masked ? "骑行线路 · 已隐藏起终点附近" : "骑行线路", x: 30, y: 77, size: 22, weight: .semibold, color: .lightGray)
-            RideTraceView.draw(segments: segments, in: CGRect(x: 30, y: 126, width: 500, height: 398),
-                               insets: UIEdgeInsets(top: 23, left: 23, bottom: 23, right: 23),
-                               line: .systemOrange, guide: UIColor.white.withAlphaComponent(0.12))
-            text("\(String(format: "%.1f", record.distance)) km     \(record.durationMinutes) min", x: 30, y: 554, size: 30, weight: .bold)
-            text("本次骑行统计 · 示意轨迹，不含道路底图", x: 30, y: 604, size: 18, weight: .medium, color: .lightGray)
-        }
     }
 
     static func navigate(to point: TrackPoint, name: String, from host: UIViewController, anchor: UIView) {

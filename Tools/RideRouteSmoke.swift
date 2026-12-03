@@ -35,6 +35,28 @@ struct RideRouteSmoke {
         let oldData = try JSONEncoder().encode(record)
         let old = try JSONDecoder().decode(RideRecord.self, from: oldData)
         precondition(old.markers == nil && old.track[0].segmentStart == nil)
+        precondition(old.elevationLoss == nil && old.track[0].altitudeValid == nil)
+        var totals = RideElevationTotals()
+        totals.observe(120); totals.observe(140); totals.observe(130)
+        totals.breakSegment()
+        totals.observe(850); totals.observe(840)
+        totals.observe(nil); totals.observe(800)
+        precondition(totals.gain == 20 && totals.loss == 20, "累计爬升和下降不能跨段或使用无效海拔")
+        var heights = track
+        heights[0].altitude = 130
+        heights[1].altitude = 120
+        heights[2].altitude = 0
+        heights[2].altitudeValid = false
+        heights[3].altitude = 480
+        heights[4].altitude = 470
+        heights[5].altitude = 500
+        record.track = heights
+        precondition(record.descent?.meters == 20 && record.descent?.estimated == true, "旧记录只能由有效的连续轨迹估算下降")
+        record.elevationLoss = 45
+        precondition(record.descent?.meters == 45 && record.descent?.estimated == false)
+        record.elevationLossIsEstimated = true
+        precondition(record.descent?.estimated == true, "从旧版草稿继续时不能丢失估算标记")
+        record.elevationLossIsEstimated = nil
         record.markers = [RideMarker(point: track[2])]
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -62,6 +84,6 @@ struct RideRouteSmoke {
         precondition(care.load(a).oilRemainingKm == 600)
         precondition(care.load(a).recentFuelConsumption == 2.5)
         precondition(care.load(b).latestOdometer == nil)
-        print("骑行草稿、停留、GPX 隐私与分车手账测试通过")
+        print("骑行草稿、海拔变化、停留、GPX 隐私与分车手账测试通过")
     }
 }

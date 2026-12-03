@@ -261,6 +261,8 @@ struct TrackPoint: Codable, Equatable {
     var timestamp: Date
     /// 暂停、GPS 中断或恢复后开始一段新轨迹；旧版记录没有这个字段。
     var segmentStart: Bool? = nil
+    /// 旧记录没有垂直精度信息；新记录会排除无效海拔。
+    var altitudeValid: Bool? = nil
 }
 
 enum RideMarkerKind: String, Codable, CaseIterable {
@@ -315,6 +317,8 @@ struct RideRecord: Identifiable, Codable, Equatable {
     var altitudes: [Double]
     var track: [TrackPoint]
     var markers: [RideMarker]? = nil
+    var elevationLoss: Double? = nil
+    var elevationLossIsEstimated: Bool? = nil
 
     var formattedDate: String {
         let formatter = DateFormatter()

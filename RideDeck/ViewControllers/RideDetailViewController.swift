@@ -220,6 +220,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         let maxGLabel = makeDataValueLabel()
         let maxAltitudeLabel = makeDataValueLabel()
         let gainLabel = makeDataValueLabel()
+        let lossLabel = makeDataValueLabel()
 
         let rows: [UIView] = [
             dataRow(icon: "clock", title: "累计行驶时间", value: durationLabel, unit: "min"),
@@ -228,7 +229,8 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
             leanRow(),
             dataRow(icon: "waveform.path.ecg", title: "最大 G 值", value: maxGLabel, unit: "g"),
             dataRow(icon: "mountain.2.fill", title: "最高海拔", value: maxAltitudeLabel, unit: "m"),
-            dataRow(icon: "mountain.2", title: "累计爬升", value: gainLabel, unit: "m")
+            dataRow(icon: "mountain.2", title: "累计爬升", value: gainLabel, unit: "m"),
+            dataRow(icon: "arrow.down.right", title: "累计下降", value: lossLabel, unit: "m")
         ]
         let dataStack = UIStackView()
         dataStack.axis = .vertical
@@ -418,7 +420,8 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
             String(format: "%.1f", record.maxSpeed),
             String(format: "%.2f", record.maxG),
             "\(Int(record.maxAltitude.rounded()))",
-            "+\(Int(record.elevationGain.rounded()))"
+            "+\(Int(record.elevationGain.rounded()))",
+            descentText
         ]
         zip(dataValueLabels, values).forEach { $0.0.text = $0.1 }
 
@@ -576,6 +579,10 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         RideSharing.present(alert, from: self, anchor: sender)
     }
 
+    private var descentText: String {
+        record.descent.map { "\($0.estimated ? "≈" : "")\(String(format: "%.0f", $0.meters))" } ?? "—"
+    }
+
     private func shareText(from anchor: UIView) {
         let summary = """
         RideDeck 骑行数据
@@ -588,6 +595,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         最大 G 值：\(String(format: "%.2f", record.maxG)) g
         最高海拔：\(Int(record.maxAltitude.rounded())) m
         累计爬升：\(Int(record.elevationGain.rounded())) m
+        累计下降：\(descentText) m
         """
         RideSharing.share([summary], from: self, anchor: anchor)
     }
@@ -633,7 +641,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
         // 与原型一致：时间/速度绿，倾角/G 橙，海拔/爬升蓝。
         let dataColors: [UIColor] = [theme.green, theme.green, theme.green,
-                                     theme.orange, theme.blue, theme.blue]
+                                     theme.orange, theme.blue, theme.blue, theme.blue]
         zip(dataValueLabels, dataColors).forEach { $0.0.textColor = $0.1 }
         maxLeanLabel.textColor = theme.orange
         leftLeanLabel.textColor = theme.orange

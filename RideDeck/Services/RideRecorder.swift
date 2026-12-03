@@ -27,8 +27,8 @@ final class RideRecorder {
     private var speedSeries: [Double] = []
     private var altitudeSeries: [Double] = []
     private var totalDistanceMeters = 0.0
-    private var elevationGain = 0.0
-    private var lastAltitude: Double?
+    private var elevation = RideElevationTotals()
+    private var elevationLossIsEstimated = false
     private var maxSpeed = 0.0
     private var maxLean = 0.0
     private var maxLeftLean = 0.0
@@ -143,7 +143,9 @@ final class RideRecorder {
         snapshot.elapsed = draft.duration
         speedSeries = draft.speeds
         altitudeSeries = draft.altitudes
-        elevationGain = draft.elevationGain
+        let descent = draft.descent
+        elevation = RideElevationTotals(gain: draft.elevationGain, loss: descent?.meters)
+        elevationLossIsEstimated = descent?.estimated == true
         maxSpeed = draft.maxSpeed
         maxLean = draft.maxLean
         maxLeftLean = draft.maxLeftLean
@@ -218,9 +220,8 @@ final class RideRecorder {
         let speed = max(0, location.speed * 3.6)
         snapshot.speed = speed
         // GPS 海拔是绝对值；气压计只做相对高度参考，不能覆盖成 0m。
-        if location.verticalAccuracy >= 0 {
-            snapshot.altitude = location.altitude
-        }
+        let altitudeValid = location.verticalAccuracy >= 0 && location.altitude.isFinite
+        if altitudeValid { snapshot.altitude = location.altitude }
         snapshot.lean = TelemetryService.shared.lean
         guard snapshot.isRecording, !snapshot.isPaused else { publish(); return }
 
@@ -234,20 +235,16 @@ final class RideRecorder {
             else { totalDistanceMeters += max(0, location.distance(from: previous)) }
         }
         lastDistanceLocation = location
-        let altitude = location.altitude.isFinite ? location.altitude : 0
-        if location.verticalAccuracy >= 0 {
-            if let lastAltitude, altitude > lastAltitude { elevationGain += altitude - lastAltitude }
-            lastAltitude = altitude
-            maxAltitude = max(maxAltitude, altitude)
-        }
+        elevation.observe(altitudeValid ? location.altitude : nil)
+        if altitudeValid { maxAltitude = max(maxAltitude, location.altitude) }
         maxSpeed = max(maxSpeed, speed)
         snapshot.distance = totalDistanceMeters / 1000
 
         let enoughTime = lastTrackAt.map { location.timestamp.timeIntervalSince($0) >= 2 } ?? true
         if enoughTime {
             let point = TrackPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude,
-                                   altitude: altitude, speed: speed, timestamp: location.timestamp,
-                                   segmentStart: needsNewSegment ? true : nil)
+                                   altitude: altitudeValid ? location.altitude : 0, speed: speed, timestamp: location.timestamp,
+                                   segmentStart: needsNewSegment ? true : nil, altitudeValid: altitudeValid)
             track.append(point)
             needsNewSegment = false
             lastTrackAt = location.timestamp
@@ -284,7 +281,7 @@ final class RideRecorder {
     private func breakTrack() {
         lastTrackAt = nil
         lastDistanceLocation = nil
-        lastAltitude = nil
+        elevation.breakSegment()
         needsNewSegment = true
     }
 
@@ -313,9 +310,9 @@ final class RideRecorder {
         breakTrack()
         lastSampleAt = nil
         lastTick = nil
-        lastAltitude = nil
         totalDistanceMeters = 0
-        elevationGain = 0
+        elevation = RideElevationTotals()
+        elevationLossIsEstimated = false
         maxSpeed = 0
         maxLean = 0
         maxLeftLean = 0
@@ -348,10 +345,12 @@ final class RideRecorder {
                           maxRightLean: maxRightLean,
                           maxG: gPeak.maximum,
                           maxAltitude: maxAltitude,
-                          elevationGain: elevationGain,
+                          elevationGain: elevation.gain,
                           speeds: speedSeries.isEmpty ? [snapshot.speed] : speedSeries,
                           altitudes: altitudeSeries.isEmpty ? [snapshot.altitude] : altitudeSeries,
                           track: track,
-                          markers: markers.isEmpty ? nil : markers)
+                          markers: markers.isEmpty ? nil : markers,
+                          elevationLoss: elevation.loss,
+                          elevationLossIsEstimated: elevationLossIsEstimated ? true : nil)
     }
 }

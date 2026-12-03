@@ -55,7 +55,7 @@ enum RideRoute {
             xml += "<trkseg>"
             for point in segment {
                 xml += String(format: "<trkpt lat=\"%.7f\" lon=\"%.7f\">", locale: posix, point.latitude, point.longitude)
-                if point.altitude.isFinite { xml += String(format: "<ele>%.1f</ele>", locale: posix, point.altitude) }
+                if point.altitudeValid != false, point.altitude.isFinite { xml += String(format: "<ele>%.1f</ele>", locale: posix, point.altitude) }
                 xml += "</trkpt>"
             }
             xml += "</trkseg>"
@@ -97,6 +97,49 @@ enum RideRoute {
             commit()
         }
         return stops
+    }
+}
+
+/// 只累计同一段连续有效的海拔变化；不要把暂停、中断和丢失的海拔当成爬升或下降。
+struct RideElevationTotals {
+    private(set) var gain: Double
+    private(set) var loss: Double?
+    private var previous: Double?
+
+    init(gain: Double = 0, loss: Double? = nil) {
+        self.gain = gain
+        self.loss = loss
+    }
+
+    mutating func observe(_ altitude: Double?) {
+        guard let altitude, altitude.isFinite else { breakSegment(); return }
+        if let previous {
+            let change = altitude - previous
+            if change.isFinite {
+                gain += max(0, change)
+                loss = (loss ?? 0) + max(0, -change)
+            }
+        }
+        previous = altitude
+    }
+
+    mutating func breakSegment() { previous = nil }
+}
+
+extension RideRecord {
+    /// 旧版没保存累计下降。可用连续的 GPS 轨迹海拔估算，不能用起终点海拔差代替。
+    var descent: (meters: Double, estimated: Bool)? {
+        if let elevationLoss, elevationLoss.isFinite, elevationLoss >= 0 {
+            return (elevationLoss, elevationLossIsEstimated == true)
+        }
+        guard track.contains(where: { $0.altitudeValid == nil }) else { return nil }
+        var totals = RideElevationTotals()
+        for segment in RideRoute.segments(track) {
+            totals.breakSegment()
+            for point in segment { totals.observe(point.altitudeValid == false ? nil : point.altitude) }
+        }
+        guard let loss = totals.loss else { return nil }
+        return (loss, true)
     }
 }
 
