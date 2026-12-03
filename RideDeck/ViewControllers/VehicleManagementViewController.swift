@@ -144,7 +144,8 @@ final class VehicleManagementViewController: RDSettingsPageHost {
 /// 新增/编辑车辆页：字段、类别选择、相册图片与删除确认。
 final class VehicleEditViewController: RDSettingsPageHost,
                                        UIImagePickerControllerDelegate,
-                                       UINavigationControllerDelegate {
+                                       UINavigationControllerDelegate,
+                                       CLLocationManagerDelegate {
 
     private let isNew: Bool
     private var draft: Vehicle
@@ -164,7 +165,13 @@ final class VehicleEditViewController: RDSettingsPageHost,
     private var awaitingWiFiReturn = false
     private var awaitingBluetoothReturn = false
     private var readingWiFi = false
-    /// 本次绑定 Wi-Fi 已读取的次数，用于 0.5/1.2/2.0 秒的分级重试。
+    /// 读取 Wi-FI 名称专用的定位管理器：保留实例才能收到授权/精度变化回调（CarWithin 同样做法）。
+    private let wifiLocationManager = CLLocationManager()
+    private var awaitingWiFiPermission = false
+    /// 每次读取的代号，用于忽略过期回调与超时任务。
+    private var wifiFetchGeneration = 0
+    private var wifiTimeout: DispatchWorkItem?
+    /// 本次绑定 Wi-Fi 已读取的次数，用于 0.5/1.2 秒的分级重试。
     private var wifiReadAttempt = 0
     /// 是否已经为读取 Wi-Fi 名称请求过临时精确位置（每次进入绑定流程只请求一次）。
     private var requestedFullAccuracy = false
@@ -180,6 +187,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        wifiLocationManager.delegate = self
         nameField.text = draft.name
         noteField.text = draft.note
         wifiSSIDField.text = draft.wifiSSID
@@ -391,19 +399,20 @@ final class VehicleEditViewController: RDSettingsPageHost,
 
     /// 打开系统 Wi-Fi 列表；返回 App 时自动读取当前网络并提示输入密码。
     private func bindWiFiFromSystem() {
-        let manager = CLLocationManager()
-        let status = manager.authorizationStatus
-        let precise = manager.accuracyAuthorization != .reducedAccuracy
-        log("[Wi-Fi] 绑定请求：定位 \(describe(status))，\(precise ? "精确位置" : "大致位置")")
+        let status = wifiLocationManager.authorizationStatus
+        let precise = wifiLocationManager.accuracyAuthorization != .reducedAccuracy
+        let ip = ReceiverConfiguration.wifiIPv4Address() ?? "无"
+        log("[Wi-Fi] 绑定请求：定位 \(describe(status))，\(precise ? "精确位置" : "大致位置")，当前 Wi-Fi IP \(ip)")
         switch status {
         case .denied, .restricted:
             showWiFiManualAlert(title: "定位权限未开启",
                                 message: "读取当前 Wi-Fi 名称需要定位权限，iOS 14 起还要求“精确位置”。请到“设置 → 隐私与安全性 → 定位服务”允许 RideDeck，或直接手动填写 Wi-Fi 名称。")
             return
         case .notDetermined:
-            LocationService.shared.requestAuthorization()
+            awaitingWiFiPermission = true
+            wifiLocationManager.requestWhenInUseAuthorization()
             showAlert("需要定位权限",
-                      "允许定位后才能读取当前 Wi-Fi 名称；允许后请再点一次“绑定 Wi-Fi”，也可以直接手动填写。")
+                      "允许定位后才能读取当前 Wi-Fi 名称；允许后会自动打开 Wi-Fi 设置，也可以直接手动填写。")
             return
         default:
             break
@@ -411,6 +420,21 @@ final class VehicleEditViewController: RDSettingsPageHost,
         if !precise {
             log("[Wi-Fi] 定位仅“大致位置”，可能读不到 Wi-Fi 名称")
         }
+        awaitingWiFiReturn = true
+        wifiReadAttempt = 0
+        requestedFullAccuracy = false
+        openSystemSettings("App-Prefs:root=WIFI")
+    }
+
+    /// 用户刚允许定位：继续绑定流程，直接带去系统 Wi-Fi 列表（CarWithin 的授权回调同样续跑）。
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard awaitingWiFiPermission else { return }
+        awaitingWiFiPermission = false
+        guard manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways else {
+            log("[Wi-Fi] 用户未允许定位，改为手动填写")
+            return
+        }
+        log("[Wi-Fi] 定位权限已允许，继续打开 Wi-Fi 列表")
         awaitingWiFiReturn = true
         wifiReadAttempt = 0
         requestedFullAccuracy = false
@@ -452,19 +476,39 @@ final class VehicleEditViewController: RDSettingsPageHost,
         guard !readingWiFi else { return }
         readingWiFi = true
         wifiReadAttempt += 1
-        let manager = CLLocationManager()
-        let auth = manager.authorizationStatus
-        let precise = manager.accuracyAuthorization != .reducedAccuracy
+        wifiFetchGeneration += 1
+        let generation = wifiFetchGeneration
+        let auth = wifiLocationManager.authorizationStatus
+        let precise = wifiLocationManager.accuracyAuthorization != .reducedAccuracy
+        let ip = ReceiverConfiguration.wifiIPv4Address() ?? "无"
         if !precise, !requestedFullAccuracy,
            auth == .authorizedWhenInUse || auth == .authorizedAlways {
             requestedFullAccuracy = true
             log("[Wi-Fi] 请求临时精确定位，用于读取 Wi-Fi 名称")
-            LocationService.shared.requestTemporaryFullAccuracy(purposeKey: "WiFiName")
+            wifiLocationManager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "WiFiName") { [weak self] error in
+                if let error {
+                    self?.log("[Wi-Fi] 临时精确位置申请失败：\(error.localizedDescription)")
+                }
+            }
         }
-        log("[Wi-Fi] 第 \(wifiReadAttempt) 次读取当前网络（定位 \(describe(auth))，\(precise ? "精确位置" : "大致位置")）")
+        log("[Wi-Fi] 第 \(wifiReadAttempt) 次读取当前网络（定位 \(describe(auth))，\(precise ? "精确位置" : "大致位置")，Wi-Fi IP \(ip)）")
+
+        // fetchCurrent 偶尔不回调，4 秒超时兜底，避免一直停在“读取中”。
+        wifiTimeout?.cancel()
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self, self.wifiFetchGeneration == generation, self.readingWiFi else { return }
+            self.readingWiFi = false
+            self.log("[Wi-Fi] 读取超时：fetchCurrent 4 秒未回调")
+            self.finishWiFiReadFailure(auth: auth, precise: precise)
+        }
+        wifiTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: timeout)
+
         NEHotspotNetwork.fetchCurrent { [weak self] network in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.wifiFetchGeneration == generation else { return }
+                self.wifiTimeout?.cancel()
+                self.wifiTimeout = nil
                 self.readingWiFi = false
                 if let ssid = network?.ssid, !ssid.isEmpty {
                     self.awaitingWiFiReturn = false
@@ -477,18 +521,33 @@ final class VehicleEditViewController: RDSettingsPageHost,
                 }
                 let reason = self.wifiReadFailureReason(auth: auth, precise: precise)
                 self.log("[Wi-Fi] 第 \(self.wifiReadAttempt) 次读取为空：\(reason)")
-                // 刚从系统设置切回来时网络信息可能还没就绪，分级重试三次。
+                // 刚从系统设置切回来时网络信息可能还没就绪，分级重试两次。
                 if self.awaitingWiFiReturn, self.wifiReadAttempt < 3 {
-                    let delay = [0.5, 1.2, 2.0][min(self.wifiReadAttempt - 1, 2)]
+                    let delay = [0.5, 1.2][min(self.wifiReadAttempt - 1, 1)]
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                         self?.readCurrentWiFi()
                     }
                     return
                 }
-                self.awaitingWiFiReturn = false
-                self.wifiReadAttempt = 0
-                self.showWiFiManualAlert(title: "未读取到 Wi-Fi 名称", message: reason)
+                self.finishWiFiReadFailure(auth: auth, precise: precise)
             }
+        }
+    }
+
+    /// 读取失败：先回填上次使用的仪表 Wi-Fi（CarWithin 的 prefillRememberedInstrumentWiFi），再给出手动入口。
+    private func finishWiFiReadFailure(auth: CLAuthorizationStatus, precise: Bool) {
+        awaitingWiFiReturn = false
+        wifiReadAttempt = 0
+        let reason = wifiReadFailureReason(auth: auth, precise: precise)
+        let remembered = (wifiSSIDField.text?.isEmpty == false ? wifiSSIDField.text : draft.wifiSSID) ?? ""
+        if !remembered.isEmpty {
+            wifiSSIDField.text = remembered
+            draft.wifiSSID = remembered
+            log("[Wi-Fi] 已回填上次使用的仪表 Wi-Fi：\(remembered)")
+            showWiFiManualAlert(title: "未读取到 Wi-Fi 名称",
+                                message: reason + "\n\n已填入上次使用的“\(remembered)”，请确认密码后保存。")
+        } else {
+            showWiFiManualAlert(title: "未读取到 Wi-Fi 名称", message: reason)
         }
     }
 
@@ -504,7 +563,10 @@ final class VehicleEditViewController: RDSettingsPageHost,
         if !precise {
             return "定位只有“大致位置”，iOS 不允许读取 Wi-Fi 名称。请在定位设置里打开“精确位置”，或手动填写。"
         }
-        return "手机可能没有连上 Wi-Fi，或当前签名缺少 Wi-Fi 信息权限（Access WiFi Information）。请确认已连上仪表热点，或手动填写。"
+        if let ip = ReceiverConfiguration.wifiIPv4Address() {
+            return "手机已连上 Wi-Fi（\(ip)），但系统没有返回名称：当前安装包的签名缺少 Wi-Fi 信息权限（Access WiFi Information）。重新签名时勾选该能力即可自动读取，现在请手动填写。"
+        }
+        return "手机当前没有 Wi-Fi 地址。请先在系统设置连上仪表热点，或手动填写名称。"
     }
 
     /// 读不到名称时的兜底：允许手动填写，或去开启精确定位后重试。
