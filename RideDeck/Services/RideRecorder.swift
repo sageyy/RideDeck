@@ -24,7 +24,7 @@ final class RideRecorder {
     private var maxLean = 0.0
     private var maxLeftLean = 0.0
     private var maxRightLean = 0.0
-    private var maxGForce = 0.0
+    private var gPeak = RideGPeak()
     private var maxAltitude = 0.0
     private var lastSampleAt: Date?
     private var lastTrackAt: Date?
@@ -42,12 +42,8 @@ final class RideRecorder {
             self.snapshot.locationDenied = status == .denied || status == .restricted
             self.publish()
         }
-        TelemetryService.shared.onUpdate = { [weak self] lean, g, _ in
-            guard let self else { return }
-            // 校准后倾角在任何速度下都有效；停车扶车时数值会自然回到 0° 附近。
-            self.snapshot.lean = lean
-            self.snapshot.gForce = g
-            self.publish()
+        TelemetryService.shared.onMotionUpdate = { [weak self] time, g in
+            self?.acceptMotion(at: time, g: g)
         }
         LocationService.shared.start()
         TelemetryService.shared.start()
@@ -72,6 +68,7 @@ final class RideRecorder {
     func pause() {
         guard snapshot.isRecording, !snapshot.isPaused else { return }
         snapshot.isPaused = true
+        gPeak.endSegment()
         NotificationCenter.default.post(name: .rideStateChanged, object: nil)
         publish()
     }
@@ -107,6 +104,21 @@ final class RideRecorder {
     var currentTrack: [TrackPoint] { track }
 
     // MARK: 采样
+
+    private func acceptMotion(at time: TimeInterval, g: RideGReading?) {
+        snapshot.lean = TelemetryService.shared.lean
+        snapshot.gForce = g?.value ?? 0
+        if snapshot.isRecording, !snapshot.isPaused, time.isFinite {
+            // Do not turn stale GPS, standing still or positioning the phone into a ride peak.
+            let moving = LocationService.shared.lastLocation.map {
+                RideGPeak.isMoving(speed: $0.speed, speedAccuracy: $0.speedAccuracy,
+                                   horizontalAccuracy: $0.horizontalAccuracy,
+                                   locationAge: -$0.timestamp.timeIntervalSinceNow)
+            } ?? false
+            gPeak.observe(g, at: time, moving: moving)
+        }
+        publish()
+    }
 
     private func accept(location: CLLocation) {
         guard location.horizontalAccuracy >= 0, CLLocationCoordinate2DIsValid(location.coordinate) else { return }
@@ -160,7 +172,6 @@ final class RideRecorder {
                                 coordinate: lastTrackPoint)
         samples.append(sample)
         maxLean = max(maxLean, snapshot.lean)
-        maxGForce = max(maxGForce, snapshot.gForce)
         // 只有车辆在移动时才累计倾角统计，停车/推车不计入。
         if snapshot.speed >= 5, TelemetryService.shared.isCalibrated {
             let signed = TelemetryService.shared.signedLean
@@ -204,7 +215,7 @@ final class RideRecorder {
         maxLean = 0
         maxLeftLean = 0
         maxRightLean = 0
-        maxGForce = 0
+        gPeak = RideGPeak()
         maxAltitude = 0
         snapshot = RideSnapshot(speed: snapshot.speed,
                                 lean: snapshot.lean,
@@ -230,7 +241,7 @@ final class RideRecorder {
                           maxLean: maxLean,
                           maxLeftLean: maxLeftLean,
                           maxRightLean: maxRightLean,
-                          maxG: maxGForce,
+                          maxG: gPeak.maximum,
                           maxAltitude: maxAltitude,
                           elevationGain: elevationGain,
                           speeds: speedSeries.isEmpty ? [snapshot.speed] : speedSeries,

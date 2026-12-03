@@ -15,11 +15,10 @@ final class TelemetryService {
 
     private(set) var lean = 0.0
     private(set) var signedLean = 0.0
-    private(set) var gForce = 0.0
     private(set) var relativeAltitude: Double?
     private(set) var isCalibrated = false
     private(set) var hasLeanReading = false
-    var onUpdate: ((Double, Double, Double?) -> Void)?
+    var onMotionUpdate: ((TimeInterval, RideGReading?) -> Void)?
     var onCalibrationPhase: ((LeanCalibrationPhase, Double) -> Void)?
     var onCalibrationFailure: ((String) -> Void)?
 
@@ -36,7 +35,7 @@ final class TelemetryService {
     private var lastMotionTime: TimeInterval = 0
     private var lastProgressAt: TimeInterval = 0
     private var filteredLean = 0.0
-    private var filteredG = 0.0
+    private var rideG = RideGFilter()
 
     private init() { queue.maxConcurrentOperationCount = 1 }
 
@@ -47,12 +46,17 @@ final class TelemetryService {
             motion.deviceMotionUpdateInterval = 1.0 / 30.0
             motion.startDeviceMotionUpdates(to: queue) { [weak self] motion, _ in
                 guard let self, let motion else { return }
+                let time = motion.timestamp
                 let gravity = LeanVector(x: motion.gravity.x, y: motion.gravity.y, z: motion.gravity.z)
-                guard gravity.length > 0.5 else { return }
-                let spin = motion.rotationRate
-                let acceleration = motion.userAcceleration
-                let g = LeanVector(x: acceleration.x, y: acceleration.y, z: acceleration.z).length
-                let still = spin.x * spin.x + spin.y * spin.y + spin.z * spin.z <= 0.18 * 0.18 && g < 0.15
+                let spin = LeanVector(x: motion.rotationRate.x, y: motion.rotationRate.y, z: motion.rotationRate.z)
+                let acceleration = LeanVector(x: motion.userAcceleration.x, y: motion.userAcceleration.y,
+                                              z: motion.userAcceleration.z)
+                let g = self.rideG.sample(acceleration: acceleration, gravity: gravity, rotationRate: spin, at: time)
+                guard time.isFinite, (0.5...1.5).contains(gravity.length) else {
+                    DispatchQueue.main.async { self.onMotionUpdate?(time, nil) }
+                    return
+                }
+                let still = spin.length <= 0.18 && acceleration.length < 0.15
                 self.lastMotionTime = motion.timestamp
                 let passive = self.passiveCapture.sample(gravity, still: still, at: motion.timestamp)
                 if let pose = passive.pose {
@@ -68,15 +72,13 @@ final class TelemetryService {
                     let limited = min(65, max(-65, raw))
                     self.filteredLean += (limited - self.filteredLean) * 0.22
                 }
-                self.filteredG += (min(g, 3) - self.filteredG) * 0.15
-                let lean = abs(self.filteredLean), signed = calibrated ? self.filteredLean : 0, smoothedG = self.filteredG
+                let lean = abs(self.filteredLean), signed = calibrated ? self.filteredLean : 0
                 DispatchQueue.main.async {
                     self.lean = lean
                     self.signedLean = signed
                     self.isCalibrated = calibrated
                     self.hasLeanReading = available
-                    self.gForce = smoothedG
-                    self.onUpdate?(lean, smoothedG, self.relativeAltitude)
+                    self.onMotionUpdate?(time, g)
                 }
             }
         }
@@ -86,7 +88,6 @@ final class TelemetryService {
                 let meters = data.relativeAltitude.doubleValue
                 DispatchQueue.main.async {
                     self.relativeAltitude = meters
-                    self.onUpdate?(self.lean, self.gForce, meters)
                 }
             }
         }

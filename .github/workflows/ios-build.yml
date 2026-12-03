@@ -37,6 +37,12 @@ jobs:
             RideDeck/Services/CarPlayCore/Instrument/CfmotoProfile.swift Tools/RidePreferencesSmoke.swift -o /tmp/ridedeck-preferences-smoke
           /tmp/ridedeck-preferences-smoke
 
+      - name: Test ride G filtering and peak validation
+        run: |
+          xcrun swiftc RideDeck/Services/LeanCalibration.swift RideDeck/Services/RideGFilter.swift \
+            Tools/RideGSmoke.swift -o /tmp/ridedeck-g-smoke
+          /tmp/ridedeck-g-smoke
+
       - name: Generate Xcode project
         run: python3 Tools/generate_project.py
 
