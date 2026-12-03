@@ -73,7 +73,10 @@ final class CarPlayService {
         }
         remoteBrowser.onLog = { DiagnosticLogStore.shared.append("[iPad] \($0)") }
         pathMonitor.pathUpdateHandler = { [weak self] _ in
-            DispatchQueue.main.async { self?.poll() }
+            DispatchQueue.main.async {
+                self?.wifi.refresh(force: true)
+                self?.poll()
+            }
         }
         pathMonitor.start(queue: DispatchQueue(label: "RideDeck.CarPlay.wifi"))
         NotificationCenter.default.addObserver(forName: .rideDeckSettingsChanged, object: nil, queue: .main) { [weak self] _ in
@@ -158,6 +161,7 @@ final class CarPlayService {
     }
 
     func foregrounded() {
+        InstrumentBluetoothService.shared.refresh()
         wifi.refresh(force: true)
         guard isRunning else { return }
         if settings.keepAliveCarPlay { keepAlive.start() }
@@ -276,6 +280,7 @@ final class CarPlayService {
         catch { fail(error.localizedDescription); return }
         let token = UUID()
         attempt = token; configuration = config; liveNetwork = network; lastReceiverLog = "无"
+        if connectionMode == 0 { InstrumentBluetoothService.shared.connectIfBound() }
         setStatus(false, "正在启动 CarPlay…")
         log("启动 \(connectionMode == 2 ? "iPad 发送" : mode.title)，\(config.width)×\(config.height)@\(config.maxFPS)，Wi-Fi「\(config.ssid)」，回连 \(config.address):\(config.port)")
         bindProbe(token)
@@ -342,6 +347,15 @@ final class CarPlayService {
             guard let self, self.attempt == token else { return }
             self.lastReceiverLog = message
             DiagnosticLogStore.shared.append(message)
+        }
+        if connectionMode == 0 && mode.instrument {
+            receiver.onInstrumentLink = { [weak self] connected in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.attempt == token,
+                          self.outputSettings.vehicleID == self.settings.vehicleOutput.vehicleID else { return }
+                    self.wifi.setInstrumentNetwork(connected ? self.liveNetwork : nil)
+                }
+            }
         }
         receiver.onControlConnected = { [weak self] in
             guard let self, self.attempt == token else { return }
@@ -440,6 +454,7 @@ final class CarPlayService {
 
     private func endAttempt() {
         attempt = nil
+        wifi.setInstrumentNetwork(nil)
         adaptationWork?.cancel(); adaptationWork = nil
         probe.stop(); bluetooth.stop(); controlBrowser.stop()
         receiver?.stop(); receiver = nil

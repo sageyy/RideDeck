@@ -12,13 +12,13 @@ final class ZeehoOutput {
     func start(localAddress: String, targetAddress: String, profile: TailingDisplayProfile,
                frameRate: ZeehoFrameRate = .fps25,
                videoMode: ZeehoVideoMode = .transcode, sourceSize: InstrumentFrameSize? = nil,
-               phone: TailingPhoneInfo, onState: @escaping (String) -> Void,
+               phone: TailingPhoneInfo, onState: @escaping (String) -> Void, onLink: @escaping (Bool) -> Void,
                onLog: @escaping (String) -> Void, requestKeyframe: @escaping () -> Void) {
         stop()
         let next = Session(queue: queue, localAddress: localAddress, targetAddress: targetAddress,
                            profile: profile, frameRate: frameRate, videoMode: videoMode,
                            sourceSize: sourceSize ?? profile.preferredSize, phone: phone,
-                           onState: onState, onLog: onLog, requestKeyframe: requestKeyframe)
+                           onState: onState, onLink: onLink, onLog: onLog, requestKeyframe: requestKeyframe)
         session = next
         next.start()
     }
@@ -38,6 +38,7 @@ final class ZeehoOutput {
     private final class Session: @unchecked Sendable {
         let queue: DispatchQueue
         let onState: (String) -> Void
+        let onLink: (Bool) -> Void
         let onLog: (String) -> Void
         let requestKeyframe: () -> Void
         private let lock = NSLock()
@@ -83,7 +84,7 @@ final class ZeehoOutput {
         init(queue: DispatchQueue, localAddress: String, targetAddress: String, profile: TailingDisplayProfile,
              frameRate: ZeehoFrameRate,
              videoMode: ZeehoVideoMode, sourceSize: InstrumentFrameSize,
-             phone: TailingPhoneInfo, onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
+             phone: TailingPhoneInfo, onState: @escaping (String) -> Void, onLink: @escaping (Bool) -> Void, onLog: @escaping (String) -> Void,
              requestKeyframe: @escaping () -> Void) {
             self.queue = queue
             self.frameRate = frameRate
@@ -92,6 +93,7 @@ final class ZeehoOutput {
             self.connection = TailingConnection(localIP: localAddress, targetIP: targetAddress,
                 profile: profile, phone: phone, log: onLog)
             self.onState = onState
+            self.onLink = onLink
             self.onLog = onLog
             self.requestKeyframe = requestKeyframe
         }
@@ -102,6 +104,7 @@ final class ZeehoOutput {
                 do {
                     let size = try connection.start()
                     guard active else { return }
+                    onLink(true)
                     report("仪表已连接 · \(size)，等待 CarPlay 画面…")
                     if isRelaying, sourceSize != size {
                         lock.withLock { usesRelay = false }
@@ -151,6 +154,7 @@ final class ZeehoOutput {
                     }
                 } catch {
                     if active {
+                        onLink(false)
                         onLog(CWL("极核输出失败：{1}", [String(describing: error.localizedDescription)]))
                         report(CWL("极核连接失败：{1}", [String(describing: error.localizedDescription)]))
                     }

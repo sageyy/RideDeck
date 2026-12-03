@@ -241,9 +241,9 @@ final class VehicleEditViewController: RDSettingsPageHost,
             return self.draft.imageFileName == nil ? "未设置" : "已设置"
         }
         let rows: [SettingsRow] = [
-            .field("名称", nameField, placeholder: "例如 ZX-4R"),
             .control("品牌", icon: ("tag.fill", .systemIndigo), brandMenu),
             .control("型号", icon: ("car.fill", .systemTeal), modelMenu),
+            .field("名称", nameField, placeholder: isNew ? "默认使用所选型号，可修改" : "请输入车辆名称"),
             .field("备注", noteField, placeholder: "可选"),
             .action("车辆图片",
                     icon: ("photo", .systemBlue),
@@ -333,7 +333,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
 
     @objc private func modelChanged(_ sender: ChoiceMenu) {
         let index = sender.selectedSegmentIndex - 1
-        draft.selectProjectionModel(modelChoices.indices.contains(index) ? modelChoices[index] : nil)
+        selectModel(modelChoices.indices.contains(index) ? modelChoices[index] : nil)
         reloadPage()
     }
 
@@ -341,12 +341,21 @@ final class VehicleEditViewController: RDSettingsPageHost,
         let brands = VehicleBrand.allCases
         guard brands.indices.contains(sender.selectedSegmentIndex) else { return }
         let brand = brands[sender.selectedSegmentIndex]
-        if draft.resolvedBrand != brand { draft.selectProjectionModel(nil) }
+        if draft.resolvedBrand != brand { selectModel(nil) }
         draft.brand = brand
         syncModelMenu()
         // 品牌决定是否显示手把按键分组；先收起键盘，页面才会立即重建。
         view.endEditing(true)
         reloadPage()
+    }
+
+    private func selectModel(_ model: VehicleModelPreset?) {
+        if isNew {
+            nameField.text = VehicleModelCatalog.suggestedName(current: nameField.text ?? "",
+                                                               previousModel: draft.projectionModel,
+                                                               nextModel: model)
+        }
+        draft.selectProjectionModel(model)
     }
 
     @objc private func handlebarActionChanged(_ sender: ChoiceMenu) {

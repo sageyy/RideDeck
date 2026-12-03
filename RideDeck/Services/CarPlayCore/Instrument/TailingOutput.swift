@@ -9,6 +9,7 @@ import Darwin
 final class TailingOutput {
     var onLog: ((String) -> Void)?
     var onState: ((String) -> Void)?
+    var onLink: ((Bool) -> Void)?
     var onKeyframeRequest: (() -> Void)?
     private var session: TailingOutputSession?
 
@@ -18,6 +19,7 @@ final class TailingOutput {
         let run = TailingOutputSession(localAddress: localAddress, targetAddress: targetAddress, phone: phone, log: onLog ?? { _ in })
         session = run
         run.onLog = onLog
+        run.onLink = onLink
         run.onKeyframeRequest = onKeyframeRequest
         let state = onState
         run.onState = { [weak run] message in
@@ -41,6 +43,7 @@ final class TailingOutput {
 final class TailingOutputSession: @unchecked Sendable {
     var onLog: ((String) -> Void)?
     var onState: ((String) -> Void)?
+    var onLink: ((Bool) -> Void)?
     var onKeyframeRequest: (() -> Void)?
     private let connection: TailingConnection
     private let decodeQueue = DispatchQueue(label: "CarWithin.tailing.decode", qos: .userInitiated)
@@ -87,6 +90,7 @@ final class TailingOutputSession: @unchecked Sendable {
             do {
                 try connection.start()
                 guard !isClosed else { return }
+                onLink?(true)
                 onState?(CWL("仪表已连接，等待 CarPlay 画面。"))
                 onLog?(CWL("台铃 JPEG 转码使用 CPU，锁屏后继续转换新画面"))
                 var statistics = TailingDeliveryStatistics()
@@ -129,6 +133,7 @@ final class TailingOutputSession: @unchecked Sendable {
                     if let lastSentJPEGBytes {
                         onLog?(String(format: CWL("台铃断流前最后一次 TCP 写入：JPEG %.1f KiB"), Double(lastSentJPEGBytes) / 1024))
                     }
+                    onLink?(false)
                     let message = CWL("台铃连接失败：{1}", [String(describing: error.localizedDescription)])
                     onLog?(message)
                     onState?(message)

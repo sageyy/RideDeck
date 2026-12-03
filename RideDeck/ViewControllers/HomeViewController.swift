@@ -27,7 +27,6 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let heroCard = UIView.rd_card()
     private let heroWatermark = UIView.rd_label("", size: 90, weight: .black)
     private let bikeNameLabel = UIView.rd_label("", size: 17, weight: .heavy)
-    private let bikeCategoryLabel = UIView.rd_label("", size: 12)
     private let switchButton = UIButton(type: .custom)
     private let bikeStage = UIView()
     private let silhouette = BikeSilhouetteView()
@@ -250,16 +249,16 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         let picker = UIStackView()
         picker.axis = .horizontal
         picker.alignment = .center
-        let nameStack = UIStackView(arrangedSubviews: [bikeNameLabel, bikeCategoryLabel])
-        nameStack.axis = .horizontal
-        nameStack.alignment = .firstBaseline
-        nameStack.spacing = 6
-        picker.addArrangedSubview(nameStack)
+        picker.spacing = 8
+        bikeNameLabel.lineBreakMode = .byTruncatingTail
+        picker.addArrangedSubview(bikeNameLabel)
 
         switchButton.setTitle("切换车辆  ›", for: .normal)
         switchButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
         switchButton.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
         switchButton.layer.cornerRadius = 14
+        switchButton.setContentHuggingPriority(.required, for: .horizontal)
+        switchButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         picker.addArrangedSubview(switchButton)
 
         silhouette.translatesAutoresizingMaskIntoConstraints = false
@@ -688,7 +687,6 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         let vehicle = VehicleStore.shared.selectedVehicle
         heroWatermark.text = vehicle.name
         bikeNameLabel.text = vehicle.name
-        bikeCategoryLabel.text = vehicle.projectionModel?.title ?? vehicle.category.displayName
         refreshToday(vehicleID: vehicle.id)
 
         if let fileName = vehicle.imageFileName,
@@ -897,7 +895,6 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
         heroWatermark.textColor = theme.text
         bikeNameLabel.textColor = theme.text
-        bikeCategoryLabel.textColor = theme.secondaryText
         switchButton.backgroundColor = theme.background
         switchButton.layer.borderWidth = 1.0 / UIScreen.main.scale
         switchButton.layer.borderColor = theme.border.cgColor

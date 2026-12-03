@@ -1,143 +1,249 @@
+import AVFoundation
 import CoreBluetooth
 import NetworkExtension
 import UIKit
 
-/// 仪表蓝牙连接状态（不是头盔耳机，也不是 CarPlay 链路）。
+/// 仪表蓝牙状态。只认可当前车辆绑定的 BLE 设备或同名的系统蓝牙音频路由。
 final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
     static let shared = InstrumentBluetoothService()
 
     private var central: CBCentralManager!
     private(set) var isConnected = false
     private(set) var statusText = "蓝牙未连"
-    private(set) var boundName: String?
-    private(set) var boundIdentifier: String?
-    var onStatus: ((Bool, String) -> Void)?
+    private var boundName: String?
+    private var boundID: UUID?
+    private var vehicleID: UUID?
+    private var peripheral: CBPeripheral?
+    private var connectedByApp = false
+    private var systemPeerConnected = false
+    private var registeredPeer: UUID?
+    private var pendingPowerOn = false
+    private var connectionTimeout: DispatchWorkItem?
+    private var bindingNames: [UUID: String] = [:]
+    private var bindingCompletion: (([(name: String, identifier: String)]) -> Void)?
+    private var bindingWork: DispatchWorkItem?
+    private var bleStatus = "蓝牙未连"
 
     override init() {
         super.init()
         central = CBCentralManager(delegate: self, queue: .main)
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification,
+                                               object: nil, queue: .main) { [weak self] _ in self?.refresh() }
     }
 
-    /// 由当前车辆写入绑定信息；切换车辆会更新绑定并断开旧连接。
-    func configure(name: String?, identifier: String?) {
-        // 同一辆车的重复保存不要断开已连上的仪表。
-        guard boundName != name || boundIdentifier != identifier else { return }
-        if bindingCompletion == nil { central.stopScan() }
-        if let peripheral = connectedPeripheral {
-            central.cancelPeripheralConnection(peripheral)
-            connectedPeripheral = nil
-        }
+    func configure(vehicleID: UUID, name: String?, identifier: String?) {
+        let name = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let id = identifier.flatMap(UUID.init(uuidString:))
+        guard self.vehicleID != vehicleID || boundName != name || boundID != id else { return }
+        clearConnection()
+        if boundID != id { systemPeerConnected = false }
+        self.vehicleID = vehicleID
         boundName = name
-        boundIdentifier = identifier
-        update(false, "蓝牙未连")
+        boundID = id
+        bleStatus = "蓝牙未连"
+        observeBoundPeer()
+        refresh()
     }
 
     func connectIfBound() {
-        guard !isConnected, connectedPeripheral == nil, !central.isScanning,
-              boundIdentifier?.isEmpty == false || boundName?.isEmpty == false else { return }
-        toggle()
+        refresh()
+        guard hasBinding, !isConnected, peripheral == nil, connectionTimeout == nil,
+              bindingCompletion == nil else { return }
+        if central.state == .unknown || central.state == .resetting { pendingPowerOn = true; return }
+        guard central.state == .poweredOn else { return }
+        if let boundID, let known = central.retrievePeripherals(withIdentifiers: [boundID]).first {
+            connect(known)
+        } else {
+            central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+            bleStatus = "蓝牙搜索中"
+            beginConnectionTimeout()
+            refresh()
+        }
     }
 
     func toggle() {
-        if isConnected {
-            if let peripheral = connectedPeripheral { central.cancelPeripheralConnection(peripheral) }
-            connectedPeripheral = nil
-            update(false, "蓝牙未连")
+        refresh()
+        if peripheral != nil || pendingPowerOn || connectionTimeout != nil {
+            clearConnection()
+            bleStatus = "蓝牙未连"
+            refresh()
+        } else if isConnected {
+            // App 无法断开系统或其他 App 正在使用的蓝牙设备。
+            UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
+        } else if !hasBinding {
+            bleStatus = "请先绑定仪表蓝牙"
+            refresh()
+        } else if central.state == .unauthorized {
+            UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
         } else {
-            guard central.state == .poweredOn else {
-                update(false, central.state == .unauthorized ? "蓝牙无权限" : "蓝牙不可用")
-                return
-            }
-            central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
-            update(false, "蓝牙搜索中")
+            connectIfBound()
         }
     }
 
-    private var connectedPeripheral: CBPeripheral?
-    private var bindingNames: [UUID: String] = [:]
-    private var bindingCompletion: (([(name: String, identifier: String)]) -> Void)?
-    private var bindingWork: DispatchWorkItem?
+    private var hasBinding: Bool { boundID != nil || boundName?.isEmpty == false }
 
-    /// 车辆绑定用：扫描附近设备并列出名称/UUID，不自动连接。
+    func refresh() {
+        let systemAudio = AVAudioSession.sharedInstance().currentRoute.outputs.contains { port in
+            switch port.portType {
+            case .bluetoothA2DP, .bluetoothHFP, .bluetoothLE:
+                return InstrumentBluetoothIdentity.matches(name: port.portName, boundName: boundName)
+            default: return false
+            }
+        }
+        let connected = systemAudio || (central.state == .poweredOn && (connectedByApp || systemPeerConnected))
+        let text: String
+        if connected { text = "蓝牙已连" }
+        else if central.state == .unauthorized { text = "蓝牙无权限" }
+        else if central.state != .poweredOn && central.state != .unknown { text = "蓝牙不可用" }
+        else if bindingCompletion != nil { text = "蓝牙搜索中" }
+        else { text = bleStatus }
+        guard connected != isConnected || text != statusText else { return }
+        isConnected = connected
+        statusText = text
+        NotificationCenter.default.post(name: .instrumentStatusChanged, object: nil)
+    }
+
+    private func observeBoundPeer() {
+        guard central.state == .poweredOn, registeredPeer != boundID else { return }
+        registeredPeer = boundID
+        if let boundID {
+            central.registerForConnectionEvents(options: [.peripheralUUIDs: [boundID]])
+        } else {
+            central.registerForConnectionEvents(options: nil)
+        }
+    }
+
+    private func connect(_ candidate: CBPeripheral) {
+        central.stopScan()
+        peripheral = candidate
+        if candidate.state == .connected {
+            bleStatus = "蓝牙未连"
+            connectedByApp = true
+            connectionTimeout?.cancel(); connectionTimeout = nil
+        } else {
+            central.connect(candidate, options: nil)
+            bleStatus = "蓝牙连接中"
+            beginConnectionTimeout()
+        }
+        refresh()
+    }
+
+    private func beginConnectionTimeout() {
+        connectionTimeout?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.bleStatus = self.peripheral == nil ? "蓝牙未发现仪表" : "蓝牙连接超时"
+            self.clearConnection()
+            self.refresh()
+        }
+        connectionTimeout = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: work)
+    }
+
+    private func clearConnection() {
+        pendingPowerOn = false
+        connectionTimeout?.cancel(); connectionTimeout = nil
+        if bindingCompletion == nil && central.state == .poweredOn { central.stopScan() }
+        if let peripheral {
+            self.peripheral = nil
+            if central.state == .poweredOn { central.cancelPeripheralConnection(peripheral) }
+        }
+        connectedByApp = false
+    }
+
+    /// 车辆绑定用：只列出设备，不打断已经建立的仪表连接。
     func scanForBinding(timeout: TimeInterval = 8,
                         completion: @escaping ([(name: String, identifier: String)]) -> Void) {
-        guard central.state == .poweredOn else {
-            update(false, central.state == .unauthorized ? "蓝牙无权限" : "蓝牙不可用")
-            completion([])
-            return
-        }
+        guard central.state == .poweredOn else { refresh(); completion([]); return }
+        if connectionTimeout != nil { clearConnection(); bleStatus = "蓝牙未连" }
         bindingWork?.cancel()
         bindingNames = [:]
         bindingCompletion = completion
-        update(false, "蓝牙搜索中")
-        central.scanForPeripherals(withServices: nil,
-                                   options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
         let work = DispatchWorkItem { [weak self] in self?.finishBindingScan() }
         bindingWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: work)
+        refresh()
     }
 
     private func finishBindingScan() {
         guard let completion = bindingCompletion else { return }
         bindingCompletion = nil
-        bindingWork?.cancel()
-        bindingWork = nil
-        central.stopScan()
-        let list = bindingNames
-            .map { (name: $0.value, identifier: $0.key.uuidString) }
+        bindingWork?.cancel(); bindingWork = nil
+        if central.state == .poweredOn { central.stopScan() }
+        let list = bindingNames.map { (name: $0.value, identifier: $0.key.uuidString) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         bindingNames = [:]
-        update(false, list.isEmpty ? "蓝牙未发现设备" : "蓝牙已发现 \(list.count) 台")
+        refresh()
         DispatchQueue.main.async { completion(list) }
     }
 
-    private func update(_ connected: Bool, _ text: String) {
-        isConnected = connected
-        statusText = text
-        onStatus?(connected, text)
-        NotificationCenter.default.post(name: .instrumentStatusChanged, object: nil)
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        if central.state == .poweredOn {
+            observeBoundPeer()
+            if pendingPowerOn { pendingPowerOn = false; connectIfBound() }
+        } else if central.state != .unknown {
+            let wasConnecting = pendingPowerOn || peripheral != nil || connectionTimeout != nil
+            clearConnection()
+            registeredPeer = nil; systemPeerConnected = false
+            bleStatus = "蓝牙未连"
+            pendingPowerOn = central.state == .resetting && wasConnecting
+            finishBindingScan()
+        }
+        refresh()
     }
 
-    func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        if central.state != .poweredOn { update(false, "蓝牙不可用") }
+    func centralManager(_ central: CBCentralManager, connectionEventDidOccur event: CBConnectionEvent,
+                        for peripheral: CBPeripheral) {
+        guard central.state == .poweredOn, boundID == peripheral.identifier else { return }
+        systemPeerConnected = event == .peerConnected
+        if event == .peerDisconnected, connectedByApp, let local = self.peripheral,
+           local.identifier == peripheral.identifier, local.state != .connected {
+            finishConnection(local, status: "蓝牙未连")
+        }
+        refresh()
     }
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard peripheral.name != nil else { return }
-        // 绑定模式只收集设备名，等用户从列表里选。
+        let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name
         if bindingCompletion != nil {
-            if let name = peripheral.name, !name.isEmpty {
-                bindingNames[peripheral.identifier] = name
-            }
+            if let name, !name.isEmpty { bindingNames[peripheral.identifier] = name }
             return
         }
-        if let identifier = boundIdentifier, !identifier.isEmpty {
-            guard peripheral.identifier.uuidString == identifier else { return }
-        } else if let name = boundName, !name.isEmpty {
-            guard (peripheral.name ?? "").localizedCaseInsensitiveContains(name) else { return }
+        guard connectionTimeout != nil, self.peripheral == nil else { return }
+        if let boundID {
+            guard peripheral.identifier == boundID else { return }
+        } else {
+            guard InstrumentBluetoothIdentity.matches(name: name, boundName: boundName) else { return }
         }
-        central.stopScan()
-        connectedPeripheral = peripheral
-        central.connect(peripheral, options: nil)
-        update(false, "蓝牙连接中")
+        if (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue == false { return }
+        connect(peripheral)
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        guard connectedPeripheral === peripheral else { return }
-        update(true, "蓝牙已连")
+        guard self.peripheral === peripheral else { return }
+        connectedByApp = true
+        connectionTimeout?.cancel(); connectionTimeout = nil
+        bleStatus = "蓝牙未连"
+        refresh()
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        guard connectedPeripheral === peripheral else { return }
-        connectedPeripheral = nil
-        update(false, "蓝牙连接失败")
+        finishConnection(peripheral, status: "蓝牙连接失败")
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        guard connectedPeripheral === peripheral else { return }
-        connectedPeripheral = nil
-        update(false, "蓝牙未连")
+        finishConnection(peripheral, status: "蓝牙未连")
+    }
+
+    private func finishConnection(_ peripheral: CBPeripheral, status: String) {
+        guard self.peripheral === peripheral else { return }
+        self.peripheral = nil
+        connectedByApp = false
+        connectionTimeout?.cancel(); connectionTimeout = nil
+        bleStatus = status
+        refresh()
     }
 }
 
@@ -150,6 +256,7 @@ final class InstrumentWiFiService {
     private(set) var currentSSID: String?
     private(set) var verifiedSSID: String?
     private var verifiedAddress: String?
+    private var liveInstrumentNetwork: CarPlayNetwork?
     private var observationAddress: String?
     private var observationID: UUID?
     private var joinID: UUID?
@@ -167,8 +274,15 @@ final class InstrumentWiFiService {
         let name = ssid.trimmingCharacters(in: .whitespacesAndNewlines)
         guard self.ssid != name || self.password != password || self.channel != channel || self.isOpen != isOpen else { return }
         self.ssid = name; self.password = password; self.channel = channel; self.isOpen = isOpen
+        liveInstrumentNetwork = nil
         joinID = nil; lastJoin = -.infinity
         refresh(force: true)
+    }
+
+    /// 只由本机当前仪表协议会话在握手成功、掉线或停止时更新。
+    func setInstrumentNetwork(_ network: CarPlayNetwork?) {
+        liveInstrumentNetwork = network
+        publish()
     }
 
     func toggle() {
@@ -186,6 +300,7 @@ final class InstrumentWiFiService {
             observationAddress = address; currentSSID = nil; observationID = nil
         }
         if verifiedAddress != address { verifiedAddress = nil; verifiedSSID = nil }
+        if liveInstrumentNetwork?.address != address { liveInstrumentNetwork = nil }
         let now = ProcessInfo.processInfo.systemUptime
         if let address, observationID == nil, force || now - lastLookup >= 5 {
             lastLookup = now
@@ -211,7 +326,7 @@ final class InstrumentWiFiService {
     }
 
     func joinIfNeeded(userInitiated: Bool = false) {
-        guard !ssid.isEmpty, currentSSID != ssid, !(verifiedSSID == ssid && verifiedAddress == address),
+        guard !ssid.isEmpty, !matchesInstrument(address: address),
               joinID == nil, UIApplication.shared.applicationState == .active,
               isOpen || !password.isEmpty else { return }
         let now = ProcessInfo.processInfo.systemUptime
@@ -239,13 +354,20 @@ final class InstrumentWiFiService {
         }
     }
 
+    private func matchesInstrument(address: String?) -> Bool {
+        CarPlayNetwork.confirmsInstrumentWiFi(address: address,
+            knownSSID: currentSSID ?? (verifiedAddress == address ? verifiedSSID : nil),
+            boundSSID: ssid, instrumentLink: liveInstrumentNetwork)
+    }
+
     private func publish() {
+        let address = self.address
         let name = currentSSID ?? verifiedSSID
-        let connected = address != nil && (ssid.isEmpty || name == ssid)
+        let connected = matchesInstrument(address: address)
         let text: String
         if connected { text = "Wi-Fi 已连" }
         else if joinID != nil { text = "Wi-Fi 加入中" }
-        else if let name { text = "当前 Wi-Fi：\(name)" }
+        else if let name, !ssid.isEmpty { text = "当前 Wi-Fi：\(name)" }
         else if address != nil { text = "Wi-Fi 已连 · 待确认" }
         else { text = "Wi-Fi 未连" }
         guard isConnected != connected || statusText != text else { return }

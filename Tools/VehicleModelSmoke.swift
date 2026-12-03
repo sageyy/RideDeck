@@ -22,6 +22,14 @@ struct VehicleModelSmoke {
             precondition(reloaded == vehicle)
         }
 
+        let aura = models.first { $0.id == "cfmoto-150aura" }!
+        let other = models.first { $0.id != aura.id }!
+        precondition(VehicleModelCatalog.suggestedName(current: "", previousModel: nil, nextModel: aura) == "150AURA")
+        precondition(VehicleModelCatalog.suggestedName(current: aura.title, previousModel: aura, nextModel: other) == other.title)
+        precondition(VehicleModelCatalog.suggestedName(current: aura.title, previousModel: aura, nextModel: nil).isEmpty)
+        precondition(VehicleModelCatalog.suggestedName(current: "我的小踏板", previousModel: aura, nextModel: other) == "我的小踏板")
+        precondition(VehicleModelCatalog.suggestedName(current: "自定义", previousModel: nil, nextModel: nil) == "自定义")
+
         // 旧版车辆可没有 modelID；手工选择的仪表搬到型号，不改车辆名称和绑定。
         let original = Vehicle(name: "旧车辆", category: .scooter, wifiSSID: "仪表热点")
         let encoded = try JSONEncoder().encode(original)

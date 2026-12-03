@@ -21,6 +21,13 @@ struct VehicleModelPreset {
 }
 
 enum VehicleModelCatalog {
+    /// 新增车辆时，空名称或仍沿用旧型号的名称随型号选择更新。
+    static func suggestedName(current: String, previousModel: VehicleModelPreset?, nextModel: VehicleModelPreset?) -> String {
+        let name = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name.isEmpty || name == previousModel?.title else { return current }
+        return nextModel?.title ?? ""
+    }
+
     // 在售车型的公开资料及实测范围见 docs/vehicle-projection-models.md。
     private static let modelList: [VehicleModelPreset] = [
         .init("cfmoto-150aura", .cfmoto, "150AURA", .cfmoto, .scooter, pxc: .sixInch),

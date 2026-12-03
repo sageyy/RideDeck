@@ -17,6 +17,17 @@ struct CarPlayNetwork: Equatable {
         return .init(address: address, ssid: name)
     }
 
+    /// A readable SSID takes precedence over handshake evidence. A local IP and a configured
+    /// (but unreadable) SSID alone cannot establish that the phone has joined the dashboard.
+    static func confirmsInstrumentWiFi(address: String?, knownSSID: String?, boundSSID: String,
+                                      instrumentLink: Self?) -> Bool {
+        guard let address else { return false }
+        if let knownSSID, !boundSSID.isEmpty { return knownSSID == boundSSID }
+        guard let instrumentLink, instrumentLink.address == address, !instrumentLink.ssid.isEmpty else { return false }
+        return (knownSSID == nil || knownSSID == instrumentLink.ssid)
+            && (boundSSID.isEmpty || boundSSID == instrumentLink.ssid)
+    }
+
     private static func ipv4(_ value: String) -> [UInt8]? {
         let parts = value.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
         return parts.count == 4 && value.split(separator: ".", omittingEmptySubsequences: false).count == 4 ? parts : nil
@@ -40,5 +51,15 @@ enum RememberedInstrumentWiFi {
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value != "-", value.utf8.count <= 32 else { return }
         UserDefaults.standard.set(value, forKey: key)
+    }
+}
+
+/// Do not report a similarly named headset/other vehicle as the selected dashboard.
+enum InstrumentBluetoothIdentity {
+    static func matches(name: String?, boundName: String?) -> Bool {
+        guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let boundName = boundName?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, !boundName.isEmpty else { return false }
+        return name.caseInsensitiveCompare(boundName) == .orderedSame
     }
 }

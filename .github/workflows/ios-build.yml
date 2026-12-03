@@ -27,7 +27,7 @@ jobs:
             -d RideDeck/Resources/BundledIdentity/
           ls -l RideDeck/Resources/BundledIdentity
 
-      - name: 测试 CarPlay 网络与重试策略
+      - name: 测试 CarPlay 网络、仪表状态与重试策略
         run: |
           xcrun swiftc RideDeck/Services/CarPlayNetwork.swift Tools/CarPlayNetworkSmoke.swift -o /tmp/ridedeck-carplay-smoke
           /tmp/ridedeck-carplay-smoke

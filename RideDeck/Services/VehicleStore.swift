@@ -62,7 +62,7 @@ final class VehicleStore {
     private func applyBinding(for vehicle: Vehicle) {
         InstrumentWiFiService.shared.configure(ssid: vehicle.wifiSSID ?? "", password: vehicle.wifiPassword ?? "",
                                                     channel: vehicle.wifiChannel ?? 36, isOpen: vehicle.wifiIsOpen ?? false)
-        InstrumentBluetoothService.shared.configure(name: vehicle.bluetoothName, identifier: vehicle.bluetoothIdentifier)
+        InstrumentBluetoothService.shared.configure(vehicleID: vehicle.id, name: vehicle.bluetoothName, identifier: vehicle.bluetoothIdentifier)
         // 车辆切换后手把按键方案也跟着切换。
         HandlebarKeyService.shared.refresh()
         if SettingsStore.shared.autoJoinDashboardWiFi,

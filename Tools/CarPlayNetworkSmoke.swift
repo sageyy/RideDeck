@@ -17,6 +17,22 @@ struct CarPlayNetworkSmoke {
         precondition(ready("192.168.0.8", nil, "", "", requiresSSID: false)?.ssid == "", "iPad receiver can wait without credentials")
         precondition(ready("192.168.0.8", "MOTO") != ready("192.168.0.9", "MOTO"), "IP changes require a new advertised session")
         precondition([1, 2, 3, 4, 100].map(CarPlayNetwork.retryDelay(failures:)) == [2, 4, 8, 15, 15])
-        print("CarPlay network / retry policy passed")
+        let instrumentLink = ready("192.168.0.8", nil)!
+        func instrumentWiFi(_ address: String?, _ ssid: String?, _ binding: String, _ link: CarPlayNetwork?) -> Bool {
+            CarPlayNetwork.confirmsInstrumentWiFi(address: address, knownSSID: ssid, boundSSID: binding, instrumentLink: link)
+        }
+        precondition(instrumentWiFi("192.168.0.8", "MOTO", "MOTO", nil), "匹配系统 SSID 不依赖投屏")
+        precondition(instrumentWiFi("192.168.0.8", nil, "MOTO", instrumentLink), "仪表握手可补足 SSID 读取限制")
+        precondition(instrumentWiFi("192.168.0.8", "MOTO", "", instrumentLink), "未配置绑定时，已验证的仪表会话仍可显示已连接")
+        precondition(!instrumentWiFi("192.168.0.8", nil, "MOTO", nil), "仅有 IP 或停止会话后不能猜测车辆 Wi-Fi")
+        precondition(!instrumentWiFi("192.168.0.8", "Home", "MOTO", instrumentLink), "已知 SSID 不同优先排除")
+        precondition(!instrumentWiFi("192.168.0.8", "Home", "", nil), "普通 Wi-Fi 不当作车辆热点")
+        precondition(!instrumentWiFi("192.168.0.8", nil, "OTHER", instrumentLink), "车辆绑定变化后不沿用旧证据")
+        precondition(!instrumentWiFi("192.168.0.9", nil, "MOTO", instrumentLink), "IP 变化后不沿用旧证据")
+        precondition(!instrumentWiFi(nil, "MOTO", "MOTO", instrumentLink), "掉线后无地址时不显示已连")
+        precondition(InstrumentBluetoothIdentity.matches(name: " AURA ", boundName: "aura"))
+        precondition(!InstrumentBluetoothIdentity.matches(name: "AURA Headset", boundName: "AURA"))
+        precondition(!InstrumentBluetoothIdentity.matches(name: "头盔", boundName: nil))
+        print("CarPlay 网络、仪表连接状态和重试策略测试通过")
     }
 }

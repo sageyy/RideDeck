@@ -18,10 +18,10 @@ enum Zeeho62Legacy {
 
         deinit { stop() }
 
-        func start(localAddress: String, targetAddress: String, phone: TailingPhoneInfo, onState: @escaping (String) -> Void,
+        func start(localAddress: String, targetAddress: String, phone: TailingPhoneInfo, onState: @escaping (String) -> Void, onLink: @escaping (Bool) -> Void,
                    onLog: @escaping (String) -> Void, requestKeyframe: @escaping () -> Void) {
             stop()
-            let next = Session(queue: queue, localAddress: localAddress, targetAddress: targetAddress, phone: phone, onState: onState, onLog: onLog, requestKeyframe: requestKeyframe)
+            let next = Session(queue: queue, localAddress: localAddress, targetAddress: targetAddress, phone: phone, onState: onState, onLink: onLink, onLog: onLog, requestKeyframe: requestKeyframe)
             session = next
             next.start()
         }
@@ -41,6 +41,7 @@ enum Zeeho62Legacy {
         private final class Session: @unchecked Sendable {
             let queue: DispatchQueue
             let onState: (String) -> Void
+            let onLink: (Bool) -> Void
             let onLog: (String) -> Void
             let requestKeyframe: () -> Void
             private let lock = NSLock()
@@ -70,12 +71,13 @@ enum Zeeho62Legacy {
             private var sentPicture = false
             private var status = ""
 
-            init(queue: DispatchQueue, localAddress: String, targetAddress: String, phone: TailingPhoneInfo, onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
+            init(queue: DispatchQueue, localAddress: String, targetAddress: String, phone: TailingPhoneInfo, onState: @escaping (String) -> Void, onLink: @escaping (Bool) -> Void, onLog: @escaping (String) -> Void,
                  requestKeyframe: @escaping () -> Void) {
                 self.queue = queue
                 self.connection = TailingConnection(localIP: localAddress, targetIP: targetAddress,
                     profile: .zeeho62, phone: phone, log: onLog)
                 self.onState = onState
+                self.onLink = onLink
                 self.onLog = onLog
                 self.requestKeyframe = requestKeyframe
             }
@@ -86,6 +88,7 @@ enum Zeeho62Legacy {
                     do {
                         try connection.start()
                         guard active else { return }
+                        onLink(true)
                         report("仪表已连接，等待 CarPlay 画面…")
                         var first = true
                         var nextFrame = ProcessInfo.processInfo.systemUptime
@@ -124,6 +127,7 @@ enum Zeeho62Legacy {
                         }
                     } catch {
                         if active {
+                            onLink(false)
                             onLog("极核输出失败：\(error.localizedDescription)")
                             report("极核连接失败：\(error.localizedDescription)")
                         }

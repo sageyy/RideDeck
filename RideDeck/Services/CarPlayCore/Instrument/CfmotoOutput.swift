@@ -19,6 +19,7 @@ final class CfmotoOutput {
     func start(localAddress: String, targetAddress: String, phone: TailingPhoneInfo, profile: CfmotoProfile,
                onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
                requestKeyframe: @escaping () -> Void,
+               onLink: @escaping (Bool) -> Void,
                onMediaSize: @escaping (Int, Int) -> Void,
                onConnectionFailed: @escaping () -> Void,
                onKeyEvent: @escaping (HandlebarKeyEvent) -> Void,
@@ -27,7 +28,7 @@ final class CfmotoOutput {
         let next = Session(queue: queue, localAddress: localAddress, targetAddress: targetAddress,
                            phone: phone, profile: profile,
                            onState: onState, onLog: onLog, requestKeyframe: requestKeyframe,
-                           onMediaSize: onMediaSize, onConnectionFailed: onConnectionFailed,
+                           onLink: onLink, onMediaSize: onMediaSize, onConnectionFailed: onConnectionFailed,
                            onKeyEvent: onKeyEvent, onRawFrame: onRawFrame)
         sessionLock.lock()
         session = next
@@ -58,6 +59,7 @@ final class CfmotoOutput {
         let onState: (String) -> Void
         let onLog: (String) -> Void
         let requestKeyframe: () -> Void
+        let onLink: (Bool) -> Void
         let onMediaSize: (Int, Int) -> Void
         let onConnectionFailed: () -> Void
         private let lock = NSLock()
@@ -90,7 +92,8 @@ final class CfmotoOutput {
 
         init(queue: DispatchQueue, localAddress: String, targetAddress: String, phone: TailingPhoneInfo,
              profile: CfmotoProfile, onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
-             requestKeyframe: @escaping () -> Void, onMediaSize: @escaping (Int, Int) -> Void,
+             requestKeyframe: @escaping () -> Void, onLink: @escaping (Bool) -> Void,
+             onMediaSize: @escaping (Int, Int) -> Void,
              onConnectionFailed: @escaping () -> Void,
              onKeyEvent: @escaping (HandlebarKeyEvent) -> Void,
              onRawFrame: @escaping (String) -> Void) {
@@ -116,6 +119,7 @@ final class CfmotoOutput {
             self.onState = onState
             self.onLog = onLog
             self.requestKeyframe = requestKeyframe
+            self.onLink = onLink
             self.onMediaSize = onMediaSize
             self.onConnectionFailed = onConnectionFailed
         }
@@ -138,6 +142,7 @@ final class CfmotoOutput {
                         // ~250ms of frames; higher-resolution software decode needs a little more slack.
                         self.maximumQueuedFrames = max(6, min(12, profile.fps / 4))
                     }
+                    onLink(true)
                     profile.saveNegotiatedDisplaySize(width: size.width, height: size.height)
                     onMediaSize(size.width, size.height)
                     report("仪表已连接，等待 CarPlay 画面…")
@@ -183,6 +188,7 @@ final class CfmotoOutput {
                     if active {
                         onLog("\(profile.label)输出失败：\(error.localizedDescription)")
                         report("\(profile.label)连接失败：\(error.localizedDescription)")
+                        onLink(false)
                         onConnectionFailed()
                     }
                 }

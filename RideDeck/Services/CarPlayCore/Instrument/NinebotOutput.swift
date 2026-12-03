@@ -30,9 +30,10 @@ final class NinebotOutput {
     deinit { stop() }
 
     func start(localAddress: String, targetAddress: String, mode: Mode, onState: @escaping (String) -> Void,
-               onLog: @escaping (String) -> Void, requestKeyframe: @escaping () -> Void) {
+               onLink: @escaping (Bool) -> Void, onLog: @escaping (String) -> Void,
+               requestKeyframe: @escaping () -> Void) {
         stop()
-        let next = Session(queue: queue, mode: mode, onState: onState, onLog: onLog, requestKeyframe: requestKeyframe)
+        let next = Session(queue: queue, mode: mode, onState: onState, onLink: onLink, onLog: onLog, requestKeyframe: requestKeyframe)
         session = next
         let overlay = bmsImage, configuration = bmsConfiguration
         queue.async {
@@ -60,6 +61,7 @@ final class NinebotOutput {
         var usesJPEG: Bool { mode == .fourThreeInch }
         private var kcp: NinebotKCPVideo?
         let onState: (String) -> Void
+        let onLink: (Bool) -> Void
         let onLog: (String) -> Void
         let requestKeyframe: () -> Void
         private let lock = NSLock()
@@ -95,6 +97,7 @@ final class NinebotOutput {
         private var nextHeartbeat = 0.0
         private var counter: UInt32 = 0
         private var lastReply: Double?
+        private var dashboardResponding = false
         private var sentPicture = false
         private var acknowledgedVideo = false
         private var nextVideoFrame = 0.0
@@ -110,12 +113,14 @@ final class NinebotOutput {
             fresh = true
         }
 
-        init(queue: DispatchQueue, mode: Mode, onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
+        init(queue: DispatchQueue, mode: Mode, onState: @escaping (String) -> Void,
+             onLink: @escaping (Bool) -> Void, onLog: @escaping (String) -> Void,
              requestKeyframe: @escaping () -> Void) {
             self.queue = queue
             self.mode = mode
             if mode == .fourThreeInch { counter = .max }
             self.onState = onState
+            self.onLink = onLink
             self.onLog = onLog
             self.requestKeyframe = requestKeyframe
         }
@@ -240,7 +245,12 @@ final class NinebotOutput {
                         lastReply = now
                     }
                 }
-                if let lastReply, now - lastReply < 4 {
+                let responding = lastReply.map { now - $0 < 4 } ?? false
+                if dashboardResponding != responding {
+                    dashboardResponding = responding
+                    onLink(responding)
+                }
+                if responding {
                     if sevenInch, !acknowledgedVideo {
                         report(sentPicture ? CWL("等待仪表确认视频数据…") : CWL("仪表已回应，等待发送画面…"))
                     } else {
@@ -411,6 +421,7 @@ final class NinebotOutput {
         }
 
         private func fail(_ error: Error) {
+            if dashboardResponding { dashboardResponding = false; onLink(false) }
             let message = CWL("九号输出失败：{1}", [String(describing: error.localizedDescription)])
             onLog(message)
             report(message)
