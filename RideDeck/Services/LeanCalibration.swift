@@ -196,3 +196,51 @@ struct LeanCalibrationCapture {
         return Update(phase: .finished, progress: 1, reference: reference)
     }
 }
+
+/// One filtered Core Motion sample. An uncalibrated reading has a magnitude but no direction.
+struct RideLeanReading {
+    let magnitude: Double
+    let signed: Double?
+}
+
+struct RideLeanFilter {
+    private var degrees = 0.0
+    private var lastTime: TimeInterval?
+    private var wasSigned = false
+
+    mutating func reset() { self = Self() }
+
+    mutating func sample(_ raw: Double?, signed: Bool, at time: TimeInterval) -> RideLeanReading? {
+        guard let raw, raw.isFinite, time.isFinite else { return nil }
+        if let lastTime, time <= lastTime || time - lastTime > 0.3 || signed != wasSigned { degrees = 0 }
+        lastTime = time
+        wasSigned = signed
+        let bounded = min(65, max(signed ? -65 : 0, raw))
+        degrees += (bounded - degrees) * 0.22
+        return RideLeanReading(magnitude: abs(degrees), signed: signed ? degrees : nil)
+    }
+}
+
+struct RideLeanPeaks {
+    private(set) var maximum: Double
+    private(set) var left: Double
+    private(set) var right: Double
+
+    init(maximum: Double = 0, left: Double = 0, right: Double = 0) {
+        self.maximum = maximum
+        self.left = left
+        self.right = right
+    }
+
+    static func isMoving(speed: Double, accuracy: Double, age: TimeInterval) -> Bool {
+        speed.isFinite && speed >= 5.0 / 3.6 && (0...65).contains(accuracy) && (-1...5).contains(age)
+    }
+
+    mutating func observe(_ reading: RideLeanReading?, moving: Bool) {
+        guard moving, let reading else { return }
+        maximum = max(maximum, reading.magnitude)
+        guard let signed = reading.signed else { return }
+        if signed < 0 { left = max(left, -signed) }
+        if signed > 0 { right = max(right, signed) }
+    }
+}

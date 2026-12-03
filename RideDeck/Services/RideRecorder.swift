@@ -30,9 +30,7 @@ final class RideRecorder {
     private var elevation = RideElevationTotals()
     private var elevationLossIsEstimated = false
     private var maxSpeed = 0.0
-    private var maxLean = 0.0
-    private var maxLeftLean = 0.0
-    private var maxRightLean = 0.0
+    private var leanPeaks = RideLeanPeaks()
     private var gPeak = RideGPeak()
     private var maxAltitude = 0.0
     private var lastSampleAt: Date?
@@ -55,8 +53,8 @@ final class RideRecorder {
             self.snapshot.locationDenied = status == .denied || status == .restricted
             self.publish()
         }
-        TelemetryService.shared.onMotionUpdate = { [weak self] time, g in
-            self?.acceptMotion(at: time, g: g)
+        TelemetryService.shared.onMotionUpdate = { [weak self] time, g, lean in
+            self?.acceptMotion(at: time, g: g, lean: lean)
         }
         LocationService.shared.start()
         TelemetryService.shared.start()
@@ -147,9 +145,7 @@ final class RideRecorder {
         elevation = RideElevationTotals(gain: draft.elevationGain, loss: descent?.meters)
         elevationLossIsEstimated = descent?.estimated == true
         maxSpeed = draft.maxSpeed
-        maxLean = draft.maxLean
-        maxLeftLean = draft.maxLeftLean
-        maxRightLean = draft.maxRightLean
+        leanPeaks = RideLeanPeaks(maximum: draft.maxLean, left: draft.maxLeftLean, right: draft.maxRightLean)
         gPeak = RideGPeak(maximum: draft.maxG)
         maxAltitude = draft.maxAltitude
         pendingDraft = nil
@@ -200,17 +196,23 @@ final class RideRecorder {
 
     // MARK: 采样
 
-    private func acceptMotion(at time: TimeInterval, g: RideGReading?) {
+    private func acceptMotion(at time: TimeInterval, g: RideGReading?, lean: RideLeanReading?) {
         snapshot.lean = TelemetryService.shared.lean
         snapshot.gForce = g?.value ?? 0
         if snapshot.isRecording, !snapshot.isPaused, time.isFinite {
             // Do not turn stale GPS, standing still or positioning the phone into a ride peak.
-            let moving = LocationService.shared.lastLocation.map {
+            let location = LocationService.shared.lastLocation
+            let age = location.map { -$0.timestamp.timeIntervalSinceNow } ?? .infinity
+            let gMoving = location.map {
                 RideGPeak.isMoving(speed: $0.speed, speedAccuracy: $0.speedAccuracy,
-                                   horizontalAccuracy: $0.horizontalAccuracy,
-                                   locationAge: -$0.timestamp.timeIntervalSinceNow)
+                                   horizontalAccuracy: $0.horizontalAccuracy, locationAge: age)
             } ?? false
-            gPeak.observe(g, at: time, moving: moving)
+            gPeak.observe(g, at: time, moving: gMoving)
+            // 每个有效传感器样本都参与峰值统计，避免一秒计时器错过单侧的短弯。
+            let leanMoving = location.map {
+                RideLeanPeaks.isMoving(speed: $0.speed, accuracy: $0.horizontalAccuracy, age: age)
+            } ?? false
+            leanPeaks.observe(lean, moving: leanMoving)
         }
         publish()
     }
@@ -257,13 +259,6 @@ final class RideRecorder {
         guard snapshot.isRecording, !snapshot.isPaused else { return }
         let now = Date()
         advanceClock(now)
-        maxLean = max(maxLean, snapshot.lean)
-        // 只有车辆在移动时才累计倾角统计，停车/推车不计入。
-        if snapshot.speed >= 5, TelemetryService.shared.hasSignedLean {
-            let signed = TelemetryService.shared.signedLean
-            if signed >= 0 { maxRightLean = max(maxRightLean, signed) }
-            else { maxLeftLean = max(maxLeftLean, abs(signed)) }
-        }
         if lastSampleAt.map({ now.timeIntervalSince($0) >= 2 }) ?? true {
             speedSeries.append(snapshot.speed)
             altitudeSeries.append(snapshot.altitude)
@@ -314,9 +309,7 @@ final class RideRecorder {
         elevation = RideElevationTotals()
         elevationLossIsEstimated = false
         maxSpeed = 0
-        maxLean = 0
-        maxLeftLean = 0
-        maxRightLean = 0
+        leanPeaks = RideLeanPeaks()
         gPeak = RideGPeak()
         maxAltitude = 0
         snapshot = RideSnapshot(speed: snapshot.speed,
@@ -340,9 +333,9 @@ final class RideRecorder {
                           duration: elapsed,
                           averageSpeed: elapsed > 0 ? snapshot.distance / (elapsed / 3600) : 0,
                           maxSpeed: maxSpeed,
-                          maxLean: maxLean,
-                          maxLeftLean: maxLeftLean,
-                          maxRightLean: maxRightLean,
+                          maxLean: leanPeaks.maximum,
+                          maxLeftLean: leanPeaks.left,
+                          maxRightLean: leanPeaks.right,
                           maxG: gPeak.maximum,
                           maxAltitude: maxAltitude,
                           elevationGain: elevation.gain,

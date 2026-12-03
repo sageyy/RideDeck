@@ -26,7 +26,8 @@ final class RidePosterExport {
 
     static func begin(segments: [[TrackPoint]], record: RideRecord, masked: Bool,
                       from host: UIViewController, anchor: UIView) {
-        guard let options = RideSharePoster.mapOptions(for: segments) else { return }
+        guard let options = RideRouteMap.options(for: segments, size: RideSharePoster.mapFrame.size,
+                                                style: .light, scale: 2) else { return }
         let export = Self(segments: segments, record: record, masked: masked, host: host, anchor: anchor, options: options)
         export.progress.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak export] _ in export?.cancel() })
         host.present(export.progress, animated: true) { export.start() }
@@ -90,46 +91,11 @@ final class RidePosterExport {
 @MainActor
 private enum RideSharePoster {
     private static let canvas = CGSize(width: 560, height: 804)
-    private static let mapFrame = CGRect(x: 28, y: 112, width: 504, height: 352)
+    static let mapFrame = CGRect(x: 28, y: 112, width: 504, height: 352)
     private static let background = UIColor(red: 0.07, green: 0.10, blue: 0.13, alpha: 1)
     private static let tile = UIColor(red: 0.11, green: 0.15, blue: 0.19, alpha: 1)
     private static let muted = UIColor(white: 0.72, alpha: 1)
     private static let orange = UIColor(red: 1, green: 0.56, blue: 0.14, alpha: 1)
-
-    static func mapOptions(for segments: [[TrackPoint]]) -> MKMapSnapshotter.Options? {
-        guard let first = segments.first?.first else { return nil }
-        let origin = MKMapPoint(coordinate(first))
-        let world = MKMapRect.world
-        // 按快照尺寸留边并保持长宽比，整条路线不挤到地图角落的归属标志上。
-        var left = origin.x, right = origin.x, top = origin.y, bottom = origin.y
-        for segment in segments {
-            for point in segment {
-                let mapped = MKMapPoint(coordinate(point))
-                let delta = RideRoute.longitudeDelta(point.longitude, relativeTo: first.longitude)
-                let x = origin.x + delta * world.width / 360
-                left = min(left, x); right = max(right, x)
-                top = min(top, mapped.y); bottom = max(bottom, mapped.y)
-            }
-        }
-        let w = Double(mapFrame.width), h = Double(mapFrame.height)
-        let minimum = 380 * MKMapPointsPerMeterAtLatitude(coordinate(first).latitude)
-        let ratio = max((right - left) / (w - 88), (bottom - top) / (h - 92), minimum / h)
-        let width = min(world.width, ratio * w)
-        let height = min(world.height, ratio * h)
-        let x = (left + right - width) / 2
-        let y = max(0, min(world.height - height, (top + bottom - height) / 2))
-        let options = MKMapSnapshotter.Options()
-        options.mapRect = MKMapRect(x: x, y: y, width: width, height: height)
-        options.size = mapFrame.size
-        options.traitCollection = UITraitCollection(traitsFrom: [UITraitCollection(userInterfaceStyle: .light),
-                                                                 UITraitCollection(displayScale: 2)])
-        if #available(iOS 17.0, *) {
-            options.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .default)
-        } else {
-            options.mapType = .standard
-        }
-        return options
-    }
 
     static func image(segments: [[TrackPoint]], record: RideRecord, masked: Bool,
                       map: MKMapSnapshotter.Snapshot?) -> UIImage {
@@ -144,7 +110,7 @@ private enum RideSharePoster {
                  size: 20, weight: .semibold, color: muted)
             if let map {
                 map.image.draw(in: mapFrame) // 保留完整快照和地图归属，不裁剪角落。
-                drawRoute(segments, on: map, context: output.cgContext)
+                RideRouteMap.drawRoute(segments, on: map, in: mapFrame, context: output.cgContext, color: orange)
             } else {
                 tile.setFill()
                 output.fill(mapFrame)
@@ -159,51 +125,6 @@ private enum RideSharePoster {
                 text("累计下降为旧版轨迹海拔估算", x: 28, y: 765, width: 504, size: 13, weight: .regular, color: muted)
             }
         }
-    }
-
-    private static func drawRoute(_ segments: [[TrackPoint]], on map: MKMapSnapshotter.Snapshot, context: CGContext) {
-        context.saveGState()
-        defer { context.restoreGState() }
-        // 保护快照四边的归属标记，且保留轨迹断点。
-        context.clip(to: mapFrame.insetBy(dx: 17, dy: 22))
-        let scaleX = mapFrame.width / max(1, map.image.size.width)
-        let scaleY = mapFrame.height / max(1, map.image.size.height)
-        func project(_ point: TrackPoint) -> CGPoint {
-            let pixel = map.point(for: coordinate(point))
-            return CGPoint(x: mapFrame.minX + pixel.x * scaleX, y: mapFrame.minY + pixel.y * scaleY)
-        }
-        let route = CGMutablePath()
-        for segment in segments {
-            guard let first = segment.first else { continue }
-            var previous = project(first)
-            route.move(to: previous)
-            for point in segment.dropFirst() {
-                let projected = project(point)
-                if abs(projected.x - previous.x) > mapFrame.width * 1.5 { route.move(to: projected) }
-                else { route.addLine(to: projected) }
-                previous = projected
-            }
-        }
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        for (color, width) in [(UIColor.white, 8.0), (orange, 4.8)] {
-            context.setStrokeColor(color.cgColor)
-            context.setLineWidth(CGFloat(width))
-            context.addPath(route)
-            context.strokePath()
-        }
-        func dot(_ point: TrackPoint?, color: UIColor) {
-            guard let point else { return }
-            let center = project(point)
-            let ellipse = CGRect(x: center.x - 5.5, y: center.y - 5.5, width: 11, height: 11)
-            context.setFillColor(color.cgColor)
-            context.fillEllipse(in: ellipse)
-            context.setStrokeColor(UIColor.white.cgColor)
-            context.setLineWidth(2)
-            context.strokeEllipse(in: ellipse)
-        }
-        dot(segments.first?.first, color: UIColor(red: 0.08, green: 0.64, blue: 0.39, alpha: 1))
-        dot(segments.last?.last, color: orange)
     }
 
     private static func drawStats(_ record: RideRecord) {
@@ -241,9 +162,6 @@ private enum RideSharePoster {
         return String(format: "%.*f", digits, value)
     }
 
-    private static func coordinate(_ point: TrackPoint) -> CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: min(85, max(-85, point.latitude)), longitude: point.longitude)
-    }
 
     private static func text(_ value: String, x: CGFloat, y: CGFloat, width: CGFloat, size: CGFloat,
                              weight: UIFont.Weight, color: UIColor = .white) {

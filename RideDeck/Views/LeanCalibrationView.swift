@@ -5,7 +5,7 @@ import UIKit
 final class LeanCalibrationView: UIView {
 
     /// 用户点了「跳过校准」。
-    var onSkip: (() -> Void)?
+    var onSkip: ((LeanMountPreset?) -> Void)?
     var onUsePreset: ((LeanMountPreset) -> Void)?
     var onCustomCalibration: (() -> Void)?
     var onBackToMounts: (() -> Void)?
@@ -270,7 +270,7 @@ final class LeanCalibrationView: UIView {
         mountTiles.forEach { $0.isSelected = $0.preset == selectedPreset }
         actionButton.isEnabled = selectedPreset != nil
         detailLabel.text = selectedPreset.map { "已选\($0.title)，可直接骑行。斜装或支架有侧偏，请用自定义校准。" }
-            ?? "橙色标记是手机顶部。斜装或支架有侧偏，请用自定义校准。"
+            ?? "橙色标记是手机顶部。跳过且未选方向时，只记录参考倾角，不区分左右。"
     }
 
     private func showCalibrationContent() {
@@ -346,10 +346,11 @@ final class LeanCalibrationView: UIView {
         }
     }
 
-    func updateLeanCheck(degrees: Double, calibrated: Bool) {
-        guard renderedPhase == .finished, calibrated else { return }
-        let angle = Int(degrees.rounded())
-        detailLabel.text = "当前 \(angle)°。扶正后应接近 0°，准备好再开始骑行。"
+    func updateLeanCheck(signedDegrees: Double?) {
+        guard renderedPhase == .finished, let signedDegrees else { return }
+        let angle = Int(signedDegrees.rounded())
+        let direction = angle < 0 ? "左倾 " : angle > 0 ? "右倾 " : ""
+        detailLabel.text = "当前 \(direction)\(abs(angle))°。扶正后应接近 0°，准备好再开始骑行。"
     }
 
     func render(failure message: String) {
@@ -428,7 +429,7 @@ final class LeanCalibrationView: UIView {
 
     @objc private func skipTapped() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        onSkip?()
+        onSkip?(selectedPreset)
     }
 
     @objc private func presetTapped(_ tile: LeanMountTile) {

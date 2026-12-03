@@ -39,6 +39,33 @@ struct RidePreferencesSmoke {
                 }
             }
         }
+        // 右弯完整发生在两个整秒之间，旧的整秒取样看不到它。
+        for preset in LeanMountPreset.allCases {
+            for pitch in [0.0, .pi / 3, .pi / 2] {
+                var filter = RideLeanFilter()
+                var peaks = RideLeanPeaks()
+                for frame in 0...60 {
+                    let angle = (7...19).contains(frame) ? 26.0 : (37...52).contains(frame) ? -32.0 : 0
+                    let gravity = rotateZ(rotateX(ridingGravity(angle), by: pitch),
+                                          by: Double(preset.clockwiseQuarterTurns) * .pi / 2)
+                    let reading = filter.sample(preset.signedAngle(to: gravity), signed: true, at: Double(frame) / 30)
+                    peaks.observe(reading, moving: true)
+                }
+                precondition((24...26).contains(peaks.right), "短右倾需独立记录：\(preset.title)")
+                precondition((30...32).contains(peaks.left), "短左倾需独立记录：\(preset.title)")
+                precondition(peaks.maximum == peaks.left)
+            }
+        }
+        var fallback = RideLeanPeaks(maximum: 12, left: 8, right: 9)
+        fallback.observe(nil, moving: true)
+        fallback.observe(RideLeanReading(magnitude: 65, signed: 65), moving: false)
+        fallback.observe(RideLeanReading(magnitude: 18, signed: nil), moving: true)
+        precondition(fallback.maximum == 18 && fallback.left == 8 && fallback.right == 9, "草稿累计不丢，参考角不推测左右")
+        precondition(RideLeanPeaks.isMoving(speed: 5.0 / 3.6, accuracy: 10, age: 2))
+        precondition(!RideLeanPeaks.isMoving(speed: 0, accuracy: 10, age: 0))
+        precondition(!RideLeanPeaks.isMoving(speed: 10, accuracy: 10, age: 12))
+        precondition(!RideLeanPeaks.isMoving(speed: 10, accuracy: -1, age: 0))
+
         let arbitraryMounts = [(0.0, 0.0), (Double.pi, 0.0), (-Double.pi / 2, 0.4),
                                (Double.pi / 2, 0.3), (1.16, 1.37), (0.0, Double.pi / 2)]
         for (orientation, pitch) in arbitraryMounts {
@@ -67,6 +94,9 @@ struct RidePreferencesSmoke {
             let leftReading = try require(leftOnly.signedAngle(to: mounted(-20)))
             let rightReading = try require(leftOnly.signedAngle(to: mounted(26)))
             precondition(abs(leftReading + 20) < 0.01 && abs(rightReading - 26) < 0.01)
+            var peaks = RideLeanPeaks()
+            [leftReading, rightReading].forEach { peaks.observe(RideLeanReading(magnitude: abs($0), signed: $0), moving: true) }
+            precondition(abs(peaks.left - 20) < 0.01 && abs(peaks.right - 26) < 0.01)
         }
 
         var pose = StableLeanPose(duration: 2)
@@ -122,7 +152,7 @@ struct RidePreferencesSmoke {
         spring.saveNegotiatedDisplaySize(width: 800, height: 386, defaults: defaults)
         precondition(spring.negotiatedDisplaySize(defaults: defaults)?.width == 800)
         precondition(otherSpring.negotiatedDisplaySize(defaults: defaults) == nil)
-        print("四种安装方向、任意姿态左倾校准与车辆独立设置测试通过")
+        print("四种安装方向、左右倾角峰值、自定义校准与车辆独立设置测试通过")
     }
 
     private static func require<T>(_ value: T?) throws -> T {

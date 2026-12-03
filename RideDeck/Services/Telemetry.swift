@@ -14,7 +14,7 @@ final class TelemetryService {
     private(set) var relativeAltitude: Double?
     private(set) var hasSignedLean = false
     private(set) var hasLeanReading = false
-    var onMotionUpdate: ((TimeInterval, RideGReading?) -> Void)?
+    var onMotionUpdate: ((TimeInterval, RideGReading?, RideLeanReading?) -> Void)?
     var onCalibrationPhase: ((LeanCalibrationCapture.Update) -> Void)?
     var onCalibrationFailure: ((String) -> Void)?
 
@@ -29,7 +29,7 @@ final class TelemetryService {
     private var lastStablePose: (gravity: LeanVector, time: TimeInterval)?
     private var lastMotionTime: TimeInterval = 0
     private var lastProgressAt: TimeInterval = 0
-    private var filteredLean = 0.0
+    private var leanFilter = RideLeanFilter()
     private var rideG = RideGFilter()
 
     private init() { queue.maxConcurrentOperationCount = 1 }
@@ -49,7 +49,7 @@ final class TelemetryService {
                 let g = self.rideG.sample(acceleration: acceleration, gravity: gravity, rotationRate: spin, at: time)
                 self.handleCalibration(gravity, spin: spin.length, acceleration: acceleration.length, at: time)
                 guard time.isFinite, (0.5...1.5).contains(gravity.length) else {
-                    DispatchQueue.main.async { self.onMotionUpdate?(time, nil) }
+                    DispatchQueue.main.async { self.onMotionUpdate?(time, nil, nil) }
                     return
                 }
                 let still = spin.length <= 0.18 && acceleration.length < 0.15
@@ -59,21 +59,16 @@ final class TelemetryService {
                     self.lastStablePose = (pose, motion.timestamp)
                     if self.fallbackReference == nil { self.fallbackReference = pose }
                 }
-                let hasSignedLean = self.reference != nil || self.mount != nil
-                let available = hasSignedLean || self.fallbackReference != nil
+                let hasSignedReference = self.reference != nil || self.mount != nil
                 let signedValue = self.mount?.signedAngle(to: gravity) ?? self.reference?.signedAngle(to: gravity)
-                let raw = hasSignedLean ? signedValue : self.fallbackReference.map { min(65, $0.angle(to: gravity)) }
-                if let raw, raw.isFinite {
-                    let limited = min(65, max(-65, raw))
-                    self.filteredLean += (limited - self.filteredLean) * 0.22
-                }
-                let lean = abs(self.filteredLean), signed = hasSignedLean ? self.filteredLean : 0
+                let raw = hasSignedReference ? signedValue : self.fallbackReference.map { $0.angle(to: gravity) }
+                let reading = self.leanFilter.sample(raw, signed: hasSignedReference, at: time)
                 DispatchQueue.main.async {
-                    self.lean = lean
-                    self.signedLean = signed
-                    self.hasSignedLean = hasSignedLean
-                    self.hasLeanReading = available
-                    self.onMotionUpdate?(time, g)
+                    self.lean = reading?.magnitude ?? 0
+                    self.signedLean = reading?.signed ?? 0
+                    self.hasSignedLean = reading?.signed != nil
+                    self.hasLeanReading = reading != nil
+                    self.onMotionUpdate?(time, g, reading)
                 }
             }
         }
@@ -94,7 +89,7 @@ final class TelemetryService {
             guard let self, self.reference == nil, self.mount == nil, let stable = self.lastStablePose,
                   self.lastMotionTime - stable.time < 2 else { return }
             self.fallbackReference = stable.gravity
-            self.filteredLean = 0
+            self.leanFilter.reset()
         }
     }
 
@@ -107,7 +102,7 @@ final class TelemetryService {
             self.capture = LeanCalibrationCapture()
             self.mount = mount
             self.reference = nil
-            self.filteredLean = 0
+            self.leanFilter.reset()
             if resetPassiveReference {
                 self.fallbackReference = nil
                 self.lastStablePose = nil
@@ -156,7 +151,7 @@ final class TelemetryService {
         if let reference = update.reference {
             self.reference = reference
             mount = nil
-            filteredLean = 0
+            leanFilter.reset()
         }
         if previousPhase != update.phase || time - lastProgressAt >= 0.1 {
             lastProgressAt = time

@@ -143,9 +143,10 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         let telemetry = TelemetryService.shared
         calibrationView = overlay
 
-        overlay.onSkip = { [weak self, weak overlay] in
+        overlay.onSkip = { [weak self, weak overlay] preset in
             guard let self, let overlay, self.calibrationView === overlay else { return }
-            telemetry.applyLeanMount(nil, resetPassiveReference: false)
+            if let preset { preferences.save(preset, for: vehicleID) }
+            telemetry.applyLeanMount(preset, resetPassiveReference: false)
             self.finishCalibration(overlay)
         }
         overlay.onUsePreset = { [weak self, weak overlay] preset in
@@ -490,7 +491,8 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         speedValueLabel.text = "\(Int(max(0, snapshot.speed).rounded()))"
         leanValueLabel.text = TelemetryService.shared.hasLeanReading ? "\(Int(snapshot.lean.rounded()))" : "—"
         leanValueLabel.accessibilityLabel = TelemetryService.shared.hasSignedLean ? "实时倾角" : "参考倾角"
-        calibrationView?.updateLeanCheck(degrees: snapshot.lean, calibrated: TelemetryService.shared.hasSignedLean)
+        let telemetry = TelemetryService.shared
+        calibrationView?.updateLeanCheck(signedDegrees: telemetry.hasSignedLean ? telemetry.signedLean : nil)
         gValueLabel.text = String(format: "%.2f", max(0, snapshot.gForce))
         altitudeValueLabel.text = "\(Int(snapshot.altitude.rounded()))"
 

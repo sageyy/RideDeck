@@ -82,7 +82,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let recentDistanceLabel = UIView.rd_label("0", size: 20, weight: .heavy)
     private let recentDurationLabel = UIView.rd_label("0", size: 20, weight: .heavy)
     private let recentMarkersLabel = UIView.rd_label("0", size: 20, weight: .heavy)
-    private let recentTrace = RideTraceView()
+    private let recentRoute = RideRoutePreview()
     private let recentHint = UIView.rd_label("这辆车还没有骑行记录", size: 12)
     private var latestRide: RideRecord?
 
@@ -118,12 +118,14 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         refreshRecent()
         refreshLive(with: RideRecorder.shared.snapshot)
         homeIsVisible = true
+        recentRoute.setActive(true)
         syncWeatherVisibility()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         homeIsVisible = false
+        recentRoute.setActive(false)
         weatherTimer?.invalidate()
         weatherTimer = nil
     }
@@ -516,13 +518,10 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
         recentHint.numberOfLines = 0
         secondaryLabels.append(recentHint)
-        recentTrace.drawingInsets = UIEdgeInsets(top: 12, left: 20, bottom: 12, right: 20)
-        recentTrace.layer.cornerRadius = Theme.mediumRadius
-        recentTrace.clipsToBounds = true
-        let thumbnailHeight = recentTrace.heightAnchor.constraint(equalToConstant: 108)
+        let thumbnailHeight = recentRoute.heightAnchor.constraint(equalToConstant: 124)
         thumbnailHeight.priority = UILayoutPriority(999)
         thumbnailHeight.isActive = true
-        let stack = UIStackView(arrangedSubviews: [header, recentTrace, recentHint, stats])
+        let stack = UIStackView(arrangedSubviews: [header, recentRoute, recentHint, stats])
         stack.axis = .vertical
         stack.spacing = 16
         recentCard.rd_fill(with: stack, insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
@@ -587,6 +586,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         case .rideLocationChanged:
             refreshWeather()
         case UIApplication.didBecomeActiveNotification, UIApplication.significantTimeChangeNotification:
+            if notification.name == UIApplication.didBecomeActiveNotification { recentRoute.retryMap() }
             refreshToday()
             refreshWeather()
         default:
@@ -836,9 +836,8 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
     private func refreshRecent() {
         latestRide = RideStore.shared.records(vehicleID: VehicleStore.shared.selectedVehicle.id, limit: 1).first
-        recentTrace.segments = latestRide.map { RideRoute.segments($0.track) } ?? []
-        recentTrace.isHidden = !recentTrace.segments.contains { $0.count >= 2 }
-        recentHint.text = latestRide.map { $0.formattedDate + (recentTrace.isHidden ? " · 暂无连续轨迹" : " · 点击查看详情") }
+        recentRoute.setRide(latestRide)
+        recentHint.text = latestRide.map { $0.formattedDate + (recentRoute.hasRoute ? " · 点击查看详情" : " · 暂无连续轨迹") }
             ?? "这辆车还没有骑行记录"
         recentDistanceLabel.text = String(format: "%.1f", latestRide?.distance ?? 0)
         recentDurationLabel.text = "\(latestRide?.durationMinutes ?? 0)"
@@ -921,9 +920,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         recentDistanceLabel.textColor = theme.text
         recentDurationLabel.textColor = theme.text
         recentMarkersLabel.textColor = theme.orange
-        recentTrace.backgroundColor = theme.background
-        recentTrace.lineColor = theme.orange
-        recentTrace.guideColor = theme.border
+        recentRoute.applyTheme()
         recentMoreButton.setTitleColor(theme.secondaryText, for: .normal)
 
         refreshConnections()

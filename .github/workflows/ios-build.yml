@@ -32,7 +32,7 @@ jobs:
           xcrun swiftc RideDeck/Services/CarPlayNetwork.swift Tools/CarPlayNetworkSmoke.swift -o /tmp/ridedeck-carplay-smoke
           /tmp/ridedeck-carplay-smoke
 
-      - name: 测试倾角校准和车辆输出设置
+      - name: 测试四种手机朝向、左右倾角峰值和车辆输出设置
         run: |
           xcrun swiftc RideDeck/Services/LeanCalibration.swift RideDeck/Services/VehicleOutputPreferenceStore.swift \
             RideDeck/Services/CarPlayCore/Instrument/CfmotoProfile.swift Tools/RidePreferencesSmoke.swift -o /tmp/ridedeck-preferences-smoke
