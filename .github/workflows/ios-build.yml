@@ -33,7 +33,8 @@ jobs:
 
       - name: Test lean calibration and vehicle output preferences
         run: |
-          xcrun swiftc RideDeck/Services/LeanCalibration.swift RideDeck/Services/VehicleOutputPreferenceStore.swift Tools/RidePreferencesSmoke.swift -o /tmp/ridedeck-preferences-smoke
+          xcrun swiftc RideDeck/Services/LeanCalibration.swift RideDeck/Services/VehicleOutputPreferenceStore.swift \
+            RideDeck/Services/CarPlayCore/Instrument/CfmotoProfile.swift Tools/RidePreferencesSmoke.swift -o /tmp/ridedeck-preferences-smoke
           /tmp/ridedeck-preferences-smoke
 
       - name: Generate Xcode project

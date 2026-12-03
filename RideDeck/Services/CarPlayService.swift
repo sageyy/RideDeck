@@ -482,7 +482,7 @@ final class CarPlayService {
         let cap = outputSettings.resolution
         if mode.pxc {
             let profile = outputSettings.pxcProfile(for: mode)
-            let size = profile.negotiatedDisplaySize() ?? (profile.width, profile.height)
+            let size = profile.negotiatedDisplaySize() ?? profile.defaultEncodingSize
             return (size.width, size.height, profile.fps, .h264)
         }
         if let profile = mode.zeeho {

@@ -55,6 +55,15 @@ struct RidePreferencesSmoke {
         store.remove(vehicleID: first)
         precondition(store.values(for: first).isEmpty)
         precondition(store.values(for: second)["ridedeck.settings.dashboardOutput"] as? Int == 9)
+        let spring = CfmotoProfile.adaptiveCfmoto.scoped(to: first, variant: 2)
+        let otherSpring = CfmotoProfile.adaptiveCfmoto.scoped(to: second, variant: 2)
+        precondition(spring.defaultEncodingSize.height == 516, "A fresh PXC profile must use an even CarPlay canvas")
+        defaults.set(800, forKey: "cfmotoMediaWidth")
+        defaults.set(386, forKey: "cfmotoMediaHeight")
+        precondition(spring.negotiatedDisplaySize(defaults: defaults) == nil, "Do not borrow another instrument's legacy size")
+        spring.saveNegotiatedDisplaySize(width: 800, height: 386, defaults: defaults)
+        precondition(spring.negotiatedDisplaySize(defaults: defaults)?.width == 800)
+        precondition(otherSpring.negotiatedDisplaySize(defaults: defaults) == nil)
         print("Left-only lean calibration and isolated vehicle output preferences passed")
     }
 
