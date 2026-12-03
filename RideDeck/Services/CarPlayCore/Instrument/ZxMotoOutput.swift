@@ -266,7 +266,7 @@ final class ZxMotoOutput {
                     lock.withLock { readyForVideo = true }
                     lastMetricsReport = ProcessInfo.processInfo.systemUptime
                     if performanceLog {
-                        LocalDiagnosticLog.append("ZxMoto 连接 \(targetAddress):\(port) 目标 \(size.width)×\(size.height)@\(size.fps) \(encodeBitrate / 1_000) kbps 直通=\(passthrough ? 1 : 0) 高码率=\(highBitrate ? 1 : 0) 长关键帧=\(longKeyframe ? 1 : 0)")
+                        onLog("ZxMoto 连接 \(targetAddress):\(port) 目标 \(size.width)×\(size.height)@\(size.fps) \(encodeBitrate / 1_000) kbps 直通=\(passthrough ? 1 : 0) 高码率=\(highBitrate ? 1 : 0) 长关键帧=\(longKeyframe ? 1 : 0)")
                     }
                     if passthrough {
                         requestKeyframe()
@@ -388,7 +388,7 @@ final class ZxMotoOutput {
                 + "解码 \(Self.one(decode))ms 缩放 \(Self.one(scale))ms 编码 \(Self.one(encode))ms "
                 + "发送 \(Self.one(send))ms 丢帧 \(snapshot.droppedFrames) "
                 + "实际 \(Self.one(fps)) FPS \(Self.two(mbps)) Mbps"
-            LocalDiagnosticLog.append("ZxMoto " + line)
+            onLog("ZxMoto " + line)
         }
 
         private static func average(_ seconds: Double, _ frames: Int) -> Double {
