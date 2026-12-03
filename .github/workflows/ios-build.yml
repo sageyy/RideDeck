@@ -64,6 +64,13 @@ jobs:
             Tools/VehicleModelSmoke.swift -o /tmp/ridedeck-model-smoke
           /tmp/ridedeck-model-smoke
 
+      - name: 测试骑行草稿、GPX 隐私和车辆手账
+        run: |
+          xcrun swiftc RideDeck/Models/Models.swift RideDeck/Services/RideRoute.swift RideDeck/Services/VehicleCareStore.swift \
+            RideDeck/Services/CarPlayCore/CarPlayControls.swift RideDeck/Services/CarPlayCore/Core/Localization.swift \
+            Tools/RideRouteSmoke.swift -o /tmp/ridedeck-route-smoke
+          /tmp/ridedeck-route-smoke
+
       - name: 生成 Xcode 工程
         run: python3 Tools/generate_project.py
 

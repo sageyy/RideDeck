@@ -77,7 +77,7 @@ enum HandlebarAction: String, Codable, CaseIterable {
     case previous, playPause, next
     case select, back, home, siri, hookSwitch
     case volumeUp, volumeDown
-    case exitCarPlay
+    case exitCarPlay, markRidePoint
 
     var title: String {
         switch self {
@@ -95,6 +95,7 @@ enum HandlebarAction: String, Codable, CaseIterable {
         case .volumeUp: return "音量+"
         case .volumeDown: return "音量-"
         case .exitCarPlay: return "退出 CarPlay"
+        case .markRidePoint: return "标记骑行地点"
         }
     }
 
@@ -114,6 +115,7 @@ enum HandlebarAction: String, Codable, CaseIterable {
         case .volumeUp: return "speaker.wave.2.fill"
         case .volumeDown: return "speaker.wave.1.fill"
         case .exitCarPlay: return "rectangle.portrait.and.arrow.right"
+        case .markRidePoint: return "mappin.circle"
         }
     }
 
@@ -132,7 +134,7 @@ enum HandlebarAction: String, Codable, CaseIterable {
         case .hookSwitch: return .hookSwitch
         case .volumeUp: return .volumeUp
         case .volumeDown: return .volumeDown
-        case .none, .exitCarPlay: return nil
+        case .none, .exitCarPlay, .markRidePoint: return nil
         }
     }
 }
@@ -257,6 +259,30 @@ struct TrackPoint: Codable, Equatable {
     var altitude: Double
     var speed: Double
     var timestamp: Date
+    /// 暂停、GPS 中断或恢复后开始一段新轨迹；旧版记录没有这个字段。
+    var segmentStart: Bool? = nil
+}
+
+enum RideMarkerKind: String, Codable, CaseIterable {
+    case favorite, scenery, rest, fuel
+
+    var title: String {
+        switch self {
+        case .favorite: return "地点标记"
+        case .scenery: return "风景"
+        case .rest: return "休息"
+        case .fuel: return "补能"
+        }
+    }
+}
+
+struct RideMarker: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var point: TrackPoint
+    var name = ""
+    var kind: RideMarkerKind = .favorite
+
+    var title: String { name.isEmpty ? kind.title : name }
 }
 
 /// 一次采样（传感器 + 定位），进入骑行后按固定频率产生。
@@ -288,6 +314,7 @@ struct RideRecord: Identifiable, Codable, Equatable {
     var speeds: [Double]
     var altitudes: [Double]
     var track: [TrackPoint]
+    var markers: [RideMarker]? = nil
 
     var formattedDate: String {
         let formatter = DateFormatter()

@@ -298,6 +298,11 @@ final class VehicleEditViewController: RDSettingsPageHost,
         }
         if !isNew {
             let vehicle = draft
+            sections.append(SettingsSection("车辆手账", [
+                .page("保养与补能", icon: ("wrench.and.screwdriver", .systemOrange)) {
+                    VehicleCareViewController(vehicle: vehicle)
+                }
+            ]))
             sections.append(SettingsSection("车辆专属输出", [
                 .page("投屏输出设置", icon: ("airplayvideo", .systemOrange),
                       detail: { VehicleOutputSettings(vehicle: vehicle).effectiveOutputTitle }) {

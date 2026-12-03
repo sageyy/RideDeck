@@ -641,6 +641,8 @@ final class CarPlayService {
         switch action {
         case .none:
             return false
+        case .markRidePoint:
+            return RideRecorder.shared.markLocation()
         case .exitCarPlay:
             disconnect()
             return true

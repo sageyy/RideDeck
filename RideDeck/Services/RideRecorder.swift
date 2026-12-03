@@ -1,6 +1,10 @@
 import Foundation
 import CoreLocation
 
+extension Notification.Name {
+    static let rideMarkerAdded = Notification.Name("RideDeckRideMarkerAdded")
+}
+
 /// 骑行记录器：手机端独立运行，与 CarPlay 显示层无关。
 /// 暂停期间停表、停止累计里程/爬升、不新增轨迹点；结束后汇总落库。
 final class RideRecorder {
@@ -11,9 +15,14 @@ final class RideRecorder {
     private var vehicle: Vehicle?
     private var timer: Timer?
     private var lastTick: Date?
-    private var samples: [RideSample] = []
+    private var rideID = UUID()
+    private var startedAt = Date()
+    private var markers: [RideMarker] = []
+    private var lastCheckpoint: Date?
+    private var needsNewSegment = true
+    private let draftFile = RideDraftFile.local
+    private(set) var pendingDraft: RideRecord?
     private var track: [TrackPoint] = []
-    private var lastTrackPoint: TrackPoint?
     private var lastDistanceLocation: CLLocation?
     private var speedSeries: [Double] = []
     private var altitudeSeries: [Double] = []
@@ -33,6 +42,10 @@ final class RideRecorder {
 
     /// App 启动时调用：传感器常驻，主页也能显示实时数据。
     func prepare() {
+        if let draft = draftFile.load() {
+            if RideStore.shared.containsRecord(draft.id) { removeCommittedDraft() }
+            else { pendingDraft = draft }
+        }
         LocationService.shared.requestAuthorization()
         LocationService.shared.onLocation = { [weak self] location in
             self?.accept(location: location)
@@ -52,53 +65,133 @@ final class RideRecorder {
     // MARK: 生命周期
 
     func start(vehicle: Vehicle) {
+        guard pendingDraft == nil, !snapshot.isRecording else { return }
         reset()
         self.vehicle = vehicle
+        rideID = UUID()
+        startedAt = Date()
         TelemetryService.shared.captureFallbackReference()
+        beginRecording()
+    }
+
+    private func beginRecording() {
         snapshot.isRecording = true
         snapshot.isPaused = false
         lastTick = Date()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            self?.tick()
-        }
-        NotificationCenter.default.post(name: .rideStateChanged, object: nil)
-        publish()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        checkpoint()
+        publishState()
     }
 
     func pause() {
         guard snapshot.isRecording, !snapshot.isPaused else { return }
+        advanceClock(Date())
         snapshot.isPaused = true
         gPeak.endSegment()
-        NotificationCenter.default.post(name: .rideStateChanged, object: nil)
-        publish()
+        breakTrack()
+        checkpoint()
+        publishState()
     }
 
     func resume() {
         guard snapshot.isRecording, snapshot.isPaused else { return }
         snapshot.isPaused = false
         lastTick = Date()
-        NotificationCenter.default.post(name: .rideStateChanged, object: nil)
-        publish()
+        breakTrack()
+        checkpoint()
+        publishState()
     }
 
-    /// 结束并保存；无有效轨迹也可保存（速度为 0 的短途记录）。
+    /// 保存成功才删除草稿。失败时保留正在记录的数据和定期备份。
     @discardableResult
     func finish() -> RideRecord? {
         guard snapshot.isRecording else { return nil }
-        stopTimer()
+        if !snapshot.isPaused { advanceClock(Date()) }
         let record = buildRecord()
-        RideStore.shared.add(record: record)
+        guard RideStore.shared.save(record: record) else { checkpoint(); return nil }
+        removeCommittedDraft()
         reset()
-        NotificationCenter.default.post(name: .rideStateChanged, object: nil)
-        publish()
+        publishState()
         return record
     }
 
-    func discard() {
-        stopTimer()
+    @discardableResult
+    func discard() -> Bool {
+        do { try draftFile.remove() } catch { return false }
+        pendingDraft = nil
         reset()
-        NotificationCenter.default.post(name: .rideStateChanged, object: nil)
-        publish()
+        publishState()
+        return true
+    }
+
+    func resumeDraft() -> Bool {
+        guard !snapshot.isRecording, let draft = pendingDraft else { return false }
+        reset()
+        rideID = draft.id
+        startedAt = draft.date
+        if let profile = VehicleStore.shared.vehicles.first(where: { $0.id == draft.vehicleID }) {
+            VehicleStore.shared.select(profile)
+            vehicle = profile
+            vehicle?.name = draft.vehicleName
+        } else {
+            vehicle = Vehicle(id: draft.vehicleID, name: draft.vehicleName, category: .sport)
+        }
+        track = draft.track
+        markers = draft.markers ?? []
+        totalDistanceMeters = draft.distance * 1000
+        snapshot.distance = draft.distance
+        snapshot.elapsed = draft.duration
+        speedSeries = draft.speeds
+        altitudeSeries = draft.altitudes
+        elevationGain = draft.elevationGain
+        maxSpeed = draft.maxSpeed
+        maxLean = draft.maxLean
+        maxLeftLean = draft.maxLeftLean
+        maxRightLean = draft.maxRightLean
+        gPeak = RideGPeak(maximum: draft.maxG)
+        maxAltitude = draft.maxAltitude
+        pendingDraft = nil
+        beginRecording()
+        return true
+    }
+
+    func saveDraft() -> Bool {
+        guard !snapshot.isRecording, let draft = pendingDraft, RideStore.shared.save(record: draft) else { return false }
+        pendingDraft = nil
+        removeCommittedDraft()
+        return true
+    }
+
+    func checkpoint(at now: Date = Date()) {
+        guard snapshot.isRecording else { return }
+        if !snapshot.isPaused { advanceClock(now) }
+        lastCheckpoint = now
+        do { try draftFile.write(buildRecord()) }
+        catch { NSLog("RideDeck 骑行草稿写入失败: \(error)") }
+    }
+
+    private func removeCommittedDraft() {
+        do { try draftFile.remove() }
+        catch { NSLog("RideDeck 骑行草稿清理失败: \(error)") }
+    }
+
+    @discardableResult
+    func markLocation(now: Date = Date()) -> Bool {
+        guard snapshot.isRecording else { return false }
+        guard let location = LocationService.shared.lastLocation,
+              (-1...12).contains(now.timeIntervalSince(location.timestamp)),
+              (0...60).contains(location.horizontalAccuracy),
+              CLLocationCoordinate2DIsValid(location.coordinate) else {
+            NotificationCenter.default.post(name: .rideMarkerAdded, object: false)
+            return false
+        }
+        let point = TrackPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude,
+                               altitude: location.altitude.isFinite ? location.altitude : 0,
+                               speed: max(0, location.speed * 3.6), timestamp: now)
+        markers.append(RideMarker(point: point))
+        checkpoint(at: now)
+        NotificationCenter.default.post(name: .rideMarkerAdded, object: true)
+        return true
     }
 
     var currentTrack: [TrackPoint] { track }
@@ -131,29 +224,33 @@ final class RideRecorder {
         snapshot.lean = TelemetryService.shared.lean
         guard snapshot.isRecording, !snapshot.isPaused else { publish(); return }
 
+        let now = Date()
+        guard CLLocationCoordinate2DIsValid(location.coordinate), (0...65).contains(location.horizontalAccuracy),
+              (-1...12).contains(now.timeIntervalSince(location.timestamp)) else { publish(); return }
         if let previous = lastDistanceLocation {
-            totalDistanceMeters += max(0, location.distance(from: previous))
+            let gap = location.timestamp.timeIntervalSince(previous.timestamp)
+            guard gap > 0 else { publish(); return }
+            if gap > RideRoute.gapSeconds { breakTrack() }
+            else { totalDistanceMeters += max(0, location.distance(from: previous)) }
         }
         lastDistanceLocation = location
-        if let lastAltitude, location.altitude > lastAltitude {
-            elevationGain += location.altitude - lastAltitude
+        let altitude = location.altitude.isFinite ? location.altitude : 0
+        if location.verticalAccuracy >= 0 {
+            if let lastAltitude, altitude > lastAltitude { elevationGain += altitude - lastAltitude }
+            lastAltitude = altitude
+            maxAltitude = max(maxAltitude, altitude)
         }
-        lastAltitude = location.altitude
-        maxAltitude = max(maxAltitude, location.altitude)
         maxSpeed = max(maxSpeed, speed)
         snapshot.distance = totalDistanceMeters / 1000
 
-        let now = Date()
-        let enoughTime = lastTrackAt.map { now.timeIntervalSince($0) >= 2 } ?? true
+        let enoughTime = lastTrackAt.map { location.timestamp.timeIntervalSince($0) >= 2 } ?? true
         if enoughTime {
-            let point = TrackPoint(latitude: location.coordinate.latitude,
-                                   longitude: location.coordinate.longitude,
-                                   altitude: location.altitude,
-                                   speed: speed,
-                                   timestamp: now)
+            let point = TrackPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude,
+                                   altitude: altitude, speed: speed, timestamp: location.timestamp,
+                                   segmentStart: needsNewSegment ? true : nil)
             track.append(point)
-            lastTrackPoint = point
-            lastTrackAt = now
+            needsNewSegment = false
+            lastTrackAt = location.timestamp
             NotificationCenter.default.post(name: .rideTrackPointAdded, object: point)
         }
         publish()
@@ -161,16 +258,8 @@ final class RideRecorder {
 
     private func tick() {
         guard snapshot.isRecording, !snapshot.isPaused else { return }
-        if let lastTick { snapshot.elapsed += Date().timeIntervalSince(lastTick) }
-        lastTick = Date()
-
-        let sample = RideSample(timestamp: Date(),
-                                speed: snapshot.speed,
-                                lean: snapshot.lean,
-                                gForce: snapshot.gForce,
-                                altitude: snapshot.altitude,
-                                coordinate: lastTrackPoint)
-        samples.append(sample)
+        let now = Date()
+        advanceClock(now)
         maxLean = max(maxLean, snapshot.lean)
         // 只有车辆在移动时才累计倾角统计，停车/推车不计入。
         if snapshot.speed >= 5, TelemetryService.shared.hasSignedLean {
@@ -178,12 +267,29 @@ final class RideRecorder {
             if signed >= 0 { maxRightLean = max(maxRightLean, signed) }
             else { maxLeftLean = max(maxLeftLean, abs(signed)) }
         }
-        let now = Date()
         if lastSampleAt.map({ now.timeIntervalSince($0) >= 2 }) ?? true {
             speedSeries.append(snapshot.speed)
             altitudeSeries.append(snapshot.altitude)
             lastSampleAt = now
         }
+        if lastCheckpoint.map({ now.timeIntervalSince($0) >= 10 }) ?? true { checkpoint(at: now) }
+        publish()
+    }
+
+    private func advanceClock(_ now: Date) {
+        if let lastTick { snapshot.elapsed += max(0, now.timeIntervalSince(lastTick)) }
+        lastTick = now
+    }
+
+    private func breakTrack() {
+        lastTrackAt = nil
+        lastDistanceLocation = nil
+        lastAltitude = nil
+        needsNewSegment = true
+    }
+
+    private func publishState() {
+        NotificationCenter.default.post(name: .rideStateChanged, object: nil)
         publish()
     }
 
@@ -199,14 +305,13 @@ final class RideRecorder {
     private func reset() {
         vehicle = nil
         stopTimer()
-        samples.removeAll()
+        markers.removeAll()
+        lastCheckpoint = nil
         track.removeAll()
         speedSeries.removeAll()
         altitudeSeries.removeAll()
-        lastTrackPoint = nil
-        lastDistanceLocation = nil
+        breakTrack()
         lastSampleAt = nil
-        lastTrackAt = nil
         lastTick = nil
         lastAltitude = nil
         totalDistanceMeters = 0
@@ -229,9 +334,9 @@ final class RideRecorder {
     }
 
     private func buildRecord() -> RideRecord {
-        let elapsed = max(1, snapshot.elapsed)
-        return RideRecord(id: UUID(),
-                          date: Date(),
+        let elapsed = max(0, snapshot.elapsed)
+        return RideRecord(id: rideID,
+                          date: startedAt,
                           vehicleID: vehicle?.id ?? UUID(),
                           vehicleName: vehicle?.name ?? "未指定车辆",
                           distance: snapshot.distance,
@@ -246,6 +351,7 @@ final class RideRecorder {
                           elevationGain: elevationGain,
                           speeds: speedSeries.isEmpty ? [snapshot.speed] : speedSeries,
                           altitudes: altitudeSeries.isEmpty ? [snapshot.altitude] : altitudeSeries,
-                          track: track)
+                          track: track,
+                          markers: markers.isEmpty ? nil : markers)
     }
 }

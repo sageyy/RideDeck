@@ -9,6 +9,13 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
 
     private let mapLayer = UIView()
     private let mapView = MKMapView()
+    private let offlineTrace = RideTraceView()
+    private let mapModeButton = UIButton(type: .system)
+    private let offlineHint = UIView.rd_label("离线轨迹 · 非导航", size: 12, weight: .semibold, color: .white)
+    private var isOffline = false
+    private var choseMapMode = false
+    private let markerToast = UIView.rd_label("", size: 14, weight: .semibold, color: .white)
+    private var markerToastWork: DispatchWorkItem?
     private let carPlayLayer = UIView()
     private let carPlayStatus = UIView.rd_label("正在连接 CarPlay…", size: 15, weight: .semibold, color: .white)
     private var isShowingCarPlay = false
@@ -48,6 +55,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
 
     private var currentTrackSegment: [CLLocationCoordinate2D] = []
     private var currentTrackOverlay: MKPolyline?
+    private var lastPlottedPoint: TrackPoint?
     private let trackSegmentLimit = 64
     private var placedMapCamera = false
     private var calibrationView: LeanCalibrationView?
@@ -71,6 +79,19 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         setupCarPlayLayer()
         setupTopControls()
         setupDock()
+        markerToast.textAlignment = .center
+        markerToast.backgroundColor = UIColor.black.withAlphaComponent(0.85)
+        markerToast.layer.cornerRadius = 14
+        markerToast.clipsToBounds = true
+        markerToast.isHidden = true
+        view.addSubview(markerToast)
+        markerToast.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            markerToast.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            markerToast.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            markerToast.widthAnchor.constraint(equalToConstant: 210),
+            markerToast.heightAnchor.constraint(equalToConstant: 38)
+        ])
 
         // 明确 z 顺序：CarPlay 画面只盖地图，HUD/控制球永远在其之上。
         [closeButton, statusStack, topPillStack, altitudePill, dock, fab].forEach {
@@ -181,6 +202,31 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         mapView.userTrackingMode = .follow
         mapView.pointOfInterestFilter = .excludingAll
         if let coordinate = LocationService.shared.lastLocation?.coordinate { placeMapCamera(near: coordinate) }
+        offlineTrace.backgroundColor = UIColor(red: 0.08, green: 0.11, blue: 0.14, alpha: 1)
+        offlineTrace.followsPosition = true
+        offlineTrace.drawingInsets = UIEdgeInsets(top: 116, left: 24, bottom: 116, right: 24)
+        offlineTrace.isHidden = true
+        mapLayer.rd_fill(with: offlineTrace)
+        mapLayer.addSubview(mapModeButton)
+        mapLayer.addSubview(offlineHint)
+        mapModeButton.translatesAutoresizingMaskIntoConstraints = false
+        offlineHint.translatesAutoresizingMaskIntoConstraints = false
+        mapModeButton.backgroundColor = UIColor.black.withAlphaComponent(0.77)
+        mapModeButton.layer.cornerRadius = 12
+        mapModeButton.setTitle("离线轨迹", for: .normal)
+        mapModeButton.setTitleColor(.white, for: .normal)
+        mapModeButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+        mapModeButton.addTarget(self, action: #selector(toggleOfflineMode), for: .touchUpInside)
+        offlineHint.textColor = UIColor.white.withAlphaComponent(0.75)
+        offlineHint.isHidden = true
+        NSLayoutConstraint.activate([
+            mapModeButton.leadingAnchor.constraint(equalTo: mapLayer.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            mapModeButton.bottomAnchor.constraint(equalTo: mapLayer.safeAreaLayoutGuide.bottomAnchor, constant: -24),
+            mapModeButton.widthAnchor.constraint(equalToConstant: 84),
+            mapModeButton.heightAnchor.constraint(equalToConstant: 44),
+            offlineHint.leadingAnchor.constraint(equalTo: mapModeButton.leadingAnchor),
+            offlineHint.bottomAnchor.constraint(equalTo: mapModeButton.topAnchor, constant: -8)
+        ])
     }
 
     /// CarPlay 画面层直接复用 Service 的 screenView（触控已由 H264Surface 回传）。
@@ -362,10 +408,12 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
                                   color: Theme.shared.destructive)
         finishButton.addTarget(self, action: #selector(confirmFinish), for: .touchUpInside)
 
+        let markerButton = dockButton(title: "标记地点", icon: "mappin.circle", color: .white)
+        markerButton.addTarget(self, action: #selector(markLocation), for: .touchUpInside)
         dock.axis = .vertical
         dock.alignment = .trailing
         dock.spacing = 10
-        [timerBox, pauseButton, layerDockButton, pipButton, finishButton].forEach { dock.addArrangedSubview($0) }
+        [timerBox, pauseButton, markerButton, layerDockButton, pipButton, finishButton].forEach { dock.addArrangedSubview($0) }
         view.addSubview(dock)
         dock.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -403,6 +451,8 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         [Notification.Name.rideSnapshotDidUpdate,
          .rideStateChanged,
          .rideTrackPointAdded,
+         .rideLocationChanged,
+         .rideMarkerAdded,
          .carPlayStatusChanged,
          .rideDeckSettingsChanged,
          .rideDeckThemeChanged].forEach {
@@ -419,6 +469,10 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             refreshState()
         case .rideTrackPointAdded:
             if let point = notification.object as? TrackPoint { append(trackPoint: point) }
+        case .rideLocationChanged:
+            if isOffline { refreshOfflinePosition() }
+        case .rideMarkerAdded:
+            showMarkerFeedback(success: notification.object as? Bool == true)
         case .carPlayStatusChanged:
             refreshLayerButton()
             refreshCarPlayLayer()
@@ -472,18 +526,28 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         mapView.removeOverlays(mapView.overlays.filter { $0 is MKPolyline })
         currentTrackSegment.removeAll()
         currentTrackOverlay = nil
-        guard SettingsStore.shared.liveTrackEnabled else { return }
-        let coordinates = RideRecorder.shared.currentTrack.map {
-            CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
+        lastPlottedPoint = nil
+        let track = RideRecorder.shared.currentTrack
+        let segments = SettingsStore.shared.liveTrackEnabled ? RideRoute.segments(track) : []
+        if isOffline {
+            offlineTrace.segments = segments
+            refreshOfflinePosition()
         }
-        // Overlap the end point of each chunk to keep a continuous route.
-        var offset = 0
-        while coordinates.count - offset > trackSegmentLimit {
-            addTrackOverlay(Array(coordinates[offset..<offset + trackSegmentLimit]))
-            offset += trackSegmentLimit - 1
+        for (index, segment) in segments.enumerated() {
+            let coordinates = segment.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+            var offset = 0
+            while coordinates.count - offset > trackSegmentLimit {
+                addTrackOverlay(Array(coordinates[offset..<offset + trackSegmentLimit]))
+                offset += trackSegmentLimit - 1
+            }
+            let tail = Array(coordinates.dropFirst(offset))
+            let overlay = addTrackOverlay(tail)
+            if index == segments.count - 1 {
+                currentTrackSegment = tail
+                currentTrackOverlay = overlay
+                lastPlottedPoint = segment.last
+            }
         }
-        currentTrackSegment = Array(coordinates.dropFirst(offset))
-        currentTrackOverlay = addTrackOverlay(currentTrackSegment)
     }
 
     @discardableResult
@@ -497,13 +561,67 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private func append(trackPoint: TrackPoint) {
         guard SettingsStore.shared.liveTrackEnabled else { return }
         let coordinate = CLLocationCoordinate2D(latitude: trackPoint.latitude, longitude: trackPoint.longitude)
-        if currentTrackSegment.count == trackSegmentLimit, let last = currentTrackSegment.last {
+        if isOffline { offlineTrace.segments = RideRoute.segments(RideRecorder.shared.currentTrack) }
+        if lastPlottedPoint.map({ RideRoute.breaks(after: $0, before: trackPoint) }) == true {
+            currentTrackSegment.removeAll()
+            currentTrackOverlay = nil
+        } else if currentTrackSegment.count == trackSegmentLimit, let last = currentTrackSegment.last {
             currentTrackSegment = [last] // leave the completed overlay on the map
         } else if let currentTrackOverlay {
             mapView.removeOverlay(currentTrackOverlay)
         }
         currentTrackSegment.append(coordinate)
+        lastPlottedPoint = trackPoint
         currentTrackOverlay = addTrackOverlay(currentTrackSegment)
+    }
+
+    @objc private func toggleOfflineMode() {
+        choseMapMode = true
+        setOffline(!isOffline)
+    }
+
+    func mapViewDidFailLoadingMap(_ mapView: MKMapView, withError error: any Error) {
+        if !choseMapMode { setOffline(true) }
+    }
+
+    private func setOffline(_ offline: Bool) {
+        isOffline = offline
+        mapView.isHidden = offline
+        offlineTrace.isHidden = !offline
+        offlineHint.isHidden = !offline
+        mapModeButton.setTitle(offline ? "切回地图" : "离线轨迹", for: .normal)
+        if offline {
+            offlineTrace.segments = SettingsStore.shared.liveTrackEnabled ? RideRoute.segments(RideRecorder.shared.currentTrack) : []
+            refreshOfflinePosition()
+        } else { mapView.setUserTrackingMode(.follow, animated: false) }
+    }
+
+    private func refreshOfflinePosition() {
+        guard let fix = LocationService.shared.lastLocation,
+              (-1...12).contains(-fix.timestamp.timeIntervalSinceNow),
+              (0...65).contains(fix.horizontalAccuracy), CLLocationCoordinate2DIsValid(fix.coordinate) else {
+            offlineTrace.position = nil
+            offlineHint.text = "离线轨迹 · 等待定位"
+            return
+        }
+        offlineHint.text = "离线轨迹 · 非导航"
+        offlineTrace.position = TrackPoint(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude,
+                                           altitude: 0, speed: 0, timestamp: fix.timestamp)
+    }
+
+    @objc private func markLocation() { _ = RideRecorder.shared.markLocation() }
+
+    private func showMarkerFeedback(success: Bool) {
+        showFeedback(success ? "已标记当前位置" : "定位信号弱，未标记")
+    }
+
+    private func showFeedback(_ message: String) {
+        markerToastWork?.cancel()
+        markerToast.text = message
+        markerToast.isHidden = false
+        let work = DispatchWorkItem { [weak self] in self?.markerToast.isHidden = true }
+        markerToastWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
     }
 
     func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
@@ -610,7 +728,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         alert.addAction(UIAlertAction(title: "退出", style: .destructive, handler: { [weak self] _ in
-            RideRecorder.shared.discard()
+            guard RideRecorder.shared.discard() else { self?.showSaveError(); return }
             self?.leave(selectRecordsTab: false)
         }))
         present(alert, animated: true)
@@ -623,10 +741,14 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         alert.addAction(UIAlertAction(title: "结束并保存", style: .destructive, handler: { [weak self] _ in
-            guard RideRecorder.shared.finish() != nil else { return }
+            guard RideRecorder.shared.finish() != nil else { self?.showSaveError(); return }
             self?.leave(selectRecordsTab: true)
         }))
         present(alert, animated: true)
+    }
+
+    private func showSaveError() {
+        showFeedback("未能写入，请检查存储后重试")
     }
 
     private func leave(selectRecordsTab: Bool) {

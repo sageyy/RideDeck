@@ -69,7 +69,9 @@ struct RideGFilter {
 /// Only record a peak when the entire filter window belongs to a confirmed moving segment.
 struct RideGPeak {
     private var movingSince: TimeInterval?
-    private(set) var maximum = 0.0
+    private(set) var maximum: Double
+
+    init(maximum: Double = 0) { self.maximum = maximum }
 
     static func isMoving(speed: Double, speedAccuracy: Double, horizontalAccuracy: Double,
                          locationAge: TimeInterval) -> Bool {

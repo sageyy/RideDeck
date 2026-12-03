@@ -131,6 +131,9 @@ final class SettingsViewController: RDSettingsPageHost {
                       detail: { "\(VehicleStore.shared.vehicles.count) 辆" }) {
                     VehicleManagementViewController()
                 },
+                .page("保养与补能", icon: ("wrench.and.screwdriver", theme.orange)) {
+                    VehicleCareViewController(vehicle: VehicleStore.shared.selectedVehicle)
+                },
                 .info("当前车辆", current.name),
                 .action("仪表蓝牙",
                         icon: ("bluetooth", theme.blue),
@@ -171,7 +174,7 @@ final class SettingsViewController: RDSettingsPageHost {
                 .control("断开后自动重连", icon: ("arrow.clockwise", .systemBlue), autoReconnectSwitch),
                 .control("锁屏与后台继续记录", icon: ("record.circle", .systemRed), backgroundSwitch),
                 .control("骑行实时轨迹", icon: ("map", theme.green), liveTrackSwitch),
-                .info("实时轨迹说明", settings.liveTrackEnabled ? "已开启：骑行中绘制轨迹" : "已关闭：骑行中不采样轨迹")
+                .info("实时轨迹说明", settings.liveTrackEnabled ? "已开启：骑行中绘制轨迹" : "已关闭：隐藏轨迹，仍保存记录")
             ]),
             SettingsSection("外观", [
                 .control("深色主题",

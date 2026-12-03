@@ -5,6 +5,7 @@ import UIKit
 /// 点击后全屏 present RideHUDViewController（present 后底栏自然被盖住）。
 final class MainTabBarController: UITabBarController, UITabBarControllerDelegate {
 
+    private var didOfferRecovery = false
     private let ridePlaceholder = UIViewController()
     private let centerButton = UIButton(type: .custom)
     private let centerLabel = UIView.rd_label("骑行", size: 10, weight: .bold)
@@ -122,10 +123,58 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
         ])
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !didOfferRecovery, RideRecorder.shared.pendingDraft != nil { offerRideRecovery() }
+    }
+
     @objc private func openRideHUD() {
+        if RideRecorder.shared.pendingDraft != nil { offerRideRecovery() }
+        else { showHUD() }
+    }
+
+    private func showHUD() {
+        guard presentedViewController == nil else { return }
         let hud = RideHUDViewController()
         hud.modalPresentationStyle = .fullScreen
         present(hud, animated: true)
+    }
+
+    private func offerRideRecovery() {
+        guard presentedViewController == nil, let draft = RideRecorder.shared.pendingDraft else { return }
+        didOfferRecovery = true
+        let details = "\(draft.vehicleName) · \(draft.formattedDate)\n\(String(format: "%.1f", draft.distance)) km · \(draft.durationMinutes) min"
+        let alert = UIAlertController(title: "发现未结束的骑行", message: details, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "继续这趟", style: .default) { [weak self] _ in
+            guard RideRecorder.shared.resumeDraft() else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self?.showHUD() }
+        })
+        alert.addAction(UIAlertAction(title: "保存已记录部分", style: .default) { [weak self] _ in
+            if RideRecorder.shared.saveDraft() { self?.selectedIndex = 1 }
+            else { self?.showRecoveryError() }
+        })
+        alert.addAction(UIAlertAction(title: "丢弃草稿…", style: .destructive) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self?.confirmDiscardDraft() }
+        })
+        alert.addAction(UIAlertAction(title: "稍后处理", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func confirmDiscardDraft() {
+        let alert = UIAlertController(title: "永久丢弃这份骑行草稿？", message: "草稿中的路线和标记将无法恢复。", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "保留草稿", style: .cancel))
+        alert.addAction(UIAlertAction(title: "丢弃", style: .destructive) { [weak self] _ in
+            if !RideRecorder.shared.discard() { self?.showRecoveryError() }
+        })
+        present(alert, animated: true)
+    }
+
+    private func showRecoveryError() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            let alert = UIAlertController(title: "未能处理草稿", message: "草稿仍被保留。请检查设备存储，稍后重试。", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .cancel))
+            self?.present(alert, animated: true)
+        }
     }
 
     // MARK: - UITabBarControllerDelegate

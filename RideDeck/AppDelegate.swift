@@ -44,6 +44,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
+        RideRecorder.shared.checkpoint()
         DiagnosticLogStore.shared.markCleanExit()
         DiagnosticLogStore.shared.flush()
     }
@@ -73,6 +74,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneWillResignActive(_ scene: UIScene) { CarPlayService.shared.resigningActive() }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
+        RideRecorder.shared.checkpoint()
         CarPlayService.shared.backgrounded()
         RenderState.setBackground(true)
         DiagnosticLogStore.shared.markBackground()

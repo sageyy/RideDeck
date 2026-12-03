@@ -5,7 +5,14 @@ import MapKit
 /// 既可由记录列表 UINavigationController push，也可被任意页面 present（全屏）。
 final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
-    private let record: RideRecord
+    private var record: RideRecord
+    private let replayPoints: [TrackPoint]
+    private let replayPin = MKPointAnnotation()
+    private let replaySlider = UISlider()
+    private let replayLabel = UIView.rd_label("", size: 13, weight: .medium)
+    private let timelineButton = UIButton(type: .system)
+    private let navigateButton = UIButton(type: .system)
+    private var routeControlsCard: UIView?
 
     // MARK: - 顶部栏（系统导航条由调用方隐藏，这里自定义返回/标题/分享）
 
@@ -64,6 +71,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
     init(record: RideRecord) {
         self.record = record
+        self.replayPoints = record.track.filter(RideRoute.isValid)
         super.init(nibName: nil, bundle: nil)
         // present 时铺满屏幕；push 时该值不影响导航栈。
         modalPresentationStyle = .fullScreen
@@ -239,7 +247,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
         // 底部按钮
         backToListButton.setTitle("返回列表", for: .normal)
-        shareDataButton.setTitle("分享数据", for: .normal)
+        shareDataButton.setTitle("分享线路", for: .normal)
         let actions = UIStackView(arrangedSubviews: [backToListButton, shareDataButton])
         actions.axis = .horizontal
         actions.distribution = .fillEqually
@@ -250,8 +258,40 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
             NSLayoutConstraint.activate([$0.heightAnchor.constraint(equalToConstant: 52)])
         }
 
-        [dateStack, mapCard, vehicleNameLabel, heroCard, dataCard,
+        [dateStack, mapCard, makeRouteControls(), vehicleNameLabel, heroCard, dataCard,
          speedCard, altitudeCard, actions].forEach { contentStack.addArrangedSubview($0) }
+    }
+
+    private func makeRouteControls() -> UIView {
+        timelineButton.setTitle("骑行时间线", for: .normal)
+        timelineButton.setImage(UIImage(systemName: "clock.arrow.circlepath"), for: .normal)
+        timelineButton.addTarget(self, action: #selector(openTimeline), for: .touchUpInside)
+        navigateButton.setTitle("去这里", for: .normal)
+        navigateButton.setImage(UIImage(systemName: "location"), for: .normal)
+        navigateButton.addTarget(self, action: #selector(pickDestination), for: .touchUpInside)
+        for button in [timelineButton, navigateButton] {
+            button.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        }
+        let buttons = UIStackView(arrangedSubviews: [timelineButton, navigateButton])
+        buttons.distribution = .fillEqually
+        replaySlider.minimumValue = 0
+        replaySlider.maximumValue = Float(max(1, replayPoints.count - 1))
+        replaySlider.accessibilityLabel = "沿轨迹回放"
+        replaySlider.addTarget(self, action: #selector(showReplayPoint), for: .valueChanged)
+        replaySlider.isHidden = replayPoints.count < 2
+        replayLabel.isHidden = replayPoints.count < 2
+        replayLabel.text = "拖动进度条，查看该处速度与海拔"
+        replayLabel.numberOfLines = 0
+        replayLabel.textAlignment = .center
+        secondaryLabels.append(replayLabel)
+        let stack = UIStackView(arrangedSubviews: [replayLabel, replaySlider, buttons])
+        stack.axis = .vertical
+        stack.spacing = 4
+        let card = UIView.rd_card(radius: Theme.mediumRadius)
+        card.rd_fill(with: stack, insets: UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14))
+        routeControlsCard = card
+        return card
     }
 
     private func makeDataValueLabel() -> UILabel {
@@ -357,9 +397,9 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
     private func setupInteractions() {
         backButton.addTarget(self, action: #selector(closeDetail), for: .touchUpInside)
-        shareButton.addTarget(self, action: #selector(shareData), for: .touchUpInside)
+        shareButton.addTarget(self, action: #selector(shareData(_:)), for: .touchUpInside)
         backToListButton.addTarget(self, action: #selector(closeDetail), for: .touchUpInside)
-        shareDataButton.addTarget(self, action: #selector(shareData), for: .touchUpInside)
+        shareDataButton.addTarget(self, action: #selector(shareData(_:)), for: .touchUpInside)
         backButton.accessibilityLabel = "返回"
         shareButton.accessibilityLabel = "分享"
     }
@@ -391,45 +431,92 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         renderRoute()
     }
 
-    /// 橙色 MKPolyline + 起/终 MKPointAnnotation，按整条轨迹自适应缩放。
     private func renderRoute() {
-        let coordinates = record.track.map {
-            CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
-        }
-        guard coordinates.count >= 2 else {
-            mapView.isHidden = true
-            mapHintLabel.isHidden = false
-            return
-        }
-        mapView.isHidden = false
-        mapHintLabel.isHidden = true
-
+        let segments = RideRoute.segments(record.track)
+        let places = destinations()
+        let coordinates = replayPoints.map(coordinate) + places.map { coordinate($0.1) }
         mapView.removeOverlays(mapView.overlays)
         mapView.removeAnnotations(mapView.annotations)
-        mapView.addOverlay(MKPolyline(coordinates: coordinates, count: coordinates.count))
+        mapView.isHidden = coordinates.isEmpty
+        mapHintLabel.isHidden = !coordinates.isEmpty
+        navigateButton.isEnabled = !places.isEmpty
+        for segment in segments where segment.count >= 2 {
+            let coords = segment.map(coordinate)
+            mapView.addOverlay(MKPolyline(coordinates: coords, count: coords.count))
+        }
+        for (title, point) in places {
+            let pin = MKPointAnnotation()
+            pin.title = title
+            pin.coordinate = coordinate(point)
+            mapView.addAnnotation(pin)
+        }
+        let mapPoints = coordinates.map { MKMapPoint($0) }
+        guard let first = mapPoints.first else { return }
+        let bounds = mapPoints.dropFirst().reduce(MKMapRect(x: first.x, y: first.y, width: 1, height: 1)) { rect, point in
+            rect.union(MKMapRect(x: point.x, y: point.y, width: 1, height: 1))
+        }
+        let minSpan = 200 * MKMapPointsPerMeterAtLatitude(coordinates[0].latitude)
+        let fitted = bounds.insetBy(dx: -max(0, minSpan - bounds.width) / 2, dy: -max(0, minSpan - bounds.height) / 2)
+        mapView.setVisibleMapRect(fitted, edgePadding: UIEdgeInsets(top: 32, left: 30, bottom: 26, right: 30), animated: false)
+    }
 
-        let start = MKPointAnnotation()
-        start.coordinate = coordinates[0]
-        start.title = "起"
-        let end = MKPointAnnotation()
-        end.coordinate = coordinates[coordinates.count - 1]
-        end.title = "终"
-        let annotations: [MKAnnotation] = [start, end]
-        mapView.addAnnotations(annotations)
-        mapView.showAnnotations(annotations, animated: false)
+    private func coordinate(_ point: TrackPoint) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)
+    }
 
-        // 标注只覆盖首尾；这里再按全部轨迹点计算 region，保证弯道不被裁掉。
-        let latitudes = coordinates.map { $0.latitude }
-        let longitudes = coordinates.map { $0.longitude }
-        guard let minLat = latitudes.min(), let maxLat = latitudes.max(),
-              let minLon = longitudes.min(), let maxLon = longitudes.max() else { return }
-        let center = CLLocationCoordinate2D(latitude: (minLat + maxLat) / 2,
-                                            longitude: (minLon + maxLon) / 2)
-        let span = MKCoordinateSpan(
-            latitudeDelta: min(180, max(0.002, (maxLat - minLat) * 1.35)),
-            longitudeDelta: min(360, max(0.002, (maxLon - minLon) * 1.35))
-        )
-        mapView.setRegion(MKCoordinateRegion(center: center, span: span), animated: false)
+    private func destinations() -> [(String, TrackPoint)] {
+        var points: [(String, TrackPoint)] = []
+        if let first = replayPoints.first { points.append(("起点", first)) }
+        if let last = replayPoints.last, last != replayPoints.first { points.append(("终点", last)) }
+        points += (record.markers ?? []).filter { RideRoute.isValid($0.point) }.map { ($0.title, $0.point) }
+        return points
+    }
+
+    @objc private func showReplayPoint() {
+        let index = Int(replaySlider.value.rounded())
+        guard replayPoints.indices.contains(index) else { return }
+        show(point: replayPoints[index], recenter: false)
+    }
+
+    private func show(point: TrackPoint, recenter: Bool) {
+        let location = coordinate(point)
+        replayPin.coordinate = location
+        replayPin.title = "回放位置"
+        if !mapView.annotations.contains(where: { $0 === replayPin }) { mapView.addAnnotation(replayPin) }
+        let time = point.timestamp.formatted(date: .omitted, time: .standard)
+        replayLabel.text = "\(time) · \(String(format: "%.0f", point.speed)) km/h · \(String(format: "%.0f", point.altitude)) m"
+        replayLabel.isHidden = false
+        let mapPoint = MKMapPoint(location)
+        if recenter {
+            mapView.setRegion(MKCoordinateRegion(center: location, latitudinalMeters: 600, longitudinalMeters: 600), animated: true)
+            let y = mapCard.convert(mapCard.bounds, to: contentStack).minY
+            scrollView.setContentOffset(CGPoint(x: 0, y: max(0, y)), animated: true)
+        } else if !mapView.visibleMapRect.contains(mapPoint) {
+            mapView.setCenter(location, animated: false)
+        }
+    }
+
+    @objc private func openTimeline() {
+        let page = RideTimelineViewController(record: record)
+        page.onPick = { [weak self] point in self?.show(point: point, recenter: true) }
+        page.onChange = { [weak self] updated in
+            self?.record = updated
+            self?.renderRoute()
+        }
+        let nav = UINavigationController(rootViewController: page)
+        present(nav, animated: true)
+    }
+
+    @objc private func pickDestination() {
+        let alert = UIAlertController(title: "导航到哪个位置？", message: "完整线路请选择分享 GPX。更多地点可从骑行时间线打开。", preferredStyle: .actionSheet)
+        for (name, point) in destinations().prefix(10) {
+            alert.addAction(UIAlertAction(title: name, style: .default) { [weak self] _ in
+                guard let self else { return }
+                RideSharing.navigate(to: point, name: name, from: self, anchor: self.navigateButton)
+            })
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        RideSharing.present(alert, from: self, anchor: navigateButton)
     }
 
     // MARK: - MKMapViewDelegate
@@ -471,7 +558,25 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         tab?.selectedIndex = 1
     }
 
-    @objc private func shareData() {
+    @objc private func shareData(_ sender: UIButton) {
+        let alert = UIAlertController(title: "分享骑行", message: "其他 App 需支持 GPX 才能导入整条线路。", preferredStyle: .actionSheet)
+        for (title, format) in [("导出 GPX 线路", RideSharing.Format.gpx), ("分享线路图片", .picture)] {
+            let action = UIAlertAction(title: title, style: .default) { [weak self, weak sender] _ in
+                guard let self, let sender else { return }
+                RideSharing.choosePrivacy(for: format, record: self.record, from: self, anchor: sender)
+            }
+            action.isEnabled = RideRoute.segments(record.track).contains { $0.count >= 2 }
+            alert.addAction(action)
+        }
+        alert.addAction(UIAlertAction(title: "分享数据摘要", style: .default) { [weak self, weak sender] _ in
+            guard let self, let sender else { return }
+            self.shareText(from: sender)
+        })
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        RideSharing.present(alert, from: self, anchor: sender)
+    }
+
+    private func shareText(from anchor: UIView) {
         let summary = """
         RideDeck 骑行数据
         日期：\(record.formattedDate)
@@ -479,19 +584,12 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         里程：\(String(format: "%.2f", record.distance)) km
         累计行驶时间：\(record.durationMinutes) min
         平均车速：\(String(format: "%.1f", record.averageSpeed)) km/h
-        最高车速：\(String(format: "%.1f", record.maxSpeed)) km/h
         最大倾斜角：\(Int(record.maxLean.rounded()))°（左 \(Int(record.maxLeftLean.rounded()))° / 右 \(Int(record.maxRightLean.rounded()))°）
         最大 G 值：\(String(format: "%.2f", record.maxG)) g
         最高海拔：\(Int(record.maxAltitude.rounded())) m
         累计爬升：\(Int(record.elevationGain.rounded())) m
         """
-        let activity = UIActivityViewController(activityItems: [summary], applicationActivities: nil)
-        // iPhone 上忽略；iPad 指定锚点避免崩溃。
-        if let popover = activity.popoverPresentationController {
-            popover.sourceView = shareDataButton
-            popover.sourceRect = shareDataButton.bounds
-        }
-        present(activity, animated: true)
+        RideSharing.share([summary], from: self, anchor: anchor)
     }
 
     /// 兼容 push / present / 嵌在 Nav 中的 present，找到承载的 TabBar。
@@ -551,6 +649,10 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         shareDataButton.layer.shadowOpacity = 0
         shareDataButton.setTitleColor(theme.background, for: .normal)
 
+        routeControlsCard?.rd_applyCardStyle(radius: Theme.mediumRadius)
+        timelineButton.tintColor = theme.orange
+        navigateButton.tintColor = theme.orange
+        replaySlider.minimumTrackTintColor = theme.orange
         mapView.tintColor = theme.orange
         mapView.overlays.compactMap { mapView.renderer(for: $0) as? MKPolylineRenderer }
             .forEach { $0.strokeColor = theme.orange }

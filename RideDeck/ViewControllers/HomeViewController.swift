@@ -82,7 +82,10 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let recentMoreButton = UIButton(type: .custom)
     private let recentDistanceLabel = UIView.rd_label("0", size: 20, weight: .heavy)
     private let recentDurationLabel = UIView.rd_label("0", size: 20, weight: .heavy)
-    private let recentLeanLabel = UIView.rd_label("0", size: 20, weight: .heavy)
+    private let recentMarkersLabel = UIView.rd_label("0", size: 20, weight: .heavy)
+    private let recentTrace = RideTraceView()
+    private let recentHint = UIView.rd_label("这辆车还没有骑行记录", size: 12)
+    private var latestRide: RideRecord?
 
     // MARK: - 生命周期
 
@@ -493,7 +496,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         ])
     }
 
-    /// 最近骑行卡片：点击整卡或「全部记录」都跳到记录 Tab。
+    /// 最近骑行卡片：点击卡片查看该车最近一趟，「全部记录」跳到记录 Tab。
     private func buildRecentCard() {
         let header = UIStackView()
         header.axis = .horizontal
@@ -510,9 +513,17 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         stats.distribution = .fillEqually
         stats.addArrangedSubview(statCell(value: recentDistanceLabel, unit: "km", caption: "里程"))
         stats.addArrangedSubview(statCell(value: recentDurationLabel, unit: "min", caption: "时长"))
-        stats.addArrangedSubview(statCell(value: recentLeanLabel, unit: "°", caption: "最大倾角"))
+        stats.addArrangedSubview(statCell(value: recentMarkersLabel, unit: "个", caption: "地点标记"))
 
-        let stack = UIStackView(arrangedSubviews: [header, stats])
+        recentHint.numberOfLines = 0
+        secondaryLabels.append(recentHint)
+        recentTrace.drawingInsets = UIEdgeInsets(top: 12, left: 20, bottom: 12, right: 20)
+        recentTrace.layer.cornerRadius = Theme.mediumRadius
+        recentTrace.clipsToBounds = true
+        let thumbnailHeight = recentTrace.heightAnchor.constraint(equalToConstant: 108)
+        thumbnailHeight.priority = UILayoutPriority(999)
+        thumbnailHeight.isActive = true
+        let stack = UIStackView(arrangedSubviews: [header, recentTrace, recentHint, stats])
         stack.axis = .vertical
         stack.spacing = 16
         recentCard.rd_fill(with: stack, insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
@@ -537,7 +548,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
                                                               action: #selector(changeVehiclePhoto)))
         recentCard.isUserInteractionEnabled = true
         recentCard.addGestureRecognizer(UITapGestureRecognizer(target: self,
-                                                               action: #selector(showRecords)))
+                                                               action: #selector(showRecentRide)))
     }
 
     private func registerNotifications() {
@@ -652,6 +663,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             sheet.addAction(UIAlertAction(title: prefix + vehicle.name, style: .default) { [weak self] _ in
                 VehicleStore.shared.select(vehicle)
                 self?.refreshVehicle()
+                self?.refreshRecent()
                 self?.refreshConnections()
             })
         }
@@ -825,15 +837,21 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     }
 
     private func refreshRecent() {
-        guard let record = RideStore.shared.records().first else {
-            recentDistanceLabel.text = "0"
-            recentDurationLabel.text = "0"
-            recentLeanLabel.text = "0"
-            return
-        }
-        recentDistanceLabel.text = String(format: "%.1f", record.distance)
-        recentDurationLabel.text = "\(record.durationMinutes)"
-        recentLeanLabel.text = "\(Int(record.maxLean.rounded()))"
+        latestRide = RideStore.shared.records(vehicleID: VehicleStore.shared.selectedVehicle.id, limit: 1).first
+        recentTrace.segments = latestRide.map { RideRoute.segments($0.track) } ?? []
+        recentTrace.isHidden = !recentTrace.segments.contains { $0.count >= 2 }
+        recentHint.text = latestRide.map { $0.formattedDate + (recentTrace.isHidden ? " · 暂无连续轨迹" : " · 点击查看详情") }
+            ?? "这辆车还没有骑行记录"
+        recentDistanceLabel.text = String(format: "%.1f", latestRide?.distance ?? 0)
+        recentDurationLabel.text = "\(latestRide?.durationMinutes ?? 0)"
+        recentMarkersLabel.text = "\(latestRide?.markers?.count ?? 0)"
+    }
+
+    @objc private func showRecentRide(_ gesture: UITapGestureRecognizer) {
+        guard !recentMoreButton.frame.isEmpty,
+              !recentMoreButton.bounds.contains(gesture.location(in: recentMoreButton)) else { return }
+        guard let latestRide else { showRecords(); return }
+        navigationController?.pushViewController(RideDetailViewController(record: latestRide), animated: true)
     }
 
     // MARK: - 相册换图
@@ -905,7 +923,10 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
         recentDistanceLabel.textColor = theme.text
         recentDurationLabel.textColor = theme.text
-        recentLeanLabel.textColor = theme.orange
+        recentMarkersLabel.textColor = theme.orange
+        recentTrace.backgroundColor = theme.background
+        recentTrace.lineColor = theme.orange
+        recentTrace.guideColor = theme.border
         recentMoreButton.setTitleColor(theme.secondaryText, for: .normal)
 
         refreshConnections()

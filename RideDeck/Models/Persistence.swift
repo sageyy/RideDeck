@@ -67,7 +67,7 @@ final class RideStore {
 
     // MARK: 骑行记录
 
-    func records(vehicleID: UUID? = nil, during period: DateInterval? = nil) -> [RideRecord] {
+    func records(vehicleID: UUID? = nil, during period: DateInterval? = nil, limit: Int = 0) -> [RideRecord] {
         let request = NSFetchRequest<NSManagedObject>(entityName: "RideRecordEntity")
         var conditions: [NSPredicate] = []
         if let vehicleID {
@@ -78,6 +78,7 @@ final class RideStore {
         }
         if !conditions.isEmpty { request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: conditions) }
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
+        request.fetchLimit = limit
         let objects = (try? PersistenceController.shared.context.fetch(request)) ?? []
         return objects.compactMap { object in
             guard let data = object.value(forKey: "payload") as? Data else { return nil }
@@ -85,17 +86,38 @@ final class RideStore {
         }
     }
 
-    func add(record: RideRecord) {
+    private func request(for id: UUID) -> NSFetchRequest<NSManagedObject> {
+        let request = NSFetchRequest<NSManagedObject>(entityName: "RideRecordEntity")
+        request.predicate = NSPredicate(format: "id == %@", id.uuidString)
+        request.fetchLimit = 1
+        return request
+    }
+
+    func containsRecord(_ id: UUID) -> Bool {
+        (try? PersistenceController.shared.context.count(for: request(for: id))) == 1
+    }
+
+    /// 用稳定的骑行 ID 写入，允许恢复重试和修改标记，不会插入重复记录。
+    @discardableResult
+    func save(record: RideRecord) -> Bool {
         let context = PersistenceController.shared.context
-        guard let data = try? encoder.encode(record),
-              let entity = NSEntityDescription.entity(forEntityName: "RideRecordEntity", in: context) else { return }
-        let object = NSManagedObject(entity: entity, insertInto: context)
-        object.setValue(record.id.uuidString, forKey: "id")
-        object.setValue(record.date, forKey: "date")
-        object.setValue(record.vehicleID.uuidString, forKey: "vehicleID")
-        object.setValue(data, forKey: "payload")
-        PersistenceController.shared.save()
-        NotificationCenter.default.post(name: .rideRecordsChanged, object: self)
+        do {
+            let data = try encoder.encode(record)
+            guard let entity = NSEntityDescription.entity(forEntityName: "RideRecordEntity", in: context) else { return false }
+            let existing = try context.fetch(request(for: record.id)).first
+            let object = existing ?? NSManagedObject(entity: entity, insertInto: context)
+            object.setValue(record.id.uuidString, forKey: "id")
+            object.setValue(record.date, forKey: "date")
+            object.setValue(record.vehicleID.uuidString, forKey: "vehicleID")
+            object.setValue(data, forKey: "payload")
+            try context.save()
+            NotificationCenter.default.post(name: .rideRecordsChanged, object: self)
+            return true
+        } catch {
+            context.rollback()
+            NSLog("RideDeck 骑行保存失败: \(error)")
+            return false
+        }
     }
 
     func delete(recordID: UUID) {
