@@ -485,11 +485,13 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         case appearanceMenu: store.carPlayAppearance = index
         case iconMenu: store.iconSizeIndex = index
         case directionMenu:
-            guard let direction = VehicleProjectionLayout.Orientation.allCases[safe: index] else { return }
-            store.setProjectionOrientation(direction)
+            let directions = VehicleProjectionLayout.Orientation.allCases
+            guard directions.indices.contains(index) else { return }
+            store.setProjectionOrientation(directions[index])
         case aspectMenu:
-            guard let aspect = VehicleProjectionLayout.Aspect.allCases[safe: index] else { return }
-            store.setProjectionAspect(aspect)
+            let aspects = VehicleProjectionLayout.Aspect.allCases
+            guard aspects.indices.contains(index) else { return }
+            store.setProjectionAspect(aspects[index])
         case audioMenu: store.audioRouteIndex = index
         case pxcMenu: store.cfmotoScreenIndex = index
         case performanceMenu: store.browserPerformance = BrowserPerformance.allCases[index]
