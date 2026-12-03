@@ -52,7 +52,8 @@ struct VehicleModelSmoke {
         precondition(binding == saved, "误清空 SSID 时不得改动任何已保存字段")
         precondition(binding.boundWiFiSSID == "Dashboard-A" && binding.boundBluetoothDescription == "已绑定设备标识")
         precondition(binding.applyWiFiEdit(ssid: nil, password: "password", channel: 44, isOpen: false, allowRemoval: true))
-        precondition(binding.boundWiFiSSID == nil && binding.wifiPassword == nil && binding.wifiChannel == nil && binding.wifiIsOpen == nil)
+        precondition(binding.boundWiFiSSID == nil && binding.wifiPassword == nil && binding.wifiIsOpen == nil)
+        precondition(binding.wifiChannel == 44, "手动连接仍使用车辆的兼容信道")
         precondition(binding.name == saved.name && binding.id == saved.id && binding.bluetoothIdentifier == saved.bluetoothIdentifier)
         precondition(binding.applyWiFiEdit(ssid: nil, password: nil, channel: 36, isOpen: false, allowRemoval: false),
                      "未绑定仪表的车辆仍可保存")

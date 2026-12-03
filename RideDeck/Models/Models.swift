@@ -198,7 +198,8 @@ struct Vehicle: Identifiable, Codable, Equatable {
         guard name != nil || boundWiFiSSID == nil || allowRemoval else { return false }
         wifiSSID = name
         wifiPassword = name == nil || isOpen || password?.isEmpty == true ? nil : password
-        wifiChannel = name == nil ? nil : channel
+        // 信道也供手动连接时的 CarPlay 握手使用，无需绑定 SSID。
+        wifiChannel = channel
         wifiIsOpen = name == nil ? nil : isOpen
         return true
     }
