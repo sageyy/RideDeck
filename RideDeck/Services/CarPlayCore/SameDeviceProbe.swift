@@ -51,7 +51,12 @@ final class SameDeviceProbe {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self] in
                 guard let self, self.active, self.generation == run, self.expectsLocalControl, !self.controlConnected else { return }
-                self.finish(CWL("未收到 CarPlay 控制连接，请检查 Wi-Fi 名称和密码后重试。兼容信道通常可保持默认值。"))
+                let live = self.configuration
+                self.finish(CWL("未收到 CarPlay 控制连接（回连 {1}:{2}，Wi-Fi「{3}」）。请确认手机系统 Wi-Fi 确实连在该热点、未开 VPN 或代理后重试。", [
+                    live?.address ?? "无",
+                    String(describing: live?.port ?? 0),
+                    live?.ssid ?? "未填写"
+                ]))
             }
         } catch { finish(CWL("本机传输失败：{1}", [String(describing: error.localizedDescription)])) }
     }
