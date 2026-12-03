@@ -3,7 +3,11 @@ name: iOS 在线编译
 on:
   push:
     branches: [main, master]
+    tags: ['v*']
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -13,7 +17,8 @@ jobs:
       - name: 检出源码
         uses: actions/checkout@v4
 
-      - name: 从公开的 CarWithin 安装包准备配件身份文件
+      - name: 为调试构建准备配件身份文件
+        if: ${{ github.ref_type != 'tag' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -114,17 +119,13 @@ jobs:
           fi
           mkdir -p Payload
           cp -R build/source/Build/Products/Release-iphoneos/RideDeck.app Payload/
-          missing=0
-          for identity in certificate.p7b leaf.cer private.x963; do
-            if [ -f "Payload/RideDeck.app/${identity}" ]; then
-              ls -l "Payload/RideDeck.app/${identity}"
-            else
-              echo "::error::${identity} 未打包进 RideDeck.app，CarPlay 将提示缺少 MFi 身份"
-              missing=1
-            fi
-          done
-          if [ "${missing}" -ne 0 ]; then
-            exit 1
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            for identity in certificate.p7b leaf.cer private.x963; do
+              if [ ! -f "Payload/RideDeck.app/${identity}" ]; then
+                echo "::error::${identity} 未打包进 RideDeck.app，CarPlay 将提示缺少 MFi 身份"
+                exit 1
+              fi
+            done
           fi
           zip -qr RideDeck-unsigned.ipa Payload
           ls -lh RideDeck-unsigned.ipa
@@ -138,3 +139,52 @@ jobs:
             build.log
             RideDeck-unsigned.ipa
           if-no-files-found: warn
+
+  publish:
+    name: 发布 GitHub Release
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 检出发布标签与说明
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: 获取本次构建的未签名 IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: ridedeck-build
+          path: release-build
+
+      - name: 校验发行版本与内容
+        working-directory: release-build
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          import plistlib
+          from pathlib import PurePosixPath
+          from zipfile import ZipFile
+
+          with ZipFile('RideDeck-unsigned.ipa') as ipa:
+              prohibited = {'certificate.p7b', 'leaf.cer', 'private.x963'}
+              if any(PurePosixPath(entry).name.lower() in prohibited for entry in ipa.namelist()):
+                  raise SystemExit('公开发行包不能包含调试配件身份文件')
+              info = plistlib.loads(ipa.read('Payload/RideDeck.app/Info.plist'))
+              if os.environ['GITHUB_REF_NAME'] != 'v' + info['CFBundleShortVersionString']:
+                  raise SystemExit('标签必须与 IPA 的版本号一致')
+              if 'Payload/RideDeck.app/RideDeck' not in ipa.namelist() or ipa.testzip() is not None:
+                  raise SystemExit('IPA 内容不完整')
+          PYTHON
+          mv RideDeck-unsigned.ipa "RideDeck-${GITHUB_REF_NAME#v}-unsigned.ipa"
+          sha256sum "RideDeck-${GITHUB_REF_NAME#v}-unsigned.ipa" > SHA256SUMS.txt
+
+      - name: 发布未签名 IPA 与校验值
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "release-build/RideDeck-${GITHUB_REF_NAME#v}-unsigned.ipa" "release-build/SHA256SUMS.txt" \
+            --verify-tag --title "RideDeck $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"

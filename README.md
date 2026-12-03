@@ -4,6 +4,10 @@ RideDeck 是一款面向 iPhone 的摩托骑行记录与骑行仪表应用：本
 
 本项目源自 [sageyy/CarWithin](https://github.com/sageyy/CarWithin)，遵循 AGPL-3.0。版权与第三方声明见 `NOTICE.md`、`LICENSE`、`THIRD_PARTY_NOTICES.txt`。
 
+## 下载
+
+从 [GitHub Releases](https://github.com/sageyy/RideDeck/releases/latest) 下载公开的未签名 IPA 和 SHA-256 校验值。需要自行签名后安装。公开版本不内置 MFi 身份；CarPlay 用户可按下文说明导入有权使用的配件身份。
+
 ## 模块结构
 
 - `RideDeck/Models/`：数据模型与 Core Data 持久化。
@@ -23,7 +27,7 @@ RideDeck 是一款面向 iPhone 的摩托骑行记录与骑行仪表应用：本
 - 地图**只使用 Apple MapKit**：`RideHUDViewController.swift` 与 `RideDetailViewController.swift` 直接使用 `MKMapView`。项目没有接入第三方地图 SDK，也不需要地图 API Key。
 - 骑行数据（位置、速度、里程、海拔、姿态、轨迹、车辆设置）在设备端采集与本地持久化；日志写入本地文件。
 - CarPlay 画面、音频、触控与局域网投屏只在本地网络 / 配件链路上传输；代码不上传骑行数据到自建服务器。
-- 源码仓库不提交 MFi 证书、私钥或任何用户身份文件。构建工作流会在编译前从 CarWithin 的公开未签名 IPA 中提取其内置身份文件，只注入到本次构建产物里，不写回仓库。
+- 源码仓库不提交 MFi 证书、私钥或任何用户身份文件。分支调试构建会注入配件身份文件，不写回仓库；公开 Release 的标签构建不注入。
 
 ## 倾角、轨迹与车辆输出
 
@@ -85,12 +89,12 @@ RideDeck 与 CarWithin 共用同一条配件会话链路，因此复用 CarWithi
 - `leaf.cer`
 - `private.x963`
 
-`iOS Build` 工作流的第一步 `Stage accessory identity from public CarWithin IPA` 会下载 `CarWithin-1.0.26-unsigned.ipa`，把上述三个文件解压到 `RideDeck/Resources/BundledIdentity/`，再由 `Tools/generate_project.py` 作为 Copy Bundle Resources 打进 App bundle 根目录。安装后 `AccessoryIdentityStore.loadFromBundle()` 直接读取，无需手工导入。
+「iOS 在线编译」工作流仅在分支调试构建时下载 `CarWithin-1.0.26-unsigned.ipa`，把上述三个文件解压到 `RideDeck/Resources/BundledIdentity/`，再由 `Tools/generate_project.py` 作为 Copy Bundle Resources 打进 App bundle 根目录。安装后 `AccessoryIdentityStore.loadFromBundle()` 直接读取，无需手工导入。
 
 要点：
 
 1. 这些文件被 `.gitignore` 忽略，不会进入源码仓库，也不会出现在 `git status` 里。
-2. 只在构建时存在，属于本地产物的一部分；公开分发时请遵守 Apple MFi 相关条款。
+2. 这些文件仅用于调试构建。公开 Release 跳过身份注入，并在上传 IPA 之前检查包内不含这三个文件。
 3. 若 CarWithin 的版本号变化，需要同步修改工作流中的下载地址。
 
 本地 Mac 构建时，如果希望手工放置身份文件，把三个文件放到 `RideDeck/Resources/` 后运行 `python3 Tools/generate_project.py` 即可，效果与 CI 注入一致。

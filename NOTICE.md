@@ -36,8 +36,8 @@ RideDeck 源自开源项目 [sageyy/CarWithin](https://github.com/sageyy/CarWith
 - `leaf.cer`
 - `private.x963`
 
-CarWithin 的公开未签名 IPA 中已经内置了这三份身份文件。`iOS Build` 工作流在编译前从该 IPA 提取它们到 `RideDeck/Resources/BundledIdentity/`，随构建产物打进 App bundle，因此本仓库的未签名构建包可以建立 CarPlay 会话，而源码仓库本身始终保持干净。
+CarWithin 的公开未签名 IPA 中已经内置了这三份身份文件。「iOS 在线编译」工作流仅在分支调试构建时从该 IPA 提取它们到 `RideDeck/Resources/BundledIdentity/`，随构建产物打进 App bundle，因此本仓库的未签名构建包可以建立 CarPlay 会话，而源码仓库本身始终保持干净。
 
-这些文件仅用于本地侧载与调试构建。本项目不对 Apple 认证资格、证书来源合法性或再分发作任何声明；公开分发产物前请自行确认符合 Apple MFi 相关条款。
+这些文件仅用于本地侧载与调试构建，不包含于 GitHub Release 的 IPA。本项目不对 Apple 认证资格、证书来源合法性或再分发作任何声明；公开分发产物前请自行确认符合 Apple MFi 相关条款。
 
 导入方式与替换方式见 `README.md`。
