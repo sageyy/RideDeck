@@ -400,6 +400,11 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
                 guard let self else { return }
                 self.view.endEditing(true); self.service.toggle()
             },
+            .action("全屏查看 / 控制") { [weak self] in
+                let page = RDCarPlayDisplayViewController()
+                page.modalPresentationStyle = .fullScreen
+                self?.present(page, animated: true)
+            },
             .control("连接模式", connectionMenu),
             .control("输出方式", modeMenu),
             .info("实际输出", mode.title),
@@ -432,6 +437,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
                          .action("复制浏览器地址", detail: { [weak self] in self?.service.browserURL?.absoluteString ?? "启动后可用" }) { [weak self] in
                              UIPasteboard.general.string = self?.service.browserURL?.absoluteString
                          },
+                         .page("HTTPS 证书与域名") { RDHTTPSSettingsViewController() },
                          .action("复制 HTTPS 证书安装页") { [weak self] in
                              UIPasteboard.general.string = self?.service.browserURL?.appendingPathComponent("https-setup").absoluteString
                          }]

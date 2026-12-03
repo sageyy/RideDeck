@@ -25,6 +25,7 @@ final class CarPlayMediaSession {
     var onLog: ((String) -> Void)?
     /// CarPlay's event channel dropped (e.g. bike switched off). Not fired on an explicit stop().
     var onEventChannelClosed: (() -> Void)?
+    var onVideoChannelClosed: (() -> Void)?
     var onBrowserAudio: ((Int, AVAudioPCMBuffer, UInt64) -> Void)?
     var onVideo: ((Data, VideoCodec) -> Void)?
     init(queue: DispatchQueue, secret: SymmetricKey, peerAddress: String, audioEnabled: Bool, hevc: Bool) {
@@ -74,8 +75,8 @@ final class CarPlayMediaSession {
                 videoPackets = 0
                 videoBytes = 0
                 let listener = try MediaTCPListener(queue: queue, peerAddress: peerAddress); videoListener = listener
-                listener.onConnection = { [weak self] connection in
-                    guard let self, self.video == nil else { connection.stop(); return }
+                listener.onConnection = { [weak self, weak listener] connection in
+                    guard let self, let listener, self.videoListener === listener, self.video == nil else { connection.stop(); return }
                     self.video = connection; self.onLog?(CWL("视频 TCP 通道已连接"))
                     connection.onBytes = { [weak self] bytes in
                         guard let self, let screen = self.screen else { return }
@@ -90,7 +91,16 @@ final class CarPlayMediaSession {
                             }
                         } catch { self.onLog?(CWL("视频数据被拒绝：{1}", [String(describing: error)])); throw error }
                     }
-                    connection.onClose = { [weak self] in self?.video = nil; self?.onLog?(CWL("视频通道已关闭")) }
+                    connection.onClose = { [weak self, weak connection] in
+                        guard let self, let connection, self.video === connection else { return }
+                        self.video = nil
+                        self.onLog?(CWL("视频通道已关闭"))
+                        // Let a stream reconfiguration or the peer's own reconnect finish first.
+                        self.queue.asyncAfter(deadline: .now() + 3) { [weak self, weak listener] in
+                            guard let self, let listener, self.videoListener === listener, self.video == nil else { return }
+                            self.onVideoChannelClosed?()
+                        }
+                    }
                     connection.start()
                     self.recoverFirstVideoUnit(on: connection, attempt: 1)
                 }

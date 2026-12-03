@@ -181,7 +181,7 @@ final class VideoOutputServer {
         }
     }
 
-    func stop() { queue.async { [weak self] in self?.stopOnQueue() } }
+    func stop() { queue.async { self.stopOnQueue() } }
 
     func reduceMemoryUsage() {
         queue.async { [weak self] in

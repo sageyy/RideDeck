@@ -414,7 +414,7 @@ final class NativeReceiver {
     private func stopOnQueue() {
         stopping = true
         defer { stopping = false }
-        DispatchQueue.main.async { [weak self] in self?.discoveryService?.stop(); self?.discoveryService = nil }
+        DispatchQueue.main.async { self.discoveryService?.stop(); self.discoveryService = nil }
         generation = UUID(); listener?.cancel(); listener = nil
         videoOutput.stop()
         carLife.stop()
@@ -516,6 +516,10 @@ final class NativeReceiver {
                     guard let self, !self.stopping else { return }
                     self.log(CWL("CarPlay 事件通道意外断开，等待重连"))
                     DispatchQueue.main.async { self.onCarPlayDisconnected?() }
+                }
+                media.onVideoChannelClosed = { [weak self] in
+                    guard let self, !self.stopping else { return }
+                    DispatchQueue.main.async { [weak self] in self?.onCarPlayDisconnected?() }
                 }
                 if configuration.browserAudio {
                     media.onBrowserAudio = { [weak self] stream, buffer, stamp in

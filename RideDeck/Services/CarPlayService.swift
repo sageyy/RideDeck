@@ -257,6 +257,20 @@ final class CarPlayService {
             config.audioEnabled = settings.carPlayAudioEnabled && route != 1 && !mode.instrument && mode != .airPlay && mode != .carLife
             config.browserAudio = config.audioEnabled && route == 2 && mode == .browser
             mode.configure(&config, settings: settings)
+            if mode.instrument, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+                let rotation: Int
+                switch scene.interfaceOrientation {
+                case .landscapeRight: rotation = 3
+                case .portrait: rotation = 0
+                case .portraitUpsideDown: rotation = 2
+                default: rotation = 1
+                }
+                let bounds = scene.screen.nativeBounds
+                config.tailingPhoneInfo = TailingPhoneInfo(package: Bundle.main.bundleIdentifier ?? "RideDeck",
+                    versionCode: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0,
+                    model: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone", systemVersion: UIDevice.current.systemVersion,
+                    width: Int(bounds.width), height: Int(bounds.height), rotation: rotation)
+            }
         }
         do { try config.validate(requiresLocalAddress: connectionMode != 2, requiresWiFiCredentials: connectionMode != 1) }
         catch { fail(error.localizedDescription); return }
@@ -615,6 +629,8 @@ final class CarPlayService {
         }
         return image.pngData()
     }()
+
+    func press(_ control: CarPlayControl) { receiver?.press(control) }
 
     // MARK: - 手把按键
 
