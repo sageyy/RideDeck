@@ -187,7 +187,11 @@ final class SettingsViewController: RDSettingsPageHost {
                 .page("日志", icon: ("doc.text.magnifyingglass", .systemBlue)) { LogViewController() },
                 .page("导入 MFi 身份",
                       icon: ("key.fill", .systemOrange),
-                      detail: { [weak self] in self?.identityReady == true ? "已就绪" : "未导入" }) { [weak self] in
+                      detail: {
+                          if (try? AccessoryIdentityStore.load()) != nil { return "自定义" }
+                          if (try? AccessoryIdentityStore.loadFromBundle()) != nil { return "App 内置" }
+                          return "未就绪"
+                      }) { [weak self] in
                     RDIdentityImportViewController(identityReady: self?.identityReady == true) { [weak self] ready in
                         self?.identityReady = ready
                         self?.refreshPageDetails()

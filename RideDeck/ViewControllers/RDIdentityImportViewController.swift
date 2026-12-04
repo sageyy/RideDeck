@@ -36,21 +36,32 @@ final class RDIdentityImportViewController: RDSettingsPageHost, UIDocumentPicker
                 self?.importIdentity(from: .stagingDirectory)
             }
         ]))
+        sections.append(SettingsSection("使用 App 内置身份", footer: "不想再用自己导入的身份时，清除本机钥匙串里的自定义身份即可；下次启动会自动改用 App 内置身份。骑行记录不受影响。", [
+            .action("恢复 App 内置身份", icon: ("arrow.clockwise", .systemGreen)) { [weak self] in
+                self?.restoreBundledIdentity()
+            }
+        ]))
         return sections
     }
 
     private func statusRow() -> SettingsRow {
         switch status {
         case .idle:
-            let title = identityReady ? "MFi 身份已就绪" : "尚未导入 MFi 身份"
-            let message = identityReady ? "可回主页点“一键启动”。" : "CarPlay 需要导入你有权使用的配件身份。仅使用骑行记录无需导入。"
+            let custom = (try? AccessoryIdentityStore.load()) != nil
+            let title = custom ? "当前使用自定义 MFi 身份"
+                : identityReady ? "当前使用 App 内置 MFi 身份" : "MFi 身份不可用"
+            let message = custom
+                ? "可导入新文件覆盖；不想用时点下方“恢复 App 内置身份”。"
+                : identityReady
+                    ? "可回主页点“一键启动”。也可以导入自己的身份覆盖内置身份。"
+                    : "CarPlay 需要配件身份，请导入你有权使用的三份文件。仅使用骑行记录无需导入。"
             return .guide(title, icon: (identityReady ? "checkmark.circle.fill" : "key", identityReady ? .systemGreen : .systemGray), message)
         case .picking:
             return .guide("等待文件选择", icon: ("doc", .systemBlue), "如果已返回但没有开始导入，请用下方的备用导入。")
         case .importing:
             return .guide("正在导入", icon: ("hourglass", .systemBlue), "正在读取并校验文件，请稍候。")
         case .imported:
-            return .guide("导入成功", icon: ("checkmark.circle.fill", .systemGreen), "MFi 身份已保存到本机钥匙串。回主页点“一键启动”即可。")
+            return .guide("导入成功", icon: ("checkmark.circle.fill", .systemGreen), "MFi 身份已保存到本机钥匙串并优先使用。回主页点“一键启动”；随时可点下方“恢复 App 内置身份”。")
         case .failed(let message):
             return .guide("导入失败", icon: ("exclamationmark.circle.fill", .systemOrange), message + "\n\n原文件未删除。" + (identityReady ? "当前仍有可用身份。" : "修正后可以重试。"))
         }
@@ -83,6 +94,17 @@ final class RDIdentityImportViewController: RDSettingsPageHost, UIDocumentPicker
         activePicker = nil
         status = .idle
         reloadPage()
+    }
+
+    /// 清除用户导入的身份，回到随 App 分发的默认身份（不删除任何用户文件）。
+    private func restoreBundledIdentity() {
+        AccessoryIdentityStore.deleteStoredIdentity()
+        DiagnosticLogStore.shared.append("[MFi] 已清除自定义身份，改用 App 内置身份")
+        identityReady = (try? AccessoryIdentityStore.loadFromBundle()) != nil
+        status = .idle
+        updateReadiness(identityReady)
+        reloadPage()
+        UIAccessibility.post(notification: .announcement, argument: "已恢复 App 内置身份")
     }
 
     private func importIdentity(from source: Source) {

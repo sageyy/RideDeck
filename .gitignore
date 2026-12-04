@@ -31,3 +31,9 @@ RideDeck/BundledIdentity/
 **/IdentityImport/
 # Local test identities for importing into the app - never commit this folder
 MFi/
+
+# Default MFi identity shipped with the app (tracked on purpose)
+!RideDeck/Resources/BundledIdentity/
+!RideDeck/Resources/BundledIdentity/certificate.p7b
+!RideDeck/Resources/BundledIdentity/leaf.cer
+!RideDeck/Resources/BundledIdentity/private.x963

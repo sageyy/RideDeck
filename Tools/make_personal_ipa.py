@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add your own authorized MFi identity to an unsigned IPA, entirely offline."""
+"""Replace the bundled MFi identity in an unsigned IPA with your own, entirely offline."""
 from __future__ import annotations
 
 import argparse
@@ -27,8 +27,7 @@ def make_personal_ipa(source: Path, identity_dir: Path, output: Path) -> None:
         entries = original.namelist()
         if len(set(entries)) != len(entries):
             raise ValueError("IPA 包含重复路径")
-        if any(PurePosixPath(entry).name.lower() in FILES for entry in entries):
-            raise ValueError("输入 IPA 已有配件身份，请改用干净的未签名构建")
+        # 默认构建已经内置配件身份；本地文件覆盖同名条目，不保留旧身份。
         if any(entry.startswith(APP + "_CodeSignature/") or
                entry in (APP + "embedded.mobileprovision", APP + "CodeResources") for entry in entries):
             raise ValueError("请使用签名之前的 IPA")
@@ -44,6 +43,8 @@ def make_personal_ipa(source: Path, identity_dir: Path, output: Path) -> None:
         try:
             with ZipFile(temporary, "w", compression=ZIP_DEFLATED) as personal:
                 for entry in original.infolist():
+                    if PurePosixPath(entry.filename).name.lower() in FILES:
+                        continue
                     with original.open(entry) as src, personal.open(copy(entry), "w") as dst:
                         shutil.copyfileobj(src, dst, length=128 * 1024)
                 for filename in FILES:
@@ -59,7 +60,7 @@ def make_personal_ipa(source: Path, identity_dir: Path, output: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="仅在本机生成内置自有配件身份的个人测试 IPA，不上传任何文件。")
-    parser.add_argument("ipa", type=Path, help="由本仓库在线编译生成的干净、未签名 IPA")
+    parser.add_argument("ipa", type=Path, help="由本仓库在线编译生成的未签名 IPA")
     args = parser.parse_args()
     output = ROOT / "build" / "private" / "RideDeck-personal-unsigned.ipa"
     try:

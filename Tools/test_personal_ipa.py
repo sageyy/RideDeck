@@ -47,12 +47,26 @@ class PersonalIPATests(unittest.TestCase):
             make_personal_ipa(self.original, self.identities, self.personal)
         self.assertEqual(list(self.personal.parent.iterdir()), [])
 
-    def test_refuses_signed_source_or_previous_personal_build(self):
-        for extra in (APP + "_CodeSignature/CodeResources", APP + FILES[-1].upper()):
-            source = self.root / (Path(extra).name + ".ipa")
-            source.write_bytes(self.original.read_bytes())
-            with ZipFile(source, "a") as archive:
-                archive.writestr(extra, b"fixture")
-            with self.assertRaises(ValueError):
-                make_personal_ipa(source, self.identities, self.personal)
-            self.assertFalse(self.personal.exists())
+    def test_refuses_signed_source(self):
+        source = self.root / "signed.ipa"
+        source.write_bytes(self.original.read_bytes())
+        with ZipFile(source, "a") as archive:
+            archive.writestr(APP + "_CodeSignature/CodeResources", b"fixture")
+        with self.assertRaises(ValueError):
+            make_personal_ipa(source, self.identities, self.personal)
+        self.assertFalse(self.personal.exists())
+
+    def test_replaces_bundled_identity_without_duplicate_entries(self):
+        source = self.root / "bundled.ipa"
+        source.write_bytes(self.original.read_bytes())
+        with ZipFile(source, "a") as archive:
+            for filename in FILES:
+                archive.writestr(APP + filename, b"bundled placeholder")
+            archive.writestr(APP + FILES[-1].upper(), b"uppercase fixture")
+        make_personal_ipa(source, self.identities, self.personal)
+        with ZipFile(self.personal) as archive:
+            names = archive.namelist()
+            self.assertEqual(len(names), len(set(names)))
+            for filename in FILES:
+                self.assertEqual(archive.read(APP + filename), b"placeholder")
+            self.assertNotIn(APP + FILES[-1].upper(), names)

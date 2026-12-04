@@ -123,10 +123,12 @@ jobs:
           fi
           mkdir -p Payload
           cp -R build/source/Build/Products/Release-iphoneos/RideDeck.app Payload/
-          if [ -n "$(find Payload -iname certificate.p7b -o -iname leaf.cer -o -iname private.x963)" ]; then
-            echo "::error::公开构建产物不能包含配件身份文件"
-            exit 1
-          fi
+          for identity in certificate.p7b leaf.cer private.x963; do
+            if [ ! -f "Payload/RideDeck.app/${identity}" ]; then
+              echo "::error::默认配件身份 ${identity} 未打包进 RideDeck.app，启动会提示 MFi 失败"
+              exit 1
+            fi
+          done
           zip -qr RideDeck-unsigned.ipa Payload
           ls -lh RideDeck-unsigned.ipa
 
@@ -174,9 +176,11 @@ jobs:
           from zipfile import ZipFile
 
           with ZipFile('RideDeck-unsigned.ipa') as ipa:
-              prohibited = {'certificate.p7b', 'leaf.cer', 'private.x963'}
-              if any(PurePosixPath(entry).name.lower() in prohibited for entry in ipa.namelist()):
-                  raise SystemExit('公开发行包不能包含调试配件身份文件')
+              required = {'certificate.p7b', 'leaf.cer', 'private.x963'}
+              names = {PurePosixPath(entry).name.lower() for entry in ipa.namelist()}
+              missing = required - names
+              if missing:
+                  raise SystemExit('发行包缺少默认配件身份：' + ', '.join(sorted(missing)))
               info = plistlib.loads(ipa.read('Payload/RideDeck.app/Info.plist'))
               if os.environ['GITHUB_REF_NAME'] != 'v' + info['CFBundleShortVersionString']:
                   raise SystemExit('标签必须与 IPA 的版本号一致')

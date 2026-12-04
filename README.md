@@ -6,21 +6,20 @@
 
 前往 [GitHub Releases](https://github.com/sageyy/RideDeck/releases/latest) 下载最新版。支持 **iOS 16 及以上**，提供的是**未签名 IPA**，需要自行签名后安装。
 
-**只用骑行记录，不需要配件身份。** 从本次修复起，GitHub Releases 和 Actions 编译产物都不内置 MFi 配件身份。使用 CarPlay 时，请准备有权使用的 `certificate.p7b`、`leaf.cer`、`private.x963`。仪表投屏兼容性取决于车型、年款与固件。
+**只用骑行记录，不需要配件身份。** 现在的安装包默认内置一套 MFi 身份（`certificate.p7b`、`leaf.cer`、`private.x963`），启动即可使用，不需要再导入。也可以导入你有权使用的身份覆盖内置身份：在「设置 → 关于与诊断 → 导入 MFi 身份 → 选择文件」一次选齐三份文件，App 验证后存入本机钥匙串并优先使用，不删除选中的原文件。如果系统点“打开”没反应，取消选择，在「文件 → 我的 iPhone → RideDeck → IdentityImport」放齐三份文件，再点「从 IdentityImport 导入」。不想再用自定义身份时，在同一页点「恢复 App 内置身份」即可清除钥匙串中的自定义身份，回到 App 内置身份。仪表投屏兼容性取决于车型、年款与固件。
 
-- **提供文件选择器的版本：** 将三份文件放在同一个文件夹，在「设置 → 关于与诊断 → 导入 MFi 身份 → 选择文件」一次选齐。可从「我的 iPhone」或 iCloud 云盘选取。导入页会显示结果。App 验证后存入本机钥匙串，不删除选中的原文件。如果系统点“打开”没反应，取消选择，在「文件 → 我的 iPhone → RideDeck → IdentityImport」放齐三份文件，再点「从 IdentityImport 导入」。
 - **旧版（如 v1.0.2）：** 在「文件 → 浏览 → 我的 iPhone → RideDeck」下建 `IdentityImport`，把三份文件直接放在其中，再点「导入 MFi 身份」。检查完整文件名，避免 `certificate.p7b.p7b` 等重复扩展名。旧版失败时可能已移除暂存的 `private.x963`，请从原始来源重新复制三份文件。
 
 <details>
 <summary>开发者：在本机生成个人测试包</summary>
 
-把自己有权使用的三份身份文件放到仓库根目录的 `MFi/`，从 [GitHub Actions](https://github.com/sageyy/RideDeck/actions/workflows/ios-build.yml) 下载新版 `ridedeck-build`，解出 `RideDeck-unsigned.ipa`。在仓库根目录运行：
+把自己有权使用的三份身份文件放到仓库根目录的 `MFi/`（该目录已被 `.gitignore` 忽略），从 [GitHub Actions](https://github.com/sageyy/RideDeck/actions/workflows/ios-build.yml) 下载 `ridedeck-build`，解出 `RideDeck-unsigned.ipa`。在仓库根目录运行：
 
 ```powershell
 python Tools/make_personal_ipa.py 路径/到/RideDeck-unsigned.ipa
 ```
 
-输出在 `build/private/RideDeck-personal-unsigned.ipa`。可用全能签等工具签名安装；签名不会提供配件身份。这个测试包含私钥，仅供自己测试，不要提交、分享或上传到 Actions / Releases。公开发布始终使用未添加身份的原始 IPA。
+输出在 `build/private/RideDeck-personal-unsigned.ipa`，其中的默认身份会被你的文件覆盖。可用全能签等工具签名安装；签名不会提供配件身份。这个测试包含私钥，仅供自己测试，不要提交、分享或上传到 Actions / Releases。
 
 </details>
 
