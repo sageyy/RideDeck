@@ -108,6 +108,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: false)
         refreshVehicle()
+        InstrumentBluetoothService.shared.refresh()
         refreshConnections()
         refreshCarPlay()
         refreshRecent()
@@ -584,6 +585,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             refreshWeather()
         case UIApplication.didBecomeActiveNotification, UIApplication.significantTimeChangeNotification:
             guard homeIsVisible else { return }
+            InstrumentBluetoothService.shared.refresh()
             if notification.name == UIApplication.didBecomeActiveNotification {
                 recentRoute.retryMap()
                 refreshLive(with: RideRecorder.shared.snapshot)

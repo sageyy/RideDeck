@@ -90,7 +90,20 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
             default: return false
             }
         }
-        let connected = systemAudio || (central.state == .poweredOn && (connectedByApp || systemPeerConnected))
+        let centralPoweredOn = central.state == .poweredOn
+        let cachedPeripheralConnected: Bool
+        if centralPoweredOn, let boundID {
+            cachedPeripheralConnected = central.retrievePeripherals(withIdentifiers: [boundID])
+                .contains { $0.state == .connected }
+        } else {
+            cachedPeripheralConnected = false
+        }
+        let connected = InstrumentBluetoothConnection.isConnected(
+            systemAudio: systemAudio,
+            appConnected: connectedByApp,
+            peerEventConnected: systemPeerConnected,
+            cachedPeripheralConnected: cachedPeripheralConnected,
+            centralPoweredOn: centralPoweredOn)
         let text: String
         if connected { text = "蓝牙已连" }
         else if central.state == .unauthorized { text = "蓝牙无权限" }

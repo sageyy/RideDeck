@@ -63,3 +63,15 @@ enum InstrumentBluetoothIdentity {
         return name.caseInsensitiveCompare(boundName) == .orderedSame
     }
 }
+
+/// 爱车页只汇总已确认的连接证据。系统可能在 App 启动前就已完成配对回连，
+/// 此时不能要求 App 必须收到 didConnect 或连接事件才显示已连接。
+enum InstrumentBluetoothConnection {
+    static func isConnected(systemAudio: Bool,
+                            appConnected: Bool,
+                            peerEventConnected: Bool,
+                            cachedPeripheralConnected: Bool,
+                            centralPoweredOn: Bool) -> Bool {
+        systemAudio || (centralPoweredOn && (appConnected || peerEventConnected || cachedPeripheralConnected))
+    }
+}

@@ -33,6 +33,20 @@ struct CarPlayNetworkSmoke {
         precondition(InstrumentBluetoothIdentity.matches(name: " AURA ", boundName: "aura"))
         precondition(!InstrumentBluetoothIdentity.matches(name: "AURA Headset", boundName: "AURA"))
         precondition(!InstrumentBluetoothIdentity.matches(name: "头盔", boundName: nil))
+        func bleConnected(systemAudio: Bool, app: Bool, peer: Bool, cached: Bool, poweredOn: Bool) -> Bool {
+            InstrumentBluetoothConnection.isConnected(systemAudio: systemAudio, appConnected: app,
+                peerEventConnected: peer, cachedPeripheralConnected: cached, centralPoweredOn: poweredOn)
+        }
+        precondition(bleConnected(systemAudio: false, app: true, peer: false, cached: false, poweredOn: true))
+        precondition(bleConnected(systemAudio: false, app: false, peer: true, cached: false, poweredOn: true))
+        precondition(bleConnected(systemAudio: false, app: false, peer: false, cached: true, poweredOn: true),
+                     "系统已连接但 App 未收到回调时仍应显示已连接")
+        precondition(!bleConnected(systemAudio: false, app: false, peer: false, cached: true, poweredOn: false),
+                     "蓝牙关闭时不能沿用缓存连接")
+        precondition(!bleConnected(systemAudio: false, app: false, peer: false, cached: false, poweredOn: true),
+                     "没有连接证据时显示未连接")
+        precondition(bleConnected(systemAudio: true, app: false, peer: false, cached: false, poweredOn: false),
+                     "系统蓝牙音频路由是独立证据")
         print("CarPlay 网络、仪表连接状态和重试策略测试通过")
     }
 }
