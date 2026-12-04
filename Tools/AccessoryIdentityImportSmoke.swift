@@ -56,7 +56,39 @@ struct AccessoryIdentityImportSmoke {
         precondition(saved)
         for url in [chain, leaf, key] { precondition(!fm.fileExists(atPath: url.path)) }
         for url in [doubled, other] { precondition(fm.fileExists(atPath: url.path)) }
-        print("MFi 文件选择与暂存清理测试通过")
+        try testPickerCopies(in: directory, payload: payload)
+        print("MFi 文件选择、临时副本和暂存清理测试通过")
+    }
+
+    private static func testPickerCopies(in directory: URL, payload: Data) throws {
+        let fm = FileManager.default
+        let temporary = directory.appendingPathComponent("picker-temp", isDirectory: true)
+        let originals = directory.appendingPathComponent("picker-temp-originals", isDirectory: true)
+        try fm.createDirectory(at: temporary, withIntermediateDirectories: false)
+        try fm.createDirectory(at: originals, withIntermediateDirectories: false)
+        let chain = temporary.appendingPathComponent("certificate.p7b")
+        let leaf = originals.appendingPathComponent("leaf.cer")
+        let key = temporary.appendingPathComponent("private.x963")
+        for url in [chain, leaf, key] { try payload.write(to: url) }
+
+        do {
+            try AccessoryIdentityImportFiles.importCopies([chain, leaf, key], temporaryDirectory: temporary) { files -> Void in
+                precondition(fm.fileExists(atPath: files.key.path))
+                throw SaveFailure.invalidIdentity
+            }
+            preconditionFailure("The import failure must propagate")
+        } catch SaveFailure.invalidIdentity {}
+        for url in [chain, key] { precondition(!fm.fileExists(atPath: url.path)) }
+        precondition(fm.fileExists(atPath: leaf.path), "Originals must never be removed")
+
+        try payload.write(to: key)
+        try expect(.missingFiles(["certificate.p7b"])) {
+            try AccessoryIdentityImportFiles.importCopies([leaf, key], temporaryDirectory: temporary) { _ -> Void in
+                preconditionFailure("Incomplete selection must not be saved")
+            }
+        }
+        precondition(!fm.fileExists(atPath: key.path), "A partial import must not leave a temporary private key")
+        precondition(fm.fileExists(atPath: leaf.path))
     }
 
     private static func expect(_ expected: AccessoryIdentityImportFiles.SelectionError,

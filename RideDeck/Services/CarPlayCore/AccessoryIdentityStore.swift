@@ -38,9 +38,11 @@ enum AccessoryIdentityStore {
         }
     }
 
-    /// Reads the user's original files in place; does not delete or copy them into Documents.
-    static func importPickedFiles(_ urls: [URL]) throws -> AccessoryIdentity {
-        try save(AccessoryIdentityImportFiles(selectedURLs: urls), read: readPickedFile)
+    /// Imports local copies created by the document picker, never the user's originals.
+    static func importPickerCopies(_ urls: [URL]) throws -> AccessoryIdentity {
+        try AccessoryIdentityImportFiles.importCopies(urls, temporaryDirectory: FileManager.default.temporaryDirectory) { files in
+            try save(files, read: readPickerCopy)
+        }
     }
 
     private static func save(_ files: AccessoryIdentityImportFiles,
@@ -91,21 +93,10 @@ enum AccessoryIdentityStore {
         return data
     }
 
-    private static func readPickedFile(_ url: URL) throws -> Data {
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-
-        var coordinationError: NSError?
-        var result: Result<Data, Error>?
-        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readableURL in
-            result = Result { try readBounded(readableURL) }
-        }
-        if coordinationError == nil, let result {
-            do { return try result.get() }
-            catch let error as StoreError { throw error }
-            catch { /* Report the selected filename rather than a provider's temporary path. */ }
-        }
-        throw StoreError.unreadableFile(url.lastPathComponent)
+    private static func readPickerCopy(_ url: URL) throws -> Data {
+        do { return try readBounded(url) }
+        catch let error as StoreError { throw error }
+        catch { throw StoreError.unreadableFile(url.lastPathComponent) }
     }
 
     private static func replacePrivateKey(_ representation: Data) throws {

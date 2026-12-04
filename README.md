@@ -8,7 +8,7 @@
 
 **只用骑行记录，不需要配件身份。** 从本次修复起，GitHub Releases 和 Actions 编译产物都不内置 MFi 配件身份。使用 CarPlay 时，请准备有权使用的 `certificate.p7b`、`leaf.cer`、`private.x963`。仪表投屏兼容性取决于车型、年款与固件。
 
-- **提供文件选择器的版本：** 将三份文件放在同一个文件夹，在「设置 → 关于与诊断 → 导入 MFi 身份 → 选择文件」一次选齐。可从「我的 iPhone」或 iCloud 云盘选取。App 验证后存入本机钥匙串，不删除选中的原文件。
+- **提供文件选择器的版本：** 将三份文件放在同一个文件夹，在「设置 → 关于与诊断 → 导入 MFi 身份 → 选择文件」一次选齐。可从「我的 iPhone」或 iCloud 云盘选取。导入页会显示结果。App 验证后存入本机钥匙串，不删除选中的原文件。如果系统点“打开”没反应，取消选择，在「文件 → 我的 iPhone → RideDeck → IdentityImport」放齐三份文件，再点「从 IdentityImport 导入」。
 - **旧版（如 v1.0.2）：** 在「文件 → 浏览 → 我的 iPhone → RideDeck」下建 `IdentityImport`，把三份文件直接放在其中，再点「导入 MFi 身份」。检查完整文件名，避免 `certificate.p7b.p7b` 等重复扩展名。旧版失败时可能已移除暂存的 `private.x963`，请从原始来源重新复制三份文件。
 
 <details>

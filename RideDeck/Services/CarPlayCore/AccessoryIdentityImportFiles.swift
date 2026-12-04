@@ -31,6 +31,18 @@ struct AccessoryIdentityImportFiles {
         self.key = key
     }
 
+    /// Discard system copies after reading, even on failure. Never unlink an original outside tmp.
+    static func importCopies<Saved>(_ urls: [URL], temporaryDirectory: URL,
+                                    save: (Self) throws -> Saved) throws -> Saved {
+        defer {
+            let prefix = temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath().path + "/"
+            for url in urls where url.isFileURL && url.standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(prefix) {
+                unlinkFile(at: url)
+            }
+        }
+        return try save(Self(selectedURLs: urls))
+    }
+
     /// The legacy directory is staging only. Never remove it or unrelated files.
     static func importStaged<Saved>(at directory: URL, save: (Self) throws -> Saved) throws -> Saved {
         let candidates: [URL]
@@ -42,13 +54,15 @@ struct AccessoryIdentityImportFiles {
         }
         let files = try Self(selectedURLs: candidates.filter { Kind(url: $0) != nil })
         let result = try save(files)
-        for url in [files.key, files.chain, files.leaf] {
-            // unlink only removes files, even if Files replaces an entry with a folder.
-            url.withUnsafeFileSystemRepresentation { path in
-                if let path { _ = unlink(path) }
-            }
-        }
+        for url in [files.key, files.chain, files.leaf] { unlinkFile(at: url) }
         return result
+    }
+
+    private static func unlinkFile(at url: URL) {
+        // unlink never removes a directory tree.
+        url.withUnsafeFileSystemRepresentation { path in
+            if let path { _ = unlink(path) }
+        }
     }
 
     enum SelectionError: LocalizedError, Equatable {

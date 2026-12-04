@@ -1,6 +1,5 @@
 import UIKit
 import AVKit
-import UniformTypeIdentifiers
 
 /// CarWithin 的 SettingsPageController 是 final，不能直接继承。
 /// 这里用父子 VC 嵌入的方式复用它的分组/行样式；所有设置页宿主都继承这个基类。
@@ -84,7 +83,7 @@ class RDSettingsPageHost: UIViewController {
 /// 设置 Tab：沿用 CarWithin 分组/行样式，剔除全部「支持/赞助/反馈」入口。
 /// MainTabBarController 已用 UINavigationController 包装本页；如需单独展示，可用
 /// `UINavigationController(rootViewController: SettingsViewController())`。
-final class SettingsViewController: RDSettingsPageHost, UIDocumentPickerDelegate {
+final class SettingsViewController: RDSettingsPageHost {
 
     private let themeSwitch = UISwitch()
     private let homeWeatherSwitch = UISwitch()
@@ -95,7 +94,6 @@ final class SettingsViewController: RDSettingsPageHost, UIDocumentPickerDelegate
     private let keepAliveSwitch = UISwitch()
     private let autoReconnectSwitch = UISwitch()
     private var identityReady = false
-    private var identityImportInProgress = false
 
     init() { super.init(title: "设置") }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -187,13 +185,13 @@ final class SettingsViewController: RDSettingsPageHost, UIDocumentPickerDelegate
             SettingsSection("关于与诊断", [
                 .page("关于", icon: ("info.circle.fill", .systemGray)) { AboutViewController() },
                 .page("日志", icon: ("doc.text.magnifyingglass", .systemBlue)) { LogViewController() },
-                .action("导入 MFi 身份",
-                        icon: ("key.fill", .systemOrange),
-                        detail: { [weak self] in
-                            if self?.identityImportInProgress == true { return "导入中…" }
-                            return self?.identityReady == true ? "已就绪" : "未导入"
-                        }) { [weak self] in
-                    self?.importIdentity()
+                .page("导入 MFi 身份",
+                      icon: ("key.fill", .systemOrange),
+                      detail: { [weak self] in self?.identityReady == true ? "已就绪" : "未导入" }) { [weak self] in
+                    RDIdentityImportViewController(identityReady: self?.identityReady == true) { [weak self] ready in
+                        self?.identityReady = ready
+                        self?.refreshPageDetails()
+                    }
                 }
             ])
         ]
@@ -254,62 +252,6 @@ final class SettingsViewController: RDSettingsPageHost, UIDocumentPickerDelegate
     @objc private func statusChanged(_ notification: Notification) {
         // detail 闭包由 SettingsPageController 重新读取，只更新可见行即可。
         refreshPageDetails()
-    }
-
-    private func importIdentity() {
-        guard !identityImportInProgress else { return }
-        let filenames = AccessoryIdentityImportFiles.filenameList
-        let alert = UIAlertController(title: "导入 MFi 身份",
-                                      message: "请把有权使用的三份文件放在同一个文件夹，然后在“文件”中一次选齐：\n\n\(filenames)\n\n可以从“我的 iPhone”或 iCloud 云盘选取，不必新建 IdentityImport 文件夹。",
-                                      preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "选择文件", style: .default) { [weak self] _ in
-            // Accept unknown extensions such as .x963, then validate the filenames and contents.
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
-            picker.allowsMultipleSelection = true
-            picker.delegate = self
-            self?.present(picker, animated: true)
-        })
-        present(alert, animated: true)
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard !urls.isEmpty, !identityImportInProgress else { return }
-        identityImportInProgress = true
-        refreshPageDetails()
-        // A Files provider may download documents on demand; do not block the UI while it does.
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let failure: String?
-            do {
-                _ = try AccessoryIdentityStore.importPickedFiles(urls)
-                failure = nil
-            } catch {
-                failure = error.localizedDescription
-            }
-            let ready = (try? AccessoryIdentityStore.load()) != nil || (try? AccessoryIdentityStore.loadFromBundle()) != nil
-            DispatchQueue.main.async { [weak self] in
-                self?.finishIdentityImport(ready: ready, failure: failure)
-            }
-        }
-    }
-
-    private func finishIdentityImport(ready: Bool, failure: String?) {
-        identityImportInProgress = false
-        identityReady = ready
-        refreshPageDetails()
-        if let failure {
-            DiagnosticLogStore.shared.append("MFi 身份导入失败：\(failure)")
-            showAlert("导入失败", "\(failure)\n\n原文件未删除，可以修正后重试。")
-        } else {
-            DiagnosticLogStore.shared.append("MFi 身份导入成功")
-            showAlert("导入成功", "MFi 身份已保存到本机钥匙串，回到主页点“一键启动”即可。")
-        }
-    }
-
-    private func showAlert(_ title: String, _ message: String) {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default))
-        present(alert, animated: true)
     }
 }
 
