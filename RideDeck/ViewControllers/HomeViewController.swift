@@ -33,15 +33,17 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let silhouette = BikeSilhouetteView()
     private let bikeImageView = UIImageView()
     private static let lineArtStageHeight: CGFloat = 150
-    private static let photoStageMaxHeight: CGFloat = 280
+    private static let photoStageMaxHeight: CGFloat = 240
     private static let stageHorizontalInset: CGFloat = 72
+    private static let photoImageHorizontalInset: CGFloat = 20
 
     /// 卡片内容区宽度 = 屏幕宽度 - 页面左右 16pt - 卡片左右 20pt。
-    /// 小屏按可用宽度收敛，避免固定高度造成过多留白；大屏保留 280pt 上限。
+    /// 图片再左右各留 20pt；小屏按可用宽度收敛，大屏保留 240pt 上限。
     private var adaptivePhotoStageHeight: CGFloat {
         let screenWidth = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
+        let imageWidth = screenWidth - Self.stageHorizontalInset - Self.photoImageHorizontalInset * 2
         return min(Self.photoStageMaxHeight,
-                   max(Self.lineArtStageHeight, screenWidth - Self.stageHorizontalInset))
+                   max(Self.lineArtStageHeight, imageWidth))
     }
 
     private let weather = HomeWeatherService()
@@ -289,8 +291,10 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             silhouette.trailingAnchor.constraint(equalTo: bikeStage.trailingAnchor),
             silhouette.topAnchor.constraint(equalTo: bikeStage.topAnchor),
             silhouette.bottomAnchor.constraint(equalTo: bikeStage.bottomAnchor),
-            bikeImageView.leadingAnchor.constraint(equalTo: bikeStage.leadingAnchor),
-            bikeImageView.trailingAnchor.constraint(equalTo: bikeStage.trailingAnchor),
+            bikeImageView.leadingAnchor.constraint(equalTo: bikeStage.leadingAnchor,
+                                                   constant: Self.photoImageHorizontalInset),
+            bikeImageView.trailingAnchor.constraint(equalTo: bikeStage.trailingAnchor,
+                                                    constant: -Self.photoImageHorizontalInset),
             bikeImageView.topAnchor.constraint(equalTo: bikeStage.topAnchor),
             bikeImageView.bottomAnchor.constraint(equalTo: bikeStage.bottomAnchor)
         ])
@@ -710,7 +714,7 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         refreshToday(vehicleID: vehicle.id)
 
         if let image = RideStore.shared.vehicleThumbnail(for: vehicle.imageFileName, maxPixelSize: 1200) {
-            // 自定义图片多为方图，150pt 舞台会把它压得太小；按屏幕可用宽度放大。
+            // 自定义图片多为方图，150pt 舞台会把它压得太小；按屏幕可用宽度适度放大。
             bikeStageHeight.constant = adaptivePhotoStageHeight
             bikeImageView.image = image
             bikeImageView.isHidden = false
