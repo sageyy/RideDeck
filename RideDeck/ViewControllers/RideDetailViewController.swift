@@ -340,10 +340,11 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         mapButtons.backgroundColor = theme.card
         mapButtons.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
         mapButtonsDivider.backgroundColor = theme.border
+        let mapControlSymbol = UIImage.SymbolConfiguration(pointSize: 16, weight: .regular)
 
         var zoom = UIButton.Configuration.plain()
         zoom.image = UIImage(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-        zoom.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)
+        zoom.preferredSymbolConfigurationForImage = mapControlSymbol
         zoom.contentInsets = .zero
         zoom.baseForegroundColor = theme.text
         expandMapButton.configuration = zoom
@@ -351,7 +352,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
         var lean = UIButton.Configuration.plain()
         lean.image = UIImage(systemName: "gyroscope")
-        lean.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)
+        lean.preferredSymbolConfigurationForImage = mapControlSymbol
         lean.contentInsets = .zero
         lean.baseForegroundColor = showsLean ? .black : theme.text
         leanButton.configuration = lean
