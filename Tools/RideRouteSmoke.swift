@@ -38,6 +38,7 @@ struct RideRouteSmoke {
         precondition(old.elevationLoss == nil && old.track[0].altitudeValid == nil)
         precondition(old.track.allSatisfy { $0.lean == nil }, "旧版不应被补填倾角")
         checkLeanMap()
+        checkDelayedGPSLean()
         var totals = RideElevationTotals()
         totals.observe(120); totals.observe(140); totals.observe(130)
         totals.breakSegment()
@@ -91,6 +92,23 @@ struct RideRouteSmoke {
         precondition(care.load(a).recentFuelConsumption == 2.5)
         precondition(care.load(b).latestOdometer == nil)
         print("骑行草稿、海拔变化、停留、GPX 隐私与分车手账测试通过")
+    }
+
+    private static func checkDelayedGPSLean() {
+        var history = RideTrackLeanHistory()
+        history.record(magnitude: 24, signed: -24, at: 100)
+        history.record(magnitude: 30, signed: 30, at: 100.4)
+        history.record(magnitude: 10, signed: nil, at: 104)
+        precondition(history.nearest(at: 100.05)?.mapLabel == "左 24°", "延迟回调应匹配旧定位时刻，而非最新倾角")
+        precondition(history.nearest(at: 100.38)?.mapLabel == "右 30°")
+        precondition(history.nearest(at: 103.8)?.mapLabel == "参考 10°")
+        precondition(history.nearest(at: 102) == nil && history.nearest(at: 106) == nil)
+        history.reset()
+        precondition(history.nearest(at: 104) == nil, "暂停或新骑行不得使用之前的倾角")
+        for i in 0..<120 { history.record(magnitude: Double(i % 60), signed: nil, at: Double(i) * 0.25) }
+        precondition(history.nearest(at: 2) == nil, "历史有容量上限")
+        precondition(history.nearest(at: 28)?.degrees == 52, "环形缓冲区覆盖后仍能找到准确时刻")
+        precondition(history.nearest(at: 29.75)?.degrees == 59)
     }
 
     private static func checkLeanMap() {

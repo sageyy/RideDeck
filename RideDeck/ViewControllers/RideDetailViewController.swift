@@ -31,11 +31,13 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
     private let mapCard = UIView.rd_card(radius: Theme.mediumRadius)
     private let mapView = MKMapView()
-    private let mapPanel = UIStackView()
-    private let mapToolbar = UIStackView()
-    private let leanSwitch = UISwitch()
-    private let leanSwitchLabel = UIView.rd_label("显示倾角", size: 14, weight: .semibold)
+    private let mapPanel = UIView()
+    private let mapButtons = UIStackView()
+    private let leanButton = UIButton(type: .system)
     private let expandMapButton = UIButton(type: .system)
+    private let leanSummary = UIView()
+    private let leanSummaryLabel = UIView.rd_label("", size: 13, weight: .semibold)
+    private var showsLean = false
     private weak var expandedMap: RideExpandedMapHost?
     private var leanAnnotations: [Int: RideLeanMapAnnotation] = [:]
     private var leanRefresh: DispatchWorkItem?
@@ -281,36 +283,41 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         mapView.pointOfInterestFilter = .excludingAll
         mapView.isZoomEnabled = true
 
-        let canvas = UIView()
-        canvas.rd_fill(with: mapView)
-        canvas.addSubview(mapHintLabel)
+        mapPanel.layer.cornerRadius = Theme.mediumRadius
+        mapPanel.clipsToBounds = true
+        mapPanel.rd_fill(with: mapView)
+        mapPanel.addSubview(mapHintLabel)
         mapHintLabel.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            mapHintLabel.centerXAnchor.constraint(equalTo: canvas.centerXAnchor),
-            mapHintLabel.centerYAnchor.constraint(equalTo: canvas.centerYAnchor)
+            mapHintLabel.centerXAnchor.constraint(equalTo: mapPanel.centerXAnchor),
+            mapHintLabel.centerYAnchor.constraint(equalTo: mapPanel.centerYAnchor)
         ])
 
-        leanSwitch.accessibilityLabel = "显示轨迹倾角"
-        leanSwitch.isEnabled = hasTrackLean
-        leanSwitchLabel.text = hasTrackLean ? "显示倾角" : "无倾角数据"
-        leanSwitchLabel.adjustsFontSizeToFitWidth = true
-        leanSwitchLabel.minimumScaleFactor = 0.8
-        leanSwitch.addTarget(self, action: #selector(leanDisplayChanged), for: .valueChanged)
+        leanButton.addTarget(self, action: #selector(leanDisplayChanged), for: .touchUpInside)
         expandMapButton.addTarget(self, action: #selector(toggleExpandedMap), for: .touchUpInside)
-        expandMapButton.setContentHuggingPriority(.required, for: .horizontal)
-        expandMapButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let spacer = UIView()
-        spacer.setContentHuggingPriority(UILayoutPriority(249), for: .horizontal)
-        [leanSwitchLabel, leanSwitch, spacer, expandMapButton].forEach { mapToolbar.addArrangedSubview($0) }
-        mapToolbar.alignment = .center
-        mapToolbar.spacing = 8
-        mapToolbar.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        expandMapButton.heightAnchor.constraint(equalTo: mapToolbar.heightAnchor).isActive = true
+        [leanButton, expandMapButton].forEach { mapButtons.addArrangedSubview($0) }
+        mapButtons.spacing = 8
+        mapPanel.addSubview(mapButtons)
+        mapButtons.translatesAutoresizingMaskIntoConstraints = false
 
-        mapPanel.axis = .vertical
-        mapPanel.spacing = 6
-        mapPanel.addArrangedSubview(mapToolbar)
-        mapPanel.addArrangedSubview(canvas)
+        leanSummary.layer.cornerRadius = 10
+        leanSummary.isUserInteractionEnabled = false
+        leanSummary.isHidden = true
+        leanSummaryLabel.numberOfLines = 0
+        leanSummary.rd_fill(with: leanSummaryLabel, insets: UIEdgeInsets(top: 8, left: 10, bottom: 8, right: 10))
+        mapPanel.addSubview(leanSummary)
+        leanSummary.translatesAutoresizingMaskIntoConstraints = false
+
+        NSLayoutConstraint.activate([
+            mapButtons.leadingAnchor.constraint(equalTo: mapPanel.leadingAnchor, constant: 10),
+            mapButtons.topAnchor.constraint(equalTo: mapPanel.topAnchor, constant: 10),
+            mapButtons.heightAnchor.constraint(equalToConstant: 44),
+            leanButton.widthAnchor.constraint(equalToConstant: 44),
+            leanSummary.topAnchor.constraint(equalTo: mapButtons.bottomAnchor, constant: 6),
+            leanSummary.leadingAnchor.constraint(equalTo: mapButtons.leadingAnchor),
+            leanSummary.trailingAnchor.constraint(lessThanOrEqualTo: mapPanel.trailingAnchor, constant: -10),
+            leanSummary.widthAnchor.constraint(lessThanOrEqualToConstant: 275)
+        ])
         mountCompactMap()
     }
 
@@ -319,16 +326,40 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         mapCard.rd_fill(with: mapPanel, insets: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12))
     }
 
-    private func updateMapButton() {
+    private func updateMapButtons() {
+        let theme = Theme.shared
         let expanded = expandedMap != nil
-        var configuration = UIButton.Configuration.plain()
-        configuration.title = expanded ? "收起" : "全屏"
-        configuration.image = UIImage(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-        configuration.imagePadding = 5
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
-        configuration.baseForegroundColor = Theme.shared.text
-        expandMapButton.configuration = configuration
+        var zoom = UIButton.Configuration.filled()
+        zoom.title = expanded ? "收起" : "全屏"
+        zoom.image = UIImage(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+        zoom.imagePadding = 5
+        zoom.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
+        zoom.baseForegroundColor = theme.text
+        zoom.baseBackgroundColor = theme.card
+        expandMapButton.configuration = zoom
         expandMapButton.accessibilityLabel = expanded ? "收起全屏地图" : "全屏放大地图"
+
+        var lean = UIButton.Configuration.filled()
+        lean.image = UIImage(systemName: "gyroscope")
+        lean.contentInsets = .zero
+        lean.baseForegroundColor = showsLean ? .black : theme.text
+        lean.baseBackgroundColor = showsLean ? theme.orange : theme.card
+        leanButton.configuration = lean
+        leanButton.accessibilityLabel = "轨迹倾角"
+        leanButton.accessibilityValue = showsLean ? "开启" : "关闭"
+        leanButton.accessibilityHint = hasTrackLean ? "显示或隐藏轨迹上的倾角读数" : "查看整趟骑行的倾角汇总"
+        if showsLean { leanButton.accessibilityTraits.insert(.selected) }
+        else { leanButton.accessibilityTraits.remove(.selected) }
+    }
+
+    private func updateLeanSummary() {
+        leanSummary.isHidden = !showsLean || hasTrackLean || mapView.isHidden
+        guard !leanSummary.isHidden else { return }
+        let peak = String(format: "%.0f°", record.maxLean)
+        let left = String(format: "%.0f°", record.maxLeftLean)
+        let right = String(format: "%.0f°", record.maxRightLean)
+        let sides = record.maxLeftLean > 0 || record.maxRightLean > 0 ? " · 左 \(left) / 右 \(right)" : ""
+        leanSummaryLabel.text = "本次最大 \(peak)\(sides)\n此记录没有逐点倾角，只显示全程汇总。"
     }
 
     @objc private func toggleExpandedMap() {
@@ -356,7 +387,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
             mapPanel.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
             mapPanel.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8)
         ])
-        updateMapButton()
+        updateMapButtons()
         present(host, animated: true) { [weak self] in
             self?.mapView.setCamera(camera, animated: false)
             self?.scheduleLeanRefresh()
@@ -367,7 +398,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         let camera = mapView.camera
         expandedMap = nil
         mountCompactMap()
-        updateMapButton()
+        updateMapButtons()
         view.layoutIfNeeded()
         mapView.setCamera(camera, animated: false)
         scheduleLeanRefresh()
@@ -559,8 +590,9 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         mapView.removeAnnotations(mapView.annotations)
         leanAnnotations.removeAll()
         pendingRouteFit = nil
-        mapToolbar.isHidden = coordinates.isEmpty
+        mapButtons.isHidden = coordinates.isEmpty
         mapView.isHidden = coordinates.isEmpty
+        updateLeanSummary()
         mapHintLabel.isHidden = !coordinates.isEmpty
         navigateButton.isEnabled = !places.isEmpty
         for segment in segments where segment.count >= 2 {
@@ -586,13 +618,16 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     }
 
     private func fitRouteIfReady() {
-        guard let rect = pendingRouteFit, mapView.bounds.width > 60, mapView.bounds.height > 58 else { return }
+        guard let rect = pendingRouteFit, mapView.bounds.width > 60, mapView.bounds.height > 90 else { return }
         pendingRouteFit = nil
-        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 32, left: 30, bottom: 26, right: 30), animated: false)
+        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 64, left: 30, bottom: 26, right: 30), animated: false)
     }
 
     @objc private func leanDisplayChanged() {
-        if leanSwitch.isOn { updateLeanAnnotations() }
+        showsLean.toggle()
+        updateMapButtons()
+        updateLeanSummary()
+        if showsLean { updateLeanAnnotations() }
         else {
             leanRefresh?.cancel()
             mapView.removeAnnotations(Array(leanAnnotations.values))
@@ -601,7 +636,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     }
 
     private func scheduleLeanRefresh() {
-        guard leanSwitch.isOn else { return }
+        guard showsLean, hasTrackLean else { return }
         leanRefresh?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.updateLeanAnnotations() }
         leanRefresh = work
@@ -609,7 +644,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     }
 
     private func updateLeanAnnotations() {
-        guard leanSwitch.isOn, !mapView.isHidden, mapView.window != nil else { return }
+        guard showsLean, hasTrackLean, !mapView.isHidden, mapView.window != nil else { return }
         let rect = mapView.visibleMapRect
         guard rect.size.width > 0, rect.size.height > 0 else { return }
         var grid = RideLeanMapGrid(width: Double(mapView.bounds.width), height: Double(mapView.bounds.height))
@@ -845,11 +880,11 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         navigateButton.tintColor = theme.orange
         replaySlider.minimumTrackTintColor = theme.orange
         mapView.tintColor = theme.orange
-        leanSwitch.onTintColor = theme.orange
-        leanSwitchLabel.textColor = hasTrackLean ? theme.text : theme.secondaryText
+        leanSummary.backgroundColor = theme.card
+        leanSummaryLabel.textColor = theme.text
         mapHintLabel.textColor = theme.secondaryText
         expandedMap?.view.backgroundColor = theme.background
-        updateMapButton()
+        updateMapButtons()
         mapView.overlays.compactMap { mapView.renderer(for: $0) as? MKPolylineRenderer }
             .forEach { $0.strokeColor = theme.orange }
     }

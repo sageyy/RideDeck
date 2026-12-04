@@ -100,6 +100,54 @@ enum RideRoute {
     }
 }
 
+/// GPS can arrive several seconds after measuring the location. Keep at most
+/// 64 motion readings (~13 seconds at 5 Hz) in the same monotonic time base.
+struct RideTrackLeanHistory {
+    private struct Reading {
+        let uptime: TimeInterval
+        let lean: TrackLean
+    }
+
+    private let capacity = 64
+    private var history: [Reading] = []
+    private var next = 0
+
+    mutating func record(magnitude: Double, signed: Double?, at uptime: TimeInterval) {
+        guard uptime.isFinite else { return }
+        if !history.isEmpty {
+            let previous = history[(next + history.count - 1) % history.count].uptime
+            if uptime < previous { return }
+            if uptime - previous < 0.2 { return }
+        }
+        guard let lean = TrackLean.fromMotion(magnitude: magnitude, signed: signed, secondsApart: 0) else { return }
+        let reading = Reading(uptime: uptime, lean: lean)
+        if history.count < capacity { history.append(reading) }
+        else { history[next] = reading }
+        next = (next + 1) % capacity
+    }
+
+    func nearest(at locationUptime: TimeInterval) -> TrackLean? {
+        guard locationUptime.isFinite, !history.isEmpty else { return nil }
+        var distance = TimeInterval.infinity
+        var lean: TrackLean?
+        for offset in 1...history.count {
+            let reading = history[(next + history.count - offset) % history.count]
+            let elapsed = locationUptime - reading.uptime
+            if elapsed > 1 { break }
+            if elapsed < -0.5 { continue }
+            if abs(elapsed) >= distance { break }
+            distance = abs(elapsed)
+            lean = reading.lean
+        }
+        return lean
+    }
+
+    mutating func reset() {
+        history.removeAll(keepingCapacity: true)
+        next = 0
+    }
+}
+
 /// Bounded display-only grid. Keep the most pronounced lean per visible cell.
 /// Does not thin or mutate the saved track.
 struct RideLeanMapGrid {
