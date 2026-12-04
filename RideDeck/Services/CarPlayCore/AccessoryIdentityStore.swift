@@ -33,15 +33,21 @@ enum AccessoryIdentityStore {
     }
 
     static func importFromDocuments() throws -> AccessoryIdentity {
-        let directory = try stagingDirectory()
-        let chainURL = directory.appendingPathComponent("certificate.p7b")
-        let leafURL = directory.appendingPathComponent("leaf.cer")
-        let keyURL = directory.appendingPathComponent("private.x963")
-        defer { try? FileManager.default.removeItem(at: keyURL) }
+        try AccessoryIdentityImportFiles.importStaged(at: stagingDirectory()) { files in
+            try save(files, read: readBounded)
+        }
+    }
 
-        let chain = try readBounded(chainURL)
-        let leaf = try readBounded(leafURL)
-        var keyData = try readBounded(keyURL)
+    /// Reads the user's original files in place; does not delete or copy them into Documents.
+    static func importPickedFiles(_ urls: [URL]) throws -> AccessoryIdentity {
+        try save(AccessoryIdentityImportFiles(selectedURLs: urls), read: readPickedFile)
+    }
+
+    private static func save(_ files: AccessoryIdentityImportFiles,
+                             read: (URL) throws -> Data) throws -> AccessoryIdentity {
+        let chain = try read(files.chain)
+        let leaf = try read(files.leaf)
+        var keyData = try read(files.key)
         defer { keyData.resetBytes(in: 0..<keyData.count) }
 
         _ = try AccessoryIdentity(certificateChain: chain, leafCertificate: leaf, privateKeyX963: keyData)
@@ -49,11 +55,7 @@ enum AccessoryIdentityStore {
             try replacePrivateKey(keyData)
             try replaceData(chain, account: chainAccount)
             try replaceData(leaf, account: leafAccount)
-            let identity = try load()
-            try? FileManager.default.removeItem(at: chainURL)
-            try? FileManager.default.removeItem(at: leafURL)
-            try? FileManager.default.removeItem(at: directory)
-            return identity
+            return try load()
         } catch {
             deleteStoredIdentity()
             throw error
@@ -80,11 +82,30 @@ enum AccessoryIdentityStore {
               size > 0, size <= maximumIdentityFileSize else {
             throw StoreError.invalidStagingFile(url.lastPathComponent)
         }
-        let data = try Data(contentsOf: url, options: [.uncached])
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: maximumIdentityFileSize + 1) ?? Data()
         guard !data.isEmpty, data.count <= maximumIdentityFileSize else {
             throw StoreError.invalidStagingFile(url.lastPathComponent)
         }
         return data
+    }
+
+    private static func readPickedFile(_ url: URL) throws -> Data {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+
+        var coordinationError: NSError?
+        var result: Result<Data, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readableURL in
+            result = Result { try readBounded(readableURL) }
+        }
+        if coordinationError == nil, let result {
+            do { return try result.get() }
+            catch let error as StoreError { throw error }
+            catch { /* Report the selected filename rather than a provider's temporary path. */ }
+        }
+        throw StoreError.unreadableFile(url.lastPathComponent)
     }
 
     private static func replacePrivateKey(_ representation: Data) throws {
@@ -163,6 +184,7 @@ enum AccessoryIdentityStore {
         case documentsUnavailable
         case identityMissing
         case invalidStagingFile(String)
+        case unreadableFile(String)
         case invalidPrivateKey
         case invalidStoredIdentity
         case keychain(OSStatus)
@@ -172,6 +194,7 @@ enum AccessoryIdentityStore {
             case .documentsUnavailable: return CWL("App 的 Documents 目录不可用")
             case .identityMissing: return CWL("Keychain 中未存储 MFi 身份")
             case .invalidStagingFile(let name): return CWL("身份导入文件缺失或无效：{1}", [String(describing: name)])
+            case .unreadableFile(let name): return CWL("无法读取 {1}。请确认文件已下载，或复制到“我的 iPhone”后再选取。", [name])
             case .invalidPrivateKey: return CWL("导入的 P-256 私钥无效")
             case .invalidStoredIdentity: return CWL("已存储的 MFi 身份无效")
             case .keychain(let status):

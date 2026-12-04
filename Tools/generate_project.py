@@ -41,9 +41,6 @@ RESOURCE_TYPES = {
     ".html": "text.html",
     ".plist": "text.plist.xml",
     ".entitlements": "text.plist.entitlements",
-    ".p7b": "file",
-    ".cer": "file",
-    ".x963": "file",
 }
 
 

@@ -17,20 +17,13 @@ jobs:
       - name: 检出源码
         uses: actions/checkout@v4
 
-      - name: 为调试构建准备配件身份文件
-        if: ${{ github.ref_type != 'tag' }}
-        shell: bash
+      - name: 测试 MFi 文件选择、暂存清理和个人打包隔离
         run: |
-          set -euo pipefail
-          mkdir -p RideDeck/Resources/BundledIdentity
-          curl -fL --retry 3 --retry-delay 2 -o /tmp/carwithin.ipa \
-            "https://github.com/sageyy/CarWithin/releases/download/v1.0.26/CarWithin-1.0.26-unsigned.ipa"
-          unzip -j -o /tmp/carwithin.ipa \
-            "Payload/*.app/certificate.p7b" \
-            "Payload/*.app/leaf.cer" \
-            "Payload/*.app/private.x963" \
-            -d RideDeck/Resources/BundledIdentity/
-          ls -l RideDeck/Resources/BundledIdentity
+          xcrun swiftc RideDeck/Services/CarPlayCore/AccessoryIdentityImportFiles.swift \
+            RideDeck/Services/CarPlayCore/Core/Localization.swift Tools/AccessoryIdentityImportSmoke.swift \
+            -o /tmp/ridedeck-identity-smoke
+          /tmp/ridedeck-identity-smoke
+          python3 -m unittest discover -s Tools -p 'test_*.py'
 
       - name: 测试 CarPlay 网络、仪表状态与重试策略
         run: |
@@ -119,13 +112,9 @@ jobs:
           fi
           mkdir -p Payload
           cp -R build/source/Build/Products/Release-iphoneos/RideDeck.app Payload/
-          if [ "$GITHUB_REF_TYPE" != tag ]; then
-            for identity in certificate.p7b leaf.cer private.x963; do
-              if [ ! -f "Payload/RideDeck.app/${identity}" ]; then
-                echo "::error::${identity} 未打包进 RideDeck.app，CarPlay 将提示缺少 MFi 身份"
-                exit 1
-              fi
-            done
+          if [ -n "$(find Payload -iname certificate.p7b -o -iname leaf.cer -o -iname private.x963)" ]; then
+            echo "::error::公开构建产物不能包含配件身份文件"
+            exit 1
           fi
           zip -qr RideDeck-unsigned.ipa Payload
           ls -lh RideDeck-unsigned.ipa
