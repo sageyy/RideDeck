@@ -279,6 +279,30 @@ struct TrackPoint: Codable, Equatable {
     var segmentStart: Bool? = nil
     /// 旧记录没有垂直精度信息；新记录会排除无效海拔。
     var altitudeValid: Bool? = nil
+    /// Position-matched lean, absent on older rides or when motion was unavailable.
+    var lean: TrackLean? = nil
+}
+
+struct TrackLean: Codable, Equatable {
+    /// Calibrated: negative is left, positive is right. Reference-only: unsigned.
+    let degrees: Int
+    var referenceOnly: Bool? = nil
+
+    static func fromMotion(magnitude: Double, signed: Double?, secondsApart: TimeInterval) -> Self? {
+        let angle = signed ?? magnitude
+        let limits: ClosedRange<Double> = signed == nil ? 0...65 : -65...65
+        guard (-0.5...1).contains(secondsApart), limits.contains(angle) else { return nil }
+        return Self(degrees: Int(angle.rounded()), referenceOnly: signed == nil ? true : nil)
+    }
+
+    var mapLabel: String {
+        let prefix: String
+        if referenceOnly == true { prefix = "参考 " }
+        else if degrees < 0 { prefix = "左 " }
+        else if degrees > 0 { prefix = "右 " }
+        else { prefix = "" }
+        return "\(prefix)\(degrees.magnitude)°"
+    }
 }
 
 enum RideMarkerKind: String, Codable, CaseIterable {

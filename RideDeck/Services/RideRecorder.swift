@@ -36,6 +36,7 @@ final class RideRecorder {
     private var maxAltitude = 0.0
     private var lastSampleAt: Date?
     private var lastTrackAt: Date?
+    private var latestTrackLean: (uptime: TimeInterval, reading: RideLeanReading)?
 
     private init() {}
 
@@ -86,6 +87,7 @@ final class RideRecorder {
         guard snapshot.isRecording, !snapshot.isPaused else { return }
         advanceClock(Date())
         snapshot.isPaused = true
+        latestTrackLean = nil
         gPeak.endSegment()
         breakTrack()
         checkpoint()
@@ -201,6 +203,7 @@ final class RideRecorder {
         snapshot.lean = TelemetryService.shared.lean
         snapshot.gForce = g?.value ?? 0
         if snapshot.isRecording, !snapshot.isPaused, time.isFinite {
+            latestTrackLean = lean.map { (time, $0) }
             // Do not turn stale GPS, standing still or positioning the phone into a ride peak.
             let location = LocationService.shared.lastLocation
             let age = location.map { -$0.timestamp.timeIntervalSinceNow } ?? .infinity
@@ -245,9 +248,15 @@ final class RideRecorder {
 
         let enoughTime = lastTrackAt.map { location.timestamp.timeIntervalSince($0) >= 2 } ?? true
         if enoughTime {
+            // CLLocation uses wall-clock time; Core Motion timestamps use device uptime.
+            let lean = latestTrackLean.flatMap { sample in
+                let locationUptime = ProcessInfo.processInfo.systemUptime - now.timeIntervalSince(location.timestamp)
+                return TrackLean.fromMotion(magnitude: sample.reading.magnitude, signed: sample.reading.signed,
+                                            secondsApart: locationUptime - sample.uptime)
+            }
             let point = TrackPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude,
                                    altitude: altitudeValid ? location.altitude : 0, speed: speed, timestamp: location.timestamp,
-                                   segmentStart: needsNewSegment ? true : nil, altitudeValid: altitudeValid)
+                                   segmentStart: needsNewSegment ? true : nil, altitudeValid: altitudeValid, lean: lean)
             track.append(point)
             needsNewSegment = false
             lastTrackAt = location.timestamp
@@ -312,6 +321,7 @@ final class RideRecorder {
         elevationLossIsEstimated = false
         maxSpeed = 0
         leanPeaks = RideLeanPeaks()
+        latestTrackLean = nil
         gPeak = RideGPeak()
         maxAltitude = 0
         snapshot = RideSnapshot(speed: snapshot.speed,

@@ -31,6 +31,16 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
     private let mapCard = UIView.rd_card(radius: Theme.mediumRadius)
     private let mapView = MKMapView()
+    private let mapPanel = UIStackView()
+    private let mapToolbar = UIStackView()
+    private let leanSwitch = UISwitch()
+    private let leanSwitchLabel = UIView.rd_label("显示倾角", size: 14, weight: .semibold)
+    private let expandMapButton = UIButton(type: .system)
+    private weak var expandedMap: RideExpandedMapHost?
+    private var leanAnnotations: [Int: RideLeanMapAnnotation] = [:]
+    private var leanRefresh: DispatchWorkItem?
+    private var pendingRouteFit: MKMapRect?
+    private let hasTrackLean: Bool
     private let mapHintLabel = UIView.rd_label("本次骑行暂无轨迹数据", size: 14,
                                                weight: .medium, color: Theme.shared.secondaryText)
 
@@ -71,7 +81,9 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
     init(record: RideRecord) {
         self.record = record
-        self.replayPoints = record.track.filter(RideRoute.isValid)
+        let points = record.track.filter(RideRoute.isValid)
+        self.replayPoints = points
+        self.hasTrackLean = points.contains { $0.lean != nil }
         super.init(nibName: nil, bundle: nil)
         // present 时铺满屏幕；push 时该值不影响导航栈。
         modalPresentationStyle = .fullScreen
@@ -99,7 +111,20 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         navigationController?.setNavigationBarHidden(true, animated: false)
     }
 
-    deinit { NotificationCenter.default.removeObserver(self) }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        scheduleLeanRefresh()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        fitRouteIfReady()
+    }
+
+    deinit {
+        leanRefresh?.cancel()
+        NotificationCenter.default.removeObserver(self)
+    }
 
     // MARK: - 页面搭建
 
@@ -178,24 +203,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         dateSubLabel.textAlignment = .center
         secondaryLabels.append(dateSubLabel)
 
-        // 轨迹地图：无轨迹时保留卡片高度，只隐藏 MKMapView 并显示提示。
-        mapView.layer.cornerRadius = Theme.mediumRadius
-        mapView.clipsToBounds = true
-        mapView.delegate = self
-        mapView.pointOfInterestFilter = .excludingAll
-        mapCard.clipsToBounds = true
-        mapCard.rd_fill(with: mapView,
-                        insets: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12))
-        NSLayoutConstraint.activate([
-            mapView.heightAnchor.constraint(equalToConstant: 240)
-        ])
-        mapCard.addSubview(mapHintLabel)
-        mapHintLabel.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            mapHintLabel.centerXAnchor.constraint(equalTo: mapCard.centerXAnchor),
-            mapHintLabel.centerYAnchor.constraint(equalTo: mapCard.centerYAnchor)
-        ])
-        mapHintLabel.isHidden = true
+        setupMapPanel()
 
         // 里程大数字
         vehicleNameLabel.textAlignment = .center
@@ -264,6 +272,107 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
          speedCard, altitudeCard, actions].forEach { contentStack.addArrangedSubview($0) }
     }
 
+    private func setupMapPanel() {
+        mapCard.clipsToBounds = true
+        mapCard.heightAnchor.constraint(equalToConstant: 314).isActive = true
+        mapView.layer.cornerRadius = Theme.mediumRadius
+        mapView.clipsToBounds = true
+        mapView.delegate = self
+        mapView.pointOfInterestFilter = .excludingAll
+        mapView.isZoomEnabled = true
+
+        let canvas = UIView()
+        canvas.rd_fill(with: mapView)
+        canvas.addSubview(mapHintLabel)
+        mapHintLabel.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            mapHintLabel.centerXAnchor.constraint(equalTo: canvas.centerXAnchor),
+            mapHintLabel.centerYAnchor.constraint(equalTo: canvas.centerYAnchor)
+        ])
+
+        leanSwitch.accessibilityLabel = "显示轨迹倾角"
+        leanSwitch.isEnabled = hasTrackLean
+        leanSwitchLabel.text = hasTrackLean ? "显示倾角" : "无倾角数据"
+        leanSwitchLabel.adjustsFontSizeToFitWidth = true
+        leanSwitchLabel.minimumScaleFactor = 0.8
+        leanSwitch.addTarget(self, action: #selector(leanDisplayChanged), for: .valueChanged)
+        expandMapButton.addTarget(self, action: #selector(toggleExpandedMap), for: .touchUpInside)
+        expandMapButton.setContentHuggingPriority(.required, for: .horizontal)
+        expandMapButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let spacer = UIView()
+        spacer.setContentHuggingPriority(UILayoutPriority(249), for: .horizontal)
+        [leanSwitchLabel, leanSwitch, spacer, expandMapButton].forEach { mapToolbar.addArrangedSubview($0) }
+        mapToolbar.alignment = .center
+        mapToolbar.spacing = 8
+        mapToolbar.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        expandMapButton.heightAnchor.constraint(equalTo: mapToolbar.heightAnchor).isActive = true
+
+        mapPanel.axis = .vertical
+        mapPanel.spacing = 6
+        mapPanel.addArrangedSubview(mapToolbar)
+        mapPanel.addArrangedSubview(canvas)
+        mountCompactMap()
+    }
+
+    private func mountCompactMap() {
+        mapPanel.removeFromSuperview()
+        mapCard.rd_fill(with: mapPanel, insets: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12))
+    }
+
+    private func updateMapButton() {
+        let expanded = expandedMap != nil
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = expanded ? "收起" : "全屏"
+        configuration.image = UIImage(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+        configuration.imagePadding = 5
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
+        configuration.baseForegroundColor = Theme.shared.text
+        expandMapButton.configuration = configuration
+        expandMapButton.accessibilityLabel = expanded ? "收起全屏地图" : "全屏放大地图"
+    }
+
+    @objc private func toggleExpandedMap() {
+        if let expandedMap {
+            expandedMap.dismiss(animated: true) { [weak self] in
+                guard let self, self.mapPanel.superview !== self.mapCard else { return }
+                self.restoreCompactMap()
+            }
+            return
+        }
+        guard !mapView.isHidden, presentedViewController == nil, view.window != nil else { return }
+        let camera = mapView.camera
+        let host = RideExpandedMapHost()
+        host.modalPresentationStyle = .fullScreen
+        host.view.backgroundColor = Theme.shared.background
+        host.onDismiss = { [weak self] in self?.restoreCompactMap() }
+        expandedMap = host
+        mapPanel.removeFromSuperview()
+        host.view.addSubview(mapPanel)
+        mapPanel.translatesAutoresizingMaskIntoConstraints = false
+        let safe = host.view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            mapPanel.topAnchor.constraint(equalTo: safe.topAnchor),
+            mapPanel.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
+            mapPanel.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
+            mapPanel.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8)
+        ])
+        updateMapButton()
+        present(host, animated: true) { [weak self] in
+            self?.mapView.setCamera(camera, animated: false)
+            self?.scheduleLeanRefresh()
+        }
+    }
+
+    private func restoreCompactMap() {
+        let camera = mapView.camera
+        expandedMap = nil
+        mountCompactMap()
+        updateMapButton()
+        view.layoutIfNeeded()
+        mapView.setCamera(camera, animated: false)
+        scheduleLeanRefresh()
+    }
+
     private func makeRouteControls() -> UIView {
         timelineButton.setTitle("骑行时间线", for: .normal)
         timelineButton.setImage(UIImage(systemName: "clock.arrow.circlepath"), for: .normal)
@@ -283,7 +392,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         replaySlider.addTarget(self, action: #selector(showReplayPoint), for: .valueChanged)
         replaySlider.isHidden = replayPoints.count < 2
         replayLabel.isHidden = replayPoints.count < 2
-        replayLabel.text = "拖动进度条，查看该处速度与海拔"
+        replayLabel.text = hasTrackLean ? "拖动进度条，查看该处速度、海拔和倾角" : "拖动进度条，查看该处速度与海拔"
         replayLabel.numberOfLines = 0
         replayLabel.textAlignment = .center
         secondaryLabels.append(replayLabel)
@@ -448,6 +557,9 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         let coordinates = replayPoints.map(coordinate) + places.map { coordinate($0.1) }
         mapView.removeOverlays(mapView.overlays)
         mapView.removeAnnotations(mapView.annotations)
+        leanAnnotations.removeAll()
+        pendingRouteFit = nil
+        mapToolbar.isHidden = coordinates.isEmpty
         mapView.isHidden = coordinates.isEmpty
         mapHintLabel.isHidden = !coordinates.isEmpty
         navigateButton.isEnabled = !places.isEmpty
@@ -468,7 +580,57 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         }
         let minSpan = 200 * MKMapPointsPerMeterAtLatitude(coordinates[0].latitude)
         let fitted = bounds.insetBy(dx: -max(0, minSpan - bounds.width) / 2, dy: -max(0, minSpan - bounds.height) / 2)
-        mapView.setVisibleMapRect(fitted, edgePadding: UIEdgeInsets(top: 32, left: 30, bottom: 26, right: 30), animated: false)
+        pendingRouteFit = fitted
+        fitRouteIfReady()
+        scheduleLeanRefresh()
+    }
+
+    private func fitRouteIfReady() {
+        guard let rect = pendingRouteFit, mapView.bounds.width > 60, mapView.bounds.height > 58 else { return }
+        pendingRouteFit = nil
+        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 32, left: 30, bottom: 26, right: 30), animated: false)
+    }
+
+    @objc private func leanDisplayChanged() {
+        if leanSwitch.isOn { updateLeanAnnotations() }
+        else {
+            leanRefresh?.cancel()
+            mapView.removeAnnotations(Array(leanAnnotations.values))
+            leanAnnotations.removeAll()
+        }
+    }
+
+    private func scheduleLeanRefresh() {
+        guard leanSwitch.isOn else { return }
+        leanRefresh?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.updateLeanAnnotations() }
+        leanRefresh = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+    }
+
+    private func updateLeanAnnotations() {
+        guard leanSwitch.isOn, !mapView.isHidden, mapView.window != nil else { return }
+        let rect = mapView.visibleMapRect
+        guard rect.size.width > 0, rect.size.height > 0 else { return }
+        var grid = RideLeanMapGrid(width: Double(mapView.bounds.width), height: Double(mapView.bounds.height))
+        for (index, point) in replayPoints.enumerated() {
+            guard let lean = point.lean else { continue }
+            let position = MKMapPoint(coordinate(point))
+            let x = (position.x - rect.origin.x) / rect.size.width
+            let y = (position.y - rect.origin.y) / rect.size.height
+            grid.add(index: index, lean: lean, x: x, y: y)
+        }
+        let visible = Set(grid.indices)
+        for index in Array(leanAnnotations.keys) where !visible.contains(index) {
+            if let annotation = leanAnnotations.removeValue(forKey: index) { mapView.removeAnnotation(annotation) }
+        }
+        for index in visible where leanAnnotations[index] == nil {
+            let point = replayPoints[index]
+            guard let lean = point.lean else { continue }
+            let annotation = RideLeanMapAnnotation(coordinate: coordinate(point), label: lean.mapLabel)
+            leanAnnotations[index] = annotation
+            mapView.addAnnotation(annotation)
+        }
     }
 
     private func coordinate(_ point: TrackPoint) -> CLLocationCoordinate2D {
@@ -496,6 +658,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         if !mapView.annotations.contains(where: { $0 === replayPin }) { mapView.addAnnotation(replayPin) }
         let time = point.timestamp.formatted(date: .omitted, time: .standard)
         replayLabel.text = "\(time) · \(String(format: "%.0f", point.speed)) km/h · \(String(format: "%.0f", point.altitude)) m"
+        if let lean = point.lean { replayLabel.text = (replayLabel.text ?? "") + " · " + lean.mapLabel }
         replayLabel.isHidden = false
         let mapPoint = MKMapPoint(location)
         if recenter {
@@ -544,7 +707,19 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         return MKOverlayRenderer(overlay: overlay)
     }
 
+    func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+        scheduleLeanRefresh()
+    }
+
     func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+        if let lean = annotation as? RideLeanMapAnnotation {
+            let identifier = "RideLeanMapAnnotation"
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier: identifier) as? RideLeanMapBadge
+                ?? RideLeanMapBadge(annotation: lean, reuseIdentifier: identifier)
+            view.annotation = lean
+            view.setLabel(lean.label)
+            return view
+        }
         guard let point = annotation as? MKPointAnnotation else { return nil }
         let identifier = "RideEndpointAnnotation"
         let marker = mapView.dequeueReusableAnnotationView(withIdentifier: identifier) as? MKMarkerAnnotationView
@@ -670,7 +845,66 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         navigateButton.tintColor = theme.orange
         replaySlider.minimumTrackTintColor = theme.orange
         mapView.tintColor = theme.orange
+        leanSwitch.onTintColor = theme.orange
+        leanSwitchLabel.textColor = hasTrackLean ? theme.text : theme.secondaryText
+        mapHintLabel.textColor = theme.secondaryText
+        expandedMap?.view.backgroundColor = theme.background
+        updateMapButton()
         mapView.overlays.compactMap { mapView.renderer(for: $0) as? MKPolylineRenderer }
             .forEach { $0.strokeColor = theme.orange }
+    }
+}
+
+
+private final class RideExpandedMapHost: UIViewController {
+    var onDismiss: (() -> Void)?
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard isBeingDismissed || presentingViewController == nil else { return }
+        let handler = onDismiss
+        onDismiss = nil
+        handler?()
+    }
+}
+
+private final class RideLeanMapAnnotation: NSObject, MKAnnotation {
+    let coordinate: CLLocationCoordinate2D
+    let label: String
+
+    init(coordinate: CLLocationCoordinate2D, label: String) {
+        self.coordinate = coordinate
+        self.label = label
+    }
+}
+
+private final class RideLeanMapBadge: MKAnnotationView {
+    private let label = UILabel()
+
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = true
+        displayPriority = .defaultLow
+        collisionMode = .rectangle
+        centerOffset = CGPoint(x: 0, y: -17)
+        backgroundColor = .systemBackground
+        layer.cornerRadius = 7
+        label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        label.textAlignment = .center
+        label.textColor = .label
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func setLabel(_ text: String) {
+        label.text = text
+        accessibilityLabel = "轨迹倾角：\(text)"
+        let width = ceil(label.intrinsicContentSize.width) + 12
+        bounds = CGRect(x: 0, y: 0, width: width, height: 22)
+        label.frame = bounds
+        layer.borderWidth = 1
+        layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
     }
 }

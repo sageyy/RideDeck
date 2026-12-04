@@ -36,6 +36,8 @@ struct RideRouteSmoke {
         let old = try JSONDecoder().decode(RideRecord.self, from: oldData)
         precondition(old.markers == nil && old.track[0].segmentStart == nil)
         precondition(old.elevationLoss == nil && old.track[0].altitudeValid == nil)
+        precondition(old.track.allSatisfy { $0.lean == nil }, "旧版不应被补填倾角")
+        checkLeanMap()
         var totals = RideElevationTotals()
         totals.observe(120); totals.observe(140); totals.observe(130)
         totals.breakSegment()
@@ -50,6 +52,8 @@ struct RideRouteSmoke {
         heights[3].altitude = 480
         heights[4].altitude = 470
         heights[5].altitude = 500
+        heights[0].lean = TrackLean(degrees: -24)
+        heights[1].lean = TrackLean(degrees: 10, referenceOnly: true)
         record.track = heights
         precondition(record.descent?.meters == 20 && record.descent?.estimated == true, "旧记录只能由有效的连续轨迹估算下降")
         record.elevationLoss = 45
@@ -63,6 +67,8 @@ struct RideRouteSmoke {
         let draft = RideDraftFile(url: directory.appendingPathComponent("draft.json"))
         try draft.write(record)
         precondition(draft.load() == record)
+        precondition(draft.load()?.track[0].lean?.mapLabel == "左 24°")
+        precondition(draft.load()?.track[1].lean?.mapLabel == "参考 10°")
         record.distance = 13
         try draft.write(record)
         precondition(draft.load() == record, "草稿更新后必须沿用同一条记录 ID")
@@ -86,4 +92,26 @@ struct RideRouteSmoke {
         precondition(care.load(b).latestOdometer == nil)
         print("骑行草稿、海拔变化、停留、GPX 隐私与分车手账测试通过")
     }
+
+    private static func checkLeanMap() {
+        let left = TrackLean.fromMotion(magnitude: 32, signed: -32.2, secondsApart: -0.1)
+        let right = TrackLean.fromMotion(magnitude: 15, signed: 15.4, secondsApart: 0)
+        let reference = TrackLean.fromMotion(magnitude: 15, signed: nil, secondsApart: 0)
+        precondition(left?.mapLabel == "左 32°" && right?.mapLabel == "右 15°" && reference?.mapLabel == "参考 15°")
+        precondition(TrackLean.fromMotion(magnitude: 12, signed: nil, secondsApart: 2) == nil)
+        precondition(TrackLean.fromMotion(magnitude: 12, signed: nil, secondsApart: -2) == nil)
+        precondition(TrackLean.fromMotion(magnitude: .nan, signed: nil, secondsApart: 0) == nil)
+        precondition(TrackLean.fromMotion(magnitude: 0, signed: 0, secondsApart: 0)?.mapLabel == "0°")
+        var grid = RideLeanMapGrid(width: 416, height: 320)
+        grid.add(index: 1, lean: reference!, x: 0.1, y: 0.1)
+        grid.add(index: 2, lean: right!, x: 0.1, y: 0.1)
+        grid.add(index: 3, lean: left!, x: 0.92, y: 0.99)
+        grid.add(index: 4, lean: left!, x: 0.1, y: 1.01)
+        precondition(grid.indices == [2, 3], "去除屏外和同格较弱标签；同值优先显示已校准读数")
+        for i in 0...1000 {
+            grid.add(index: i + 5, lean: left!, x: Double(i % 37) / 36, y: Double(i % 23) / 22)
+        }
+        precondition(grid.indices.count <= 16, "长路线只显示固定数量的标签")
+    }
+
 }

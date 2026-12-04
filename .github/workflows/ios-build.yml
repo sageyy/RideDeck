@@ -70,7 +70,7 @@ jobs:
             RideDeck/Services/CarPlayCore/Core/Localization.swift Tools/InstrumentProtocolSmoke.swift -o /tmp/ridedeck-instrument-smoke
           /tmp/ridedeck-instrument-smoke
 
-      - name: 测试骑行草稿、GPX 隐私和车辆手账
+      - name: 测试骑行草稿、地图倾角、GPX 隐私和车辆手账
         run: |
           xcrun swiftc RideDeck/Models/Models.swift RideDeck/Services/RideRoute.swift RideDeck/Services/VehicleCareStore.swift \
             RideDeck/Services/CarPlayCore/CarPlayControls.swift RideDeck/Services/CarPlayCore/Core/Localization.swift \
@@ -119,15 +119,20 @@ jobs:
           zip -qr RideDeck-unsigned.ipa Payload
           ls -lh RideDeck-unsigned.ipa
 
-      - name: 上传编译产物
+      - name: 上传未签名 IPA
         uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: ridedeck-build
-          path: |
-            build.log
-            RideDeck-unsigned.ipa
-          if-no-files-found: warn
+          path: RideDeck-unsigned.ipa
+          if-no-files-found: error
+
+      - name: 保留失败时的编译日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ridedeck-build-log
+          path: build.log
+          if-no-files-found: ignore
 
   publish:
     name: 发布 GitHub Release

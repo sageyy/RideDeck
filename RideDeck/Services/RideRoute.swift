@@ -100,6 +100,37 @@ enum RideRoute {
     }
 }
 
+/// Bounded display-only grid. Keep the most pronounced lean per visible cell.
+/// Does not thin or mutate the saved track.
+struct RideLeanMapGrid {
+    private struct Entry {
+        let index: Int
+        let lean: TrackLean
+    }
+
+    private let columns: Int
+    private let rows: Int
+    private var cells: [Int: Entry] = [:]
+
+    init(width: Double, height: Double) {
+        columns = Int(min(6, max(1, width / 104)))
+        rows = Int(min(6, max(1, height / 80)))
+    }
+
+    mutating func add(index: Int, lean: TrackLean, x: Double, y: Double) {
+        guard (0...1).contains(x), (0...1).contains(y) else { return }
+        let key = min(rows - 1, Int(y * Double(rows))) * columns + min(columns - 1, Int(x * Double(columns)))
+        if let previous = cells[key] {
+            if previous.lean.degrees.magnitude > lean.degrees.magnitude { return }
+            if previous.lean.degrees.magnitude == lean.degrees.magnitude,
+               previous.lean.referenceOnly != true || lean.referenceOnly == true { return }
+        }
+        cells[key] = Entry(index: index, lean: lean)
+    }
+
+    var indices: [Int] { cells.values.map(\.index).sorted() }
+}
+
 /// 只累计同一段连续有效的海拔变化；不要把暂停、中断和丢失的海拔当成爬升或下降。
 struct RideElevationTotals {
     private(set) var gain: Double
