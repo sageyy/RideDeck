@@ -24,6 +24,15 @@ struct RideRouteSmoke {
         precondition(text.components(separatedBy: "<trkseg>").count == 4 && !text.contains("<time>"))
         precondition(RideRoute.gpx(RideRoute.segments(Array(track.prefix(2)), maskingEnds: true)) == nil)
         precondition(RideRoute.distance(point(179.999, 0), point(-179.999, 0)) < 300)
+        let sampledTrack = stride(from: 0, through: 10, by: 1).map { point(120 + 0.01 * Double($0), Double($0)) }
+        let sampled = RideRoute.waypoints(from: sampledTrack, limit: 3)
+        precondition(sampled.count == 3, "外部地图途经点应按上限采样")
+        precondition(abs(sampled[0].longitude - 120.03) < 0.000001 &&
+                     abs(sampled[1].longitude - 120.05) < 0.000001 &&
+                     abs(sampled[2].longitude - 120.07) < 0.000001,
+                     "途经点应按累计距离均匀分布且不含首尾")
+        precondition(RideRoute.waypoints(from: Array(track.prefix(4)), limit: 8).count == 2)
+        precondition(RideRoute.waypoints(from: [], limit: 3).isEmpty)
         let stationary = stride(from: 0, through: 72, by: 2).map { point(120, Double($0), speed: 0) }
         let stops = RideRoute.stops(in: RideRoute.segments(stationary))
         precondition(stops.first?.duration == 72)
@@ -91,7 +100,7 @@ struct RideRouteSmoke {
         precondition(care.load(a).oilRemainingKm == 600)
         precondition(care.load(a).recentFuelConsumption == 2.5)
         precondition(care.load(b).latestOdometer == nil)
-        print("骑行草稿、海拔变化、停留、GPX 隐私与分车手账测试通过")
+        print("骑行草稿、海拔变化、停留、GPX 隐私、途经点采样与分车手账测试通过")
     }
 
     private static func checkDelayedGPSLean() {

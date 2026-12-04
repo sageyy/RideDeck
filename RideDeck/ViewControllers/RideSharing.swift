@@ -47,6 +47,40 @@ enum RideSharing {
         }
     }
 
+    /// 高德公开 URI 不支持导入任意折线；用途经点让高德规划一条接近原始轨迹的骑行路线。
+    static func openInAmap(record: RideRecord, from host: UIViewController) {
+        guard let points = RideRoute.segments(record.track).filter({ $0.count >= 2 })
+                .max(by: { $0.count < $1.count }) else {
+            notice("这次骑行没有可分享的 GPS 轨迹。", on: host)
+            return
+        }
+        let start = points[0], end = points[points.count - 1]
+        let via = RideRoute.waypoints(from: points, limit: 12)
+        let locale = Locale(identifier: "en_US_POSIX")
+        func coordinate(_ value: Double) -> String { String(format: "%.6f", locale: locale, value) }
+
+        var query: [String: String] = [
+            "sourceApplication": "RideDeck",
+            "slat": coordinate(start.latitude), "slon": coordinate(start.longitude), "sname": "起点",
+            "dlat": coordinate(end.latitude), "dlon": coordinate(end.longitude), "dname": "终点",
+            "dev": "1", "t": "3", "rideType": "bike", "m": "0"
+        ]
+        if !via.isEmpty {
+            query["vian"] = "\(via.count)"
+            query["vialons"] = via.map { coordinate($0.longitude) }.joined(separator: "|")
+            query["vialats"] = via.map { coordinate($0.latitude) }.joined(separator: "|")
+            query["vianames"] = Array(repeating: "", count: via.count).joined(separator: "|")
+        }
+
+        var components = URLComponents(string: "iosamap://path")
+        components?.queryItems = query.keys.sorted().map { URLQueryItem(name: $0, value: query[$0]) }
+        guard let url = components?.url else { return }
+        UIApplication.shared.open(url, options: [:]) { opened in
+            guard !opened else { return }
+            notice("无法打开高德地图，请确认已安装或改用 GPX 分享。", on: host)
+        }
+    }
+
     static func share(_ items: [Any], from host: UIViewController, anchor: UIView, cleanup: URL? = nil) {
         let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
         if let cleanup {

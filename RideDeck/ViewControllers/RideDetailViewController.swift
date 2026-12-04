@@ -792,7 +792,9 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     }
 
     @objc private func shareData(_ sender: UIButton) {
-        let alert = UIAlertController(title: "分享骑行", message: "其他 App 需支持 GPX 才能导入整条线路。", preferredStyle: .actionSheet)
+        let alert = UIAlertController(title: "分享骑行",
+                                      message: "可导出 GPX、分享图片，或在高德里用采样途经点查看近似线路。",
+                                      preferredStyle: .actionSheet)
         for (title, format) in [("导出 GPX 线路", RideSharing.Format.gpx), ("分享线路图片", .picture)] {
             let action = UIAlertAction(title: title, style: .default) { [weak self, weak sender] _ in
                 guard let self, let sender else { return }
@@ -801,6 +803,12 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
             action.isEnabled = RideRoute.segments(record.track).contains { $0.count >= 2 }
             alert.addAction(action)
         }
+        let amapAction = UIAlertAction(title: "在高德地图显示线路", style: .default) { [weak self] _ in
+            guard let self else { return }
+            RideSharing.openInAmap(record: self.record, from: self)
+        }
+        amapAction.isEnabled = RideRoute.segments(record.track).contains { $0.count >= 2 }
+        alert.addAction(amapAction)
         alert.addAction(UIAlertAction(title: "分享数据摘要", style: .default) { [weak self, weak sender] _ in
             guard let self, let sender else { return }
             self.shareText(from: sender)

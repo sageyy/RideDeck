@@ -45,6 +45,40 @@ enum RideRoute {
         return 12_742_000 * asin(sqrt(min(1, max(0, h))))
     }
 
+    /// 为外部地图的途经点参数采样：按累计距离均匀取点，不跨无效点或记录首尾。
+    static func waypoints(from track: [TrackPoint], limit: Int) -> [TrackPoint] {
+        guard limit > 0 else { return [] }
+        let valid = track.filter(isValid)
+        guard valid.count > 2 else { return [] }
+        let interior = Array(valid.dropFirst().dropLast())
+        guard !interior.isEmpty else { return [] }
+        if interior.count <= limit { return interior }
+
+        var cumulative = [0.0]
+        var total = 0.0
+        for index in 1..<interior.count {
+            total += distance(interior[index - 1], interior[index])
+            cumulative.append(total)
+        }
+        guard total > 0 else { return Array(interior.prefix(limit)) }
+
+        var result: [TrackPoint] = []
+        var lastIndex = -1
+        for step in 1...limit {
+            let target = total * Double(step) / Double(limit + 1)
+            var low = 0, high = interior.count - 1
+            while low < high {
+                let middle = (low + high) / 2
+                if cumulative[middle] < target { low = middle + 1 } else { high = middle }
+            }
+            let index = max(lastIndex + 1, low)
+            guard index < interior.count else { break }
+            result.append(interior[index])
+            lastIndex = index
+        }
+        return result
+    }
+
     /// 标准 WGS84 GPX 1.1；不包含车辆、标记、速度或采样时间等隐私数据。
     static func gpx(_ segments: [[TrackPoint]]) -> Data? {
         let route = segments.filter { $0.count >= 2 }
