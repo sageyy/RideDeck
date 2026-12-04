@@ -33,7 +33,16 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let silhouette = BikeSilhouetteView()
     private let bikeImageView = UIImageView()
     private static let lineArtStageHeight: CGFloat = 150
-    private static let photoStageHeight: CGFloat = 280
+    private static let photoStageMaxHeight: CGFloat = 280
+    private static let stageHorizontalInset: CGFloat = 72
+
+    /// 卡片内容区宽度 = 屏幕宽度 - 页面左右 16pt - 卡片左右 20pt。
+    /// 小屏按可用宽度收敛，避免固定高度造成过多留白；大屏保留 280pt 上限。
+    private var adaptivePhotoStageHeight: CGFloat {
+        let screenWidth = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
+        return min(Self.photoStageMaxHeight,
+                   max(Self.lineArtStageHeight, screenWidth - Self.stageHorizontalInset))
+    }
 
     private let weather = HomeWeatherService()
     private let weatherRow = UIStackView()
@@ -147,6 +156,10 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         dashLayer.frame = castPreview.bounds
         dashLayer.path = UIBezierPath(roundedRect: castPreview.bounds,
                                       cornerRadius: Theme.mediumRadius).cgPath
+        if !bikeImageView.isHidden {
+            let height = adaptivePhotoStageHeight
+            if bikeStageHeight.constant != height { bikeStageHeight.constant = height }
+        }
     }
 
     deinit {
@@ -697,8 +710,8 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         refreshToday(vehicleID: vehicle.id)
 
         if let image = RideStore.shared.vehicleThumbnail(for: vehicle.imageFileName, maxPixelSize: 1200) {
-            // 自定义图片多为方图，150pt 舞台会把它压得太小；按参考图放大到可用高度。
-            bikeStageHeight.constant = Self.photoStageHeight
+            // 自定义图片多为方图，150pt 舞台会把它压得太小；按屏幕可用宽度放大。
+            bikeStageHeight.constant = adaptivePhotoStageHeight
             bikeImageView.image = image
             bikeImageView.isHidden = false
             silhouette.isHidden = true
