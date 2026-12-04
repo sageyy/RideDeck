@@ -29,3 +29,5 @@ private.x963
 *.provisionprofile
 RideDeck/BundledIdentity/
 **/IdentityImport/
+# Local test identities for importing into the app - never commit this folder
+MFi/
