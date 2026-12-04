@@ -14,13 +14,13 @@
 <details>
 <summary>开发者：在本机生成个人测试包</summary>
 
-把自己有权使用的三份身份文件放到仓库根目录的 `MFi/`，从 [GitHub Actions](https://github.com/sageyy/RideDeck/actions/workflows/ios-build.yml) 下载新版 `ridedeck-build`，解出 `RideDeck-unsigned.ipa`。在仓库根目录运行：
+把自己有权使用的三份身份文件放到仓库根目录的 `MFi/`。从 [GitHub Actions](https://github.com/sageyy/RideDeck/actions/workflows/ios-build.yml) 下载 `ridedeck-build.zip`，在 Windows 上将 ZIP 拖到仓库根目录的 `生成个人测试包.cmd` 上，无需解压。也可以在仓库根目录运行：
 
 ```powershell
-python Tools/make_personal_ipa.py 路径/到/RideDeck-unsigned.ipa
+python Tools/make_personal_ipa.py "路径/到/ridedeck-build.zip"
 ```
 
-输出在 `build/private/RideDeck-personal-unsigned.ipa`。可用全能签等工具签名安装；签名不会提供配件身份。这个测试包含私钥，仅供自己测试，不要提交、分享或上传到 Actions / Releases。公开发布始终使用未添加身份的原始 IPA。
+也支持把已解压的 `RideDeck-unsigned.ipa` 作为输入。输出在 `build/private/RideDeck-personal-unsigned.ipa`。可用全能签等工具签名安装；签名不会提供配件身份。这个测试包含私钥，仅供自己测试，不要提交、分享或上传到 Actions / Releases。公开发布始终使用未添加身份的原始 IPA。
 
 </details>
 

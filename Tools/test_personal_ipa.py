@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile, ZipInfo
 
-from make_personal_ipa import APP, FILES, make_personal_ipa
+from make_personal_ipa import ACTIONS_IPA, APP, FILES, make_personal_ipa
 
 
 class PersonalIPATests(unittest.TestCase):
@@ -34,6 +34,27 @@ class PersonalIPATests(unittest.TestCase):
             self.assertEqual(archive.getinfo(APP + "RideDeck").external_attr >> 16, 0o100755)
             for filename in FILES:
                 self.assertEqual(archive.read(APP + filename), b"placeholder")
+
+    def test_accepts_actions_archive_without_extracting_other_entries(self):
+        source = self.root / "ridedeck-build.zip"
+        with ZipFile(source, "w") as archive:
+            archive.write(self.original, ACTIONS_IPA)
+            archive.writestr("../not-extracted.txt", b"ignore other entries")
+        original_bytes = source.read_bytes()
+        make_personal_ipa(source, self.identities, self.personal)
+        self.assertEqual(source.read_bytes(), original_bytes)
+        self.assertFalse((self.root / "not-extracted.txt").exists())
+        with ZipFile(self.personal) as archive:
+            self.assertIsNone(archive.testzip())
+            self.assertEqual(archive.read(APP + FILES[-1]), b"placeholder")
+
+    def test_invalid_actions_archive_does_not_create_a_package(self):
+        source = self.root / "invalid.zip"
+        with ZipFile(source, "w") as archive:
+            archive.write(self.original, "nested/" + ACTIONS_IPA)
+        with self.assertRaisesRegex(ValueError, ACTIONS_IPA):
+            make_personal_ipa(source, self.identities, self.personal)
+        self.assertFalse(self.personal.exists())
 
     def test_missing_file_never_creates_a_package(self):
         (self.identities / FILES[0]).unlink()
