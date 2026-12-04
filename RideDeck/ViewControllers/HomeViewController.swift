@@ -29,8 +29,11 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
     private let bikeNameLabel = UIView.rd_label("", size: 17, weight: .heavy)
     private let switchButton = UIButton(type: .custom)
     private let bikeStage = UIView()
+    private var bikeStageHeight: NSLayoutConstraint!
     private let silhouette = BikeSilhouetteView()
     private let bikeImageView = UIImageView()
+    private static let lineArtStageHeight: CGFloat = 150
+    private static let photoStageHeight: CGFloat = 280
 
     private let weather = HomeWeatherService()
     private let weatherRow = UIStackView()
@@ -266,8 +269,9 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         bikeImageView.layer.cornerRadius = Theme.smallRadius
         bikeStage.addSubview(silhouette)
         bikeStage.addSubview(bikeImageView)
+        bikeStageHeight = bikeStage.heightAnchor.constraint(equalToConstant: Self.lineArtStageHeight)
         NSLayoutConstraint.activate([
-            bikeStage.heightAnchor.constraint(equalToConstant: 150),
+            bikeStageHeight,
             silhouette.leadingAnchor.constraint(equalTo: bikeStage.leadingAnchor),
             silhouette.trailingAnchor.constraint(equalTo: bikeStage.trailingAnchor),
             silhouette.topAnchor.constraint(equalTo: bikeStage.topAnchor),
@@ -693,10 +697,13 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         refreshToday(vehicleID: vehicle.id)
 
         if let image = RideStore.shared.vehicleThumbnail(for: vehicle.imageFileName, maxPixelSize: 1200) {
+            // 自定义图片多为方图，150pt 舞台会把它压得太小；按参考图放大到可用高度。
+            bikeStageHeight.constant = Self.photoStageHeight
             bikeImageView.image = image
             bikeImageView.isHidden = false
             silhouette.isHidden = true
         } else {
+            bikeStageHeight.constant = Self.lineArtStageHeight
             bikeImageView.image = nil
             bikeImageView.isHidden = true
             silhouette.isHidden = false
