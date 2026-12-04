@@ -30,14 +30,14 @@ struct AccessoryIdentityImportSmoke {
             _ = try AccessoryIdentityImportFiles(selectedURLs: [doubled, leaf, key])
         }
         try expect(.missingFiles(["certificate.p7b", "leaf.cer", "private.x963"])) {
-            try AccessoryIdentityImportFiles.importStaged(at: directory.appendingPathComponent("missing")) { _ in
+            try AccessoryIdentityImportFiles.importStaged(at: directory.appendingPathComponent("missing")) { _ -> Void in
                 preconditionFailure("Cannot import a missing directory")
             }
         }
 
         for url in [doubled, other, leaf, key] { try payload.write(to: url) }
         try expect(.missingFiles(["certificate.p7b"])) {
-            try AccessoryIdentityImportFiles.importStaged(at: directory) { _ in
+            try AccessoryIdentityImportFiles.importStaged(at: directory) { _ -> Void in
                 preconditionFailure("Must check missing files before saving")
             }
         }
@@ -52,7 +52,7 @@ struct AccessoryIdentityImportSmoke {
         } catch SaveFailure.invalidIdentity {}
         for url in [chain, leaf, key] { precondition(fm.fileExists(atPath: url.path)) }
 
-        let saved = try AccessoryIdentityImportFiles.importStaged(at: directory) { _ in true }
+        let saved = try AccessoryIdentityImportFiles.importStaged(at: directory) { _ -> Void in true }
         precondition(saved)
         for url in [chain, leaf, key] { precondition(!fm.fileExists(atPath: url.path)) }
         for url in [doubled, other] { precondition(fm.fileExists(atPath: url.path)) }
