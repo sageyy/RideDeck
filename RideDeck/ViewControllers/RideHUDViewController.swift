@@ -573,7 +573,10 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             return
         }
         for (index, segment) in segments.enumerated() {
-            let coordinates = segment.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+            let coordinates = segment.map { point -> CLLocationCoordinate2D in
+                let display = RideRoute.gcj02(latitude: point.latitude, longitude: point.longitude)
+                return CLLocationCoordinate2D(latitude: display.latitude, longitude: display.longitude)
+            }
             var offset = 0
             while coordinates.count - offset > trackSegmentLimit {
                 addTrackOverlay(Array(coordinates[offset..<offset + trackSegmentLimit]))
@@ -606,7 +609,8 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             lastPlottedPoint = trackPoint
             return
         }
-        let coordinate = CLLocationCoordinate2D(latitude: trackPoint.latitude, longitude: trackPoint.longitude)
+        let display = RideRoute.gcj02(latitude: trackPoint.latitude, longitude: trackPoint.longitude)
+        let coordinate = CLLocationCoordinate2D(latitude: display.latitude, longitude: display.longitude)
         if startsSegment {
             currentTrackSegment.removeAll()
             currentTrackOverlay = nil
@@ -692,7 +696,9 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private func placeMapCamera(near coordinate: CLLocationCoordinate2D) {
         guard !placedMapCamera, CLLocationCoordinate2DIsValid(coordinate) else { return }
         placedMapCamera = true
-        mapView.setRegion(MKCoordinateRegion(center: coordinate, latitudinalMeters: 700, longitudinalMeters: 700), animated: false)
+        let display = RideRoute.gcj02(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        let center = CLLocationCoordinate2D(latitude: display.latitude, longitude: display.longitude)
+        mapView.setRegion(MKCoordinateRegion(center: center, latitudinalMeters: 700, longitudinalMeters: 700), animated: false)
         mapView.setUserTrackingMode(.follow, animated: false)
     }
 

@@ -57,19 +57,24 @@ enum RideSharing {
         let start = points[0], end = points[points.count - 1]
         let via = RideRoute.waypoints(from: points, limit: 12)
         let locale = Locale(identifier: "en_US_POSIX")
-        func coordinate(_ value: Double) -> String { String(format: "%.6f", locale: locale, value) }
+        func formatted(_ value: Double) -> String { String(format: "%.6f", locale: locale, value) }
+        func display(_ point: TrackPoint) -> (latitude: Double, longitude: Double) {
+            RideRoute.gcj02(latitude: point.latitude, longitude: point.longitude)
+        }
+        let startGCJ = display(start), endGCJ = display(end)
+        let viaGCJ = via.map(display)
 
         var query: [String: String] = [
             "sourceApplication": "RideDeck",
-            "slat": coordinate(start.latitude), "slon": coordinate(start.longitude), "sname": "起点",
-            "dlat": coordinate(end.latitude), "dlon": coordinate(end.longitude), "dname": "终点",
-            "dev": "1", "t": "3", "rideType": "bike", "m": "0"
+            "slat": formatted(startGCJ.latitude), "slon": formatted(startGCJ.longitude), "sname": "起点",
+            "dlat": formatted(endGCJ.latitude), "dlon": formatted(endGCJ.longitude), "dname": "终点",
+            "dev": "0", "t": "0", "m": "0"
         ]
-        if !via.isEmpty {
-            query["vian"] = "\(via.count)"
-            query["vialons"] = via.map { coordinate($0.longitude) }.joined(separator: "|")
-            query["vialats"] = via.map { coordinate($0.latitude) }.joined(separator: "|")
-            query["vianames"] = Array(repeating: "", count: via.count).joined(separator: "|")
+        if !viaGCJ.isEmpty {
+            query["vian"] = "\(viaGCJ.count)"
+            query["vialons"] = viaGCJ.map { formatted($0.longitude) }.joined(separator: "|")
+            query["vialats"] = viaGCJ.map { formatted($0.latitude) }.joined(separator: "|")
+            query["vianames"] = Array(repeating: "", count: viaGCJ.count).joined(separator: "|")
         }
 
         var components = URLComponents(string: "iosamap://path")
@@ -95,7 +100,8 @@ enum RideSharing {
         guard RideRoute.isValid(point) else { return }
         let alert = UIAlertController(title: name, message: "其他地图 App 会重新规划到这个点，不会沿原骑行线路导航。", preferredStyle: .actionSheet)
         alert.addAction(UIAlertAction(title: "苹果地图", style: .default) { _ in
-            let coordinate = CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)
+            let display = RideRoute.gcj02(latitude: point.latitude, longitude: point.longitude)
+            let coordinate = CLLocationCoordinate2D(latitude: display.latitude, longitude: display.longitude)
             let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
             item.name = name
             item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])

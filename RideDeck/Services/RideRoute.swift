@@ -45,6 +45,37 @@ enum RideRoute {
         return 12_742_000 * asin(sqrt(min(1, max(0, h))))
     }
 
+    /// CoreLocation 记录的是 WGS84；国内地图底图使用 GCJ-02，显示前必须转换。
+    /// 存储、GPX 导出仍保留原始 WGS84，避免改变骑行记录。
+    static func gcj02(latitude: Double, longitude: Double) -> (latitude: Double, longitude: Double) {
+        guard (1...54).contains(latitude), (73...135).contains(longitude) else { return (latitude, longitude) }
+        let x = longitude - 105.0, y = latitude - 35.0
+        let a = 6_378_245.0, ee = 0.00669342162296594323
+        let radians = latitude / 180.0 * Double.pi
+        var magic = sin(radians)
+        magic = 1 - ee * magic * magic
+        let sqrtMagic = sqrt(magic)
+        let dLat = transformedLatitude(x, y) * 180.0 / ((a * (1 - ee)) / (magic * sqrtMagic) * Double.pi)
+        let dLon = transformedLongitude(x, y) * 180.0 / (a / sqrtMagic * cos(radians) * Double.pi)
+        return (latitude + dLat, longitude + dLon)
+    }
+
+    private static func transformedLatitude(_ x: Double, _ y: Double) -> Double {
+        var value = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * sqrt(abs(x))
+        value += (20 * sin(6 * x * Double.pi) + 20 * sin(2 * x * Double.pi)) * 2 / 3
+        value += (20 * sin(y * Double.pi) + 40 * sin(y / 3 * Double.pi)) * 2 / 3
+        value += (160 * sin(y / 12 * Double.pi) + 320 * sin(y * Double.pi / 30)) * 2 / 3
+        return value
+    }
+
+    private static func transformedLongitude(_ x: Double, _ y: Double) -> Double {
+        var value = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * sqrt(abs(x))
+        value += (20 * sin(6 * x * Double.pi) + 20 * sin(2 * x * Double.pi)) * 2 / 3
+        value += (20 * sin(x * Double.pi) + 40 * sin(x / 3 * Double.pi)) * 2 / 3
+        value += (150 * sin(x / 12 * Double.pi) + 300 * sin(x / 30 * Double.pi)) * 2 / 3
+        return value
+    }
+
     /// 为外部地图的途经点参数采样：按累计距离均匀取点，不跨无效点或记录首尾。
     static func waypoints(from track: [TrackPoint], limit: Int) -> [TrackPoint] {
         guard limit > 0 else { return [] }

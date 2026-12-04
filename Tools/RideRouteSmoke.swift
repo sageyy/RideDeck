@@ -33,6 +33,12 @@ struct RideRouteSmoke {
                      "途经点应按累计距离均匀分布且不含首尾")
         precondition(RideRoute.waypoints(from: Array(track.prefix(4)), limit: 8).count == 2)
         precondition(RideRoute.waypoints(from: [], limit: 3).isEmpty)
+        let beijing = RideRoute.gcj02(latitude: 39.9042, longitude: 116.4074)
+        precondition(abs(beijing.latitude - 39.9056) < 0.0005 && abs(beijing.longitude - 116.4136) < 0.0005,
+                     "国内地图显示需要 WGS84 转 GCJ-02")
+        let overseas = RideRoute.gcj02(latitude: 35.6895, longitude: 139.6917)
+        precondition(overseas.latitude == 35.6895 && overseas.longitude == 139.6917,
+                     "境外坐标不做纠偏")
         let stationary = stride(from: 0, through: 72, by: 2).map { point(120, Double($0), speed: 0) }
         let stops = RideRoute.stops(in: RideRoute.segments(stationary))
         precondition(stops.first?.duration == 72)
@@ -100,7 +106,7 @@ struct RideRouteSmoke {
         precondition(care.load(a).oilRemainingKm == 600)
         precondition(care.load(a).recentFuelConsumption == 2.5)
         precondition(care.load(b).latestOdometer == nil)
-        print("骑行草稿、海拔变化、停留、GPX 隐私、途经点采样与分车手账测试通过")
+        print("骑行草稿、海拔变化、停留、GPX 隐私、途经点采样、显示坐标纠偏与分车手账测试通过")
     }
 
     private static func checkDelayedGPSLean() {

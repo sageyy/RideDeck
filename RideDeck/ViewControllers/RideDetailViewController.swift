@@ -681,7 +681,8 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     }
 
     private func coordinate(_ point: TrackPoint) -> CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)
+        let display = RideRoute.gcj02(latitude: point.latitude, longitude: point.longitude)
+        return CLLocationCoordinate2D(latitude: display.latitude, longitude: display.longitude)
     }
 
     private func destinations() -> [(String, TrackPoint)] {

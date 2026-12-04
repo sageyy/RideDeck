@@ -89,7 +89,8 @@ enum RideRouteMap {
     }
 
     private static func coordinate(_ point: TrackPoint) -> CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: min(85, max(-85, point.latitude)), longitude: point.longitude)
+        let display = RideRoute.gcj02(latitude: point.latitude, longitude: point.longitude)
+        return CLLocationCoordinate2D(latitude: min(85, max(-85, display.latitude)), longitude: display.longitude)
     }
 }
 
