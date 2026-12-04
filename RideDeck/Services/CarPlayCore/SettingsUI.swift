@@ -160,6 +160,9 @@ struct SettingsRow {
     }
     static func view(_ view: UIView) -> Self { SettingsRow(title: "", kind: .view(view)) }
     static func info(_ title: String, _ value: String) -> Self { SettingsRow(title: title, detail: { value }, kind: .info) }
+    static func info(_ title: String, detail: @escaping () -> String?) -> Self {
+        SettingsRow(title: title, detail: detail, kind: .info)
+    }
 
     static func guide(_ title: String, icon: (String, UIColor), _ description: String) -> Self {
         SettingsRow(title: title, icon: icon, kind: .info, subtitle: { description })

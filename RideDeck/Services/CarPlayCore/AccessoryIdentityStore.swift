@@ -1,6 +1,21 @@
 import Foundation
 import Security
 
+/// 当前实际生效的 MFi 身份来源，和 CarPlay 启动时的加载优先级一致。
+enum AccessoryIdentitySource: Equatable {
+    case custom, bundled, unavailable
+
+    var title: String {
+        switch self {
+        case .custom: return "用户导入身份"
+        case .bundled: return "App 内置身份"
+        case .unavailable: return "未就绪"
+        }
+    }
+
+    var isReady: Bool { self != .unavailable }
+}
+
 /// Imports a local test identity once, then keeps it in this device's Keychain.
 /// It makes a best-effort attempt to remove the raw private-key staging file.
 enum AccessoryIdentityStore {
@@ -30,6 +45,13 @@ enum AccessoryIdentityStore {
         var keyData = try readBounded(keyURL)
         defer { keyData.resetBytes(in: 0..<keyData.count) }
         return try AccessoryIdentity(certificateChain: chain, leafCertificate: leaf, privateKeyX963: keyData)
+    }
+
+    /// 用户导入身份优先；不可用时退回 App 内置身份，与 CarPlayService 的加载顺序一致。
+    static var activeSource: AccessoryIdentitySource {
+        if (try? load()) != nil { return .custom }
+        if (try? loadFromBundle()) != nil { return .bundled }
+        return .unavailable
     }
 
     static func importFromDocuments() throws -> AccessoryIdentity {

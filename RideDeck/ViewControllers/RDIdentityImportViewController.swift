@@ -47,23 +47,32 @@ final class RDIdentityImportViewController: RDSettingsPageHost, UIDocumentPicker
     private func statusRow() -> SettingsRow {
         switch status {
         case .idle:
-            let custom = (try? AccessoryIdentityStore.load()) != nil
-            let title = custom ? "当前使用自定义 MFi 身份"
-                : identityReady ? "当前使用 App 内置 MFi 身份" : "MFi 身份不可用"
-            let message = custom
-                ? "可导入新文件覆盖；不想用时点下方“恢复 App 内置身份”。"
-                : identityReady
-                    ? "可回主页点“一键启动”。也可以导入自己的身份覆盖内置身份。"
-                    : "CarPlay 需要配件身份，请导入你有权使用的三份文件。仅使用骑行记录无需导入。"
-            return .guide(title, icon: (identityReady ? "checkmark.circle.fill" : "key", identityReady ? .systemGreen : .systemGray), message)
+            let source = AccessoryIdentityStore.activeSource
+            let title: String
+            let message: String
+            switch source {
+            case .custom:
+                title = "当前使用用户导入的 MFi 身份"
+                message = "可导入新文件覆盖；不想用时点下方“恢复 App 内置身份”。"
+            case .bundled:
+                title = "当前使用 App 内置 MFi 身份"
+                message = "可回主页点“一键启动”。也可以导入自己的身份覆盖内置身份。"
+            case .unavailable:
+                title = "MFi 身份不可用"
+                message = "CarPlay 需要配件身份，请导入你有权使用的三份文件。仅使用骑行记录无需导入。"
+            }
+            let ready = source.isReady
+            return .guide(title, icon: (ready ? "checkmark.circle.fill" : "key", ready ? .systemGreen : .systemGray), message)
         case .picking:
             return .guide("等待文件选择", icon: ("doc", .systemBlue), "如果已返回但没有开始导入，请用下方的备用导入。")
         case .importing:
             return .guide("正在导入", icon: ("hourglass", .systemBlue), "正在读取并校验文件，请稍候。")
         case .imported:
-            return .guide("导入成功", icon: ("checkmark.circle.fill", .systemGreen), "MFi 身份已保存到本机钥匙串并优先使用。回主页点“一键启动”；随时可点下方“恢复 App 内置身份”。")
+            let source = AccessoryIdentityStore.activeSource.title
+            return .guide("导入成功", icon: ("checkmark.circle.fill", .systemGreen), "当前使用\(source)。MFi 身份已保存到本机钥匙串并优先使用。回主页点“一键启动”；随时可点下方“恢复 App 内置身份”。")
         case .failed(let message):
-            return .guide("导入失败", icon: ("exclamationmark.circle.fill", .systemOrange), message + "\n\n原文件未删除。" + (identityReady ? "当前仍有可用身份。" : "修正后可以重试。"))
+            let ready = AccessoryIdentityStore.activeSource.isReady
+            return .guide("导入失败", icon: ("exclamationmark.circle.fill", .systemOrange), message + "\n\n原文件未删除。" + (ready ? "当前仍有可用身份。" : "修正后可以重试。"))
         }
     }
 
@@ -100,7 +109,7 @@ final class RDIdentityImportViewController: RDSettingsPageHost, UIDocumentPicker
     private func restoreBundledIdentity() {
         AccessoryIdentityStore.deleteStoredIdentity()
         DiagnosticLogStore.shared.append("[MFi] 已清除自定义身份，改用 App 内置身份")
-        identityReady = (try? AccessoryIdentityStore.loadFromBundle()) != nil
+        identityReady = AccessoryIdentityStore.activeSource.isReady
         status = .idle
         updateReadiness(identityReady)
         reloadPage()
@@ -123,7 +132,7 @@ final class RDIdentityImportViewController: RDSettingsPageHost, UIDocumentPicker
             } catch {
                 failure = error.localizedDescription
             }
-            let ready = failure == nil || (try? AccessoryIdentityStore.load()) != nil || (try? AccessoryIdentityStore.loadFromBundle()) != nil
+            let ready = failure == nil || AccessoryIdentityStore.activeSource.isReady
             DispatchQueue.main.async { [weak self] in
                 DiagnosticLogStore.shared.append(failure.map { "MFi 身份导入失败：\($0)" } ?? "MFi 身份导入成功")
                 notify(ready)

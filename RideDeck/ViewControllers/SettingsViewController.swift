@@ -108,7 +108,7 @@ final class SettingsViewController: RDSettingsPageHost {
         autoStartSwitch.addTarget(self, action: #selector(autoStartChanged(_:)), for: .valueChanged)
         keepAliveSwitch.addTarget(self, action: #selector(keepAliveChanged(_:)), for: .valueChanged)
         autoReconnectSwitch.addTarget(self, action: #selector(autoReconnectChanged(_:)), for: .valueChanged)
-        identityReady = (try? AccessoryIdentityStore.load()) != nil || (try? AccessoryIdentityStore.loadFromBundle()) != nil
+        identityReady = AccessoryIdentityStore.activeSource.isReady
 
         NotificationCenter.default.addObserver(self,
                                                selector: #selector(statusChanged(_:)),
@@ -185,13 +185,10 @@ final class SettingsViewController: RDSettingsPageHost {
             SettingsSection("关于与诊断", [
                 .page("关于", icon: ("info.circle.fill", .systemGray)) { AboutViewController() },
                 .page("日志", icon: ("doc.text.magnifyingglass", .systemBlue)) { LogViewController() },
+                .info("当前 MFi 身份", detail: { AccessoryIdentityStore.activeSource.title }),
                 .page("导入 MFi 身份",
                       icon: ("key.fill", .systemOrange),
-                      detail: {
-                          if (try? AccessoryIdentityStore.load()) != nil { return "自定义" }
-                          if (try? AccessoryIdentityStore.loadFromBundle()) != nil { return "App 内置" }
-                          return "未就绪"
-                      }) { [weak self] in
+                      detail: { AccessoryIdentityStore.activeSource.title }) { [weak self] in
                     RDIdentityImportViewController(identityReady: self?.identityReady == true) { [weak self] ready in
                         self?.identityReady = ready
                         self?.refreshPageDetails()
