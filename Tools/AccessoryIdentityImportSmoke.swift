@@ -52,7 +52,7 @@ struct AccessoryIdentityImportSmoke {
         } catch SaveFailure.invalidIdentity {}
         for url in [chain, leaf, key] { precondition(fm.fileExists(atPath: url.path)) }
 
-        let saved = try AccessoryIdentityImportFiles.importStaged(at: directory) { _ -> Void in true }
+        let saved = try AccessoryIdentityImportFiles.importStaged(at: directory) { _ in true }
         precondition(saved)
         for url in [chain, leaf, key] { precondition(!fm.fileExists(atPath: url.path)) }
         for url in [doubled, other] { precondition(fm.fileExists(atPath: url.path)) }
