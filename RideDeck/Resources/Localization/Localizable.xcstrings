@@ -8938,19 +8938,19 @@
         }
       }
     },
-    "CarPlay 尚未连接，请检查仪表 Wi-Fi 名称和密码": {
+    "CarPlay 控制通道尚未建立，请确认 iPhone 已允许 CarPlay 后重试": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "CarPlay is not connected. Check the dashboard Wi-Fi name and password."
+            "value": "The CarPlay control channel is not established. Make sure iPhone allows CarPlay, then retry."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "CarPlay 尚未连接，请检查仪表 Wi-Fi 名称和密码"
+            "value": "CarPlay 控制通道尚未建立，请确认 iPhone 已允许 CarPlay 后重试"
           }
         }
       }
@@ -11413,19 +11413,19 @@
         }
       }
     },
-    "未收到 CarPlay 控制连接，请检查 Wi-Fi 名称和密码后重试。兼容信道通常可保持默认值。": {
+    "未收到 CarPlay 控制连接（回连 {1}:{2}，Wi-Fi「{3}」）。请确认 iPhone 已允许 CarPlay、系统 CarPlay 可用后重试。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No CarPlay control connection received. Check the Wi-Fi network name and password, then retry. The compatibility channel can usually stay at its default."
+            "value": "No CarPlay control connection received (callback {1}:{2}, Wi-Fi \"{3}\"). Make sure iPhone allows CarPlay and system CarPlay is available, then retry."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未收到 CarPlay 控制连接，请检查 Wi-Fi 名称和密码后重试。兼容信道通常可保持默认值。"
+            "value": "未收到 CarPlay 控制连接（回连 {1}:{2}，Wi-Fi「{3}」）。请确认 iPhone 已允许 CarPlay、系统 CarPlay 可用后重试。"
           }
         }
       }

@@ -53,7 +53,7 @@ final class SameDeviceProbe {
             DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self] in
                 guard let self, self.active, self.generation == run, self.expectsLocalControl, !self.controlConnected else { return }
                 let live = self.configuration
-                self.finish(CWL("未收到 CarPlay 控制连接（回连 {1}:{2}，Wi-Fi「{3}」）。请确认手机系统 Wi-Fi 确实连在该热点、未开 VPN 或代理后重试。", [
+                self.finish(CWL("未收到 CarPlay 控制连接（回连 {1}:{2}，Wi-Fi「{3}」）。请确认 iPhone 已允许 CarPlay、系统 CarPlay 可用后重试。", [
                     live?.address ?? "无",
                     String(describing: live?.port ?? 0),
                     live?.ssid ?? "未填写"
@@ -85,7 +85,7 @@ final class SameDeviceProbe {
             String(describing: configuration.port)
         ]))
         try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
-            deviceID: configuration.deviceID, wifi: wifi))
+            deviceID: configuration.deviceID, wifi: wifi, pairingID: configuration.carPlayPairingID))
     }
     private func stage(_ message: String) { onLog?(message); onStage?(message) }
     private func finish(_ message: String) { onLog?(message); stop(); onFinished?(message) }

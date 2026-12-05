@@ -217,7 +217,7 @@ final class CarPlayService {
                 // Browser viewers wait for a source that never arrives when iOS refuses
                 // the wireless CarPlay session. Tell them why instead of showing a silent wait.
                 browserControlDeadline = now + 12
-                receiver?.announceBrowserStatus(CWL("CarPlay 尚未连接，请检查仪表 Wi-Fi 名称和密码"))
+                receiver?.announceBrowserStatus(CWL("CarPlay 控制通道尚未建立，请确认 iPhone 已允许 CarPlay 后重试"))
             }
             if let deadline = firstFrameDeadline, now >= deadline { recover("等待 CarPlay 画面超时：\(lastReceiverLog)") }
             return
@@ -300,9 +300,10 @@ final class CarPlayService {
         let receiver = NativeReceiver()
         self.receiver = receiver
         bind(receiver, token: token)
-        receiver.onListening = { [weak self] port in
+        receiver.onListening = { [weak self] port, pairingID in
             guard let self, self.attempt == token, var live = self.configuration else { return }
             live.port = port
+            live.carPlayPairingID = pairingID
             if self.connectionMode == 1 {
                 self.setStatus(false, "正在广播 iPad 接收端，等待 iPhone…")
                 if !live.ssid.isEmpty {

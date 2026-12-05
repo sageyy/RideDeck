@@ -832,15 +832,13 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
             : (status == "未连接" ? Theme.shared.secondaryText : Theme.shared.orange)
         let buttonTitle = connected ? "断开 CarPlay" : running ? "停止投屏" : "一键启动"
         let buttonSymbol = connected ? "xmark.circle.fill" : running ? "stop.circle.fill" : "bolt.fill"
-        let buttonAccent = connected ? Theme.shared.orange : Theme.shared.background
+        let buttonAccent = Theme.shared.background
         castButton.setTitle(buttonTitle, for: .normal)
         castButton.setImage(UIImage(systemName: buttonSymbol), for: .normal)
-        castButton.backgroundColor = connected ? Theme.shared.card : Theme.shared.text
+        castButton.backgroundColor = connected ? Theme.shared.orange : Theme.shared.text
         castButton.setTitleColor(buttonAccent, for: .normal)
         castButton.tintColor = buttonAccent
-        castButton.layer.borderColor = connected
-            ? Theme.shared.orange.withAlphaComponent(0.5).cgColor
-            : Theme.shared.border.cgColor
+        castButton.layer.borderColor = Theme.shared.border.cgColor
         castButton.accessibilityLabel = buttonTitle
 
         if status == "未连接", InstrumentWiFiService.shared.address != nil {

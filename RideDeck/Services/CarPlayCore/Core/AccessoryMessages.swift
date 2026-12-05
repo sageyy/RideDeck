@@ -37,7 +37,7 @@ public enum AccessoryMessages {
             IAP2Parameter(id: 2, value: Data()), IAP2Parameter(id: 4, value: Data())]))
         return IAP2Message(id: 0x1d01, parameters: fields)
     }
-    public static func startSession(address: String, port: UInt16, deviceID: String, wifi: WiFi? = nil) throws -> IAP2Message {
+    public static func startSession(address: String, port: UInt16, deviceID: String, wifi: WiFi? = nil, pairingID: String? = nil) throws -> IAP2Message {
         // sendCarPlayStartSessionManual calls appendU32TLV for parameter 2.
         let portBytes = Data([0, 0, UInt8(truncatingIfNeeded: port >> 8), UInt8(truncatingIfNeeded: port)])
         var fields = [try group(0, [string(0, address)])]
@@ -47,7 +47,8 @@ public enum AccessoryMessages {
                 IAP2Parameter(id: 2, value: Data([wifi.channel])), string(3, address),
                 IAP2Parameter(id: 4, value: Data([wifi.password.isEmpty ? 0 : 2]))]))
         }
-        fields += [IAP2Parameter(id: 2, value: portBytes), string(3, deviceID), string(4, ""), string(5, "509.11")]
+        // 参数 4 虽名为 PublicKey，实际承载 Bonjour TXT 的 pi（配对身份）；iPhone 用它关联 CarPlay 会话。
+        fields += [IAP2Parameter(id: 2, value: portBytes), string(3, deviceID), string(4, pairingID ?? ""), string(5, "509.11")]
         return IAP2Message(id: 0x4301, parameters: fields)
     }
 }
