@@ -9023,19 +9023,36 @@
         }
       }
     },
-    "CarPlay 控制通道尚未建立，请确认 iPhone 已允许 CarPlay 后重试": {
+    "系统 CarPlay 控制服务未出现，请在 iPhone 忘记当前 Wi-Fi 后重新允许 CarPlay 自动加入，并关闭 VPN 或代理。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The CarPlay control channel is not established. Make sure iPhone allows CarPlay, then retry."
+            "value": "The system CarPlay control service did not appear. Forget this Wi-Fi network on iPhone, allow CarPlay auto-join again, and turn off VPN or proxy."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "CarPlay 控制通道尚未建立，请确认 iPhone 已允许 CarPlay 后重试"
+            "value": "系统 CarPlay 控制服务未出现，请在 iPhone 忘记当前 Wi-Fi 后重新允许 CarPlay 自动加入，并关闭 VPN 或代理。"
+          }
+        }
+      }
+    },
+    "暂未发现 CarPlay 控制服务（已等待 {1} 秒）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No CarPlay control service found yet (waited {1} seconds)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂未发现 CarPlay 控制服务（已等待 {1} 秒）"
           }
         }
       }
@@ -11498,19 +11515,19 @@
         }
       }
     },
-    "未收到 CarPlay 控制连接（回连 {1}:{2}，Wi-Fi「{3}」）。请确认 iPhone 已允许 CarPlay、系统 CarPlay 可用后重试。": {
+    "未收到 CarPlay 控制连接（回连 {1}:{2}，Wi-Fi「{3}」）。未发现系统 CarPlay 控制服务，请在 iPhone 忘记当前 Wi-Fi 后重新允许自动加入，并关闭 VPN 或代理。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No CarPlay control connection received (callback {1}:{2}, Wi-Fi \"{3}\"). Make sure iPhone allows CarPlay and system CarPlay is available, then retry."
+            "value": "No CarPlay control connection received (callback {1}:{2}, Wi-Fi \"{3}\"). No system CarPlay control service was found. Forget this Wi-Fi network on iPhone, allow auto-join again, and turn off VPN or proxy."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未收到 CarPlay 控制连接（回连 {1}:{2}，Wi-Fi「{3}」）。请确认 iPhone 已允许 CarPlay、系统 CarPlay 可用后重试。"
+            "value": "未收到 CarPlay 控制连接（回连 {1}:{2}，Wi-Fi「{3}」）。未发现系统 CarPlay 控制服务，请在 iPhone 忘记当前 Wi-Fi 后重新允许自动加入，并关闭 VPN 或代理。"
           }
         }
       }

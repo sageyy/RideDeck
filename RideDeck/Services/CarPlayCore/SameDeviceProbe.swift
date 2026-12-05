@@ -19,6 +19,7 @@ final class SameDeviceProbe {
     private var requested = false
     var hasRequestedSession: Bool { requested }
     private var controlConnected = false
+    private var legacyWiFiSent = false
     private var expectsLocalControl = true
     var onLog: ((String) -> Void)?
     var onFinished: ((String) -> Void)?
@@ -53,7 +54,7 @@ final class SameDeviceProbe {
             DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self] in
                 guard let self, self.active, self.generation == run, self.expectsLocalControl, !self.controlConnected else { return }
                 let live = self.configuration
-                self.finish(CWL("未收到 CarPlay 控制连接（回连 {1}:{2}，Wi-Fi「{3}」）。请确认 iPhone 已允许 CarPlay、系统 CarPlay 可用后重试。", [
+                self.finish(CWL("未收到 CarPlay 控制连接（回连 {1}:{2}，Wi-Fi「{3}」）。未发现系统 CarPlay 控制服务，请在 iPhone 忘记当前 Wi-Fi 后重新允许自动加入，并关闭 VPN 或代理。", [
                     live?.address ?? "无",
                     String(describing: live?.port ?? 0),
                     live?.ssid ?? "未填写"
@@ -64,7 +65,7 @@ final class SameDeviceProbe {
     func stop() {
         active = false; generation = UUID(); transport.stop(); transport.onData = nil; parser = IAP2Parser()
         identity = nil; configuration = nil; messageBytes = Data(); sequence = 0x10; acknowledgement = 0
-        session = 1; lastPayloadSequence = nil; linked = false; authenticated = false; identified = false; requested = false; controlConnected = false
+        session = 1; lastPayloadSequence = nil; linked = false; authenticated = false; identified = false; requested = false; controlConnected = false; legacyWiFiSent = false
     }
     func didConnectControl() {
         guard active else { return }
@@ -84,6 +85,10 @@ final class SameDeviceProbe {
             configuration.address,
             String(describing: configuration.port)
         ]))
+        if configuration.sendLegacyWiFiConfiguration && !legacyWiFiSent {
+            try send(AccessoryMessages.wifiConfiguration(wifi: wifi))
+            legacyWiFiSent = true
+        }
         try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
             deviceID: configuration.deviceID, wifi: wifi, pairingID: configuration.carPlayPairingID))
         onLog?(CWL("CarPlay 会话请求配对身份：{1}", [configuration.carPlayPairingID == nil ? "缺失" : "已携带"]))
@@ -146,8 +151,15 @@ final class SameDeviceProbe {
             try send(IAP2Message(id: 0xaa03, parameters: [IAP2Parameter(id: 0, value: identity.sign(challenge: challenge))]))
         case 0xaa04: finish(CWL("iOS 拒绝了配件认证（0xAA04）"))
         case 0xaa05: authenticated = true; stage(CWL("iOS 已接受配件认证"))
-        case 0x1d00: try send(AccessoryMessages.identification(name: configuration.name, deviceID: configuration.deviceID))
+        case 0x1d00: try send(AccessoryMessages.identification(name: configuration.name, deviceID: configuration.deviceID,
+            legacyWiFi: configuration.sendLegacyWiFiConfiguration))
         case 0x1d02: identified = true; stage(CWL("iOS 已接受配件识别，正在等待 CarPlay 可用通知"))
+        case 0x5702:
+            guard configuration.sendLegacyWiFiConfiguration else { return }
+            let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid,
+                                                 password: configuration.password,
+                                                 channel: configuration.wifiChannel)
+            try send(AccessoryMessages.wifiConfiguration(wifi: wifi))
         case 0x1d03:
             let rejected = message.parameters.map { String(format: "%04X:%@", $0.id, $0.value.prefix(32).map { String(format: "%02X", $0) }.joined()) }.joined(separator: ",")
             finish(CWL("iOS 拒绝了配件识别（0x1D03）：{1}", [String(describing: rejected)]))

@@ -217,7 +217,7 @@ final class CarPlayService {
                 // Browser viewers wait for a source that never arrives when iOS refuses
                 // the wireless CarPlay session. Tell them why instead of showing a silent wait.
                 browserControlDeadline = now + 12
-                receiver?.announceBrowserStatus(CWL("CarPlay 控制通道尚未建立，请确认 iPhone 已允许 CarPlay 后重试"))
+                receiver?.announceBrowserStatus(CWL("系统 CarPlay 控制服务未出现，请在 iPhone 忘记当前 Wi-Fi 后重新允许 CarPlay 自动加入，并关闭 VPN 或代理。"))
             }
             if let deadline = firstFrameDeadline, now >= deadline { recover("等待 CarPlay 画面超时：\(lastReceiverLog)") }
             return
@@ -269,6 +269,7 @@ final class CarPlayService {
             config.audioEnabled = outputSettings.carPlayAudioEnabled && route != 1 && !mode.instrument && mode != .airPlay && mode != .carLife
             if mode == .cfmoto, outputSettings.projectionModel?.needsCarPlayAudio == true { config.audioEnabled = true }
             config.browserAudio = config.audioEnabled && route == 2 && mode == .browser
+            config.sendLegacyWiFiConfiguration = mode == .browser && connectionMode == 0
             mode.configure(&config, settings: outputSettings)
             if mode.instrument, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
                 let rotation: Int

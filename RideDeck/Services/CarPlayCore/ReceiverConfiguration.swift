@@ -19,6 +19,8 @@ struct ReceiverConfiguration {
     var airPlayStreamID: UUID?
     /// AirPlay Bonjour TXT `pi`；iAP2 0x4301 参数 4 必须使用同一配对身份。
     var carPlayPairingID: String?
+    /// 浏览器本机回连时声明并主动发送旧版 0x5702/0x5703 Wi-Fi 凭据消息。
+    var sendLegacyWiFiConfiguration = false
     var rightHandDrive = false
     var videoOutputPort: UInt16?
     /// HTTPS (WebCodecs) port; nil disables it. Defaults to the HTTP port + 1.

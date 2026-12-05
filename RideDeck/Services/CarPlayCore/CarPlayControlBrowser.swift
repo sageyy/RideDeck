@@ -10,6 +10,7 @@ final class CarPlayControlBrowser {
     private var connection: NWConnection?
     private var generation = UUID()
     private var invited = false
+    private var discovered = false
     var onLog: ((String) -> Void)?
 
     func start(inviteAddress: String? = nil) {
@@ -29,6 +30,7 @@ final class CarPlayControlBrowser {
         }
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             guard let self, self.generation == run else { return }
+            if !results.isEmpty { self.discovered = true }
             self.onLog?(CWL("发现 {1} 个 CarPlay 控制服务", [String(describing: results.count)]))
             for result in results {
                 let endpointText = String(describing: result.endpoint)
@@ -39,13 +41,19 @@ final class CarPlayControlBrowser {
             }
         }
         browser.start(queue: .main)
+        for delay in [2.0, 8.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.generation == run, !self.discovered, !self.invited else { return }
+                self.onLog?(CWL("暂未发现 CarPlay 控制服务（已等待 {1} 秒）", [String(describing: Int(delay))]))
+            }
+        }
     }
 
     func stop() {
         generation = UUID()
         browser?.cancel(); browser = nil
         connection?.cancel(); connection = nil
-        invited = false
+        invited = false; discovered = false
     }
 
     private func sendConnectInvite(to endpoint: NWEndpoint, generation: UUID) {
