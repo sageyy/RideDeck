@@ -498,6 +498,11 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
         castButton.setTitle("一键启动", for: .normal)
         castButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
+        castButton.setImage(UIImage(systemName: "bolt.fill"), for: .normal)
+        castButton.imageEdgeInsets = UIEdgeInsets(top: 0, left: -6, bottom: 0, right: 6)
+        castButton.layer.cornerRadius = Theme.mediumRadius
+        castButton.layer.borderWidth = 1.0 / UIScreen.main.scale
+        castButton.clipsToBounds = true
         castButton.addTarget(self, action: #selector(startOneTap), for: .touchUpInside)
 
         let stack = UIStackView(arrangedSubviews: [header, castPreview, castButton])
@@ -825,11 +830,18 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
         castStatusLabel.text = connected ? "已连接" : running ? "等待连接" : "未连接"
         castStatusLabel.textColor = connected ? Theme.shared.green
             : (status == "未连接" ? Theme.shared.secondaryText : Theme.shared.orange)
-        castButton.setTitle(running ? (connected ? "断开连接" : "停止连接") : "一键启动", for: .normal)
+        let buttonTitle = connected ? "断开 CarPlay" : running ? "停止投屏" : "一键启动"
+        let buttonSymbol = connected ? "xmark.circle.fill" : running ? "stop.circle.fill" : "bolt.fill"
+        let buttonAccent = connected ? Theme.shared.orange : Theme.shared.background
+        castButton.setTitle(buttonTitle, for: .normal)
+        castButton.setImage(UIImage(systemName: buttonSymbol), for: .normal)
         castButton.backgroundColor = connected ? Theme.shared.card : Theme.shared.text
-        castButton.setTitleColor(connected ? Theme.shared.text : Theme.shared.background, for: .normal)
-        castButton.layer.borderWidth = connected ? 1.0 / UIScreen.main.scale : 0
-        castButton.layer.borderColor = Theme.shared.border.cgColor
+        castButton.setTitleColor(buttonAccent, for: .normal)
+        castButton.tintColor = buttonAccent
+        castButton.layer.borderColor = connected
+            ? Theme.shared.orange.withAlphaComponent(0.5).cgColor
+            : Theme.shared.border.cgColor
+        castButton.accessibilityLabel = buttonTitle
 
         if status == "未连接", InstrumentWiFiService.shared.address != nil {
             castPlaceholderLabel.text = "Wi-Fi 已就绪，点击启动 CarPlay"

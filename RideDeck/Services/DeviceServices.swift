@@ -36,6 +36,7 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
         let id = identifier.flatMap(UUID.init(uuidString:))
         guard self.vehicleID != vehicleID || boundName != name || boundID != id else { return }
         clearConnection()
+        InstrumentLinkEvidence.clear()
         if boundID != id { systemPeerConnected = false }
         self.vehicleID = vehicleID
         boundName = name
@@ -107,7 +108,8 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
             appConnected: connectedByApp,
             peerEventConnected: systemPeerConnected,
             cachedPeripheralConnected: cachedPeripheralConnected,
-            centralPoweredOn: centralPoweredOn)
+            centralPoweredOn: centralPoweredOn,
+            instrumentLinkConnected: InstrumentLinkEvidence.matches(boundName: boundName))
         let text: String
         if connected { text = "蓝牙已连" }
         else if central.state == .unauthorized { text = "蓝牙无权限" }

@@ -474,6 +474,8 @@ final class CarPlayService {
         endAttempt()
         keepAlive.stop(); identity = nil; retryCount = 0
         activeOutputSettings = nil; currentScreen = nil
+        InstrumentLinkEvidence.clear()
+        InstrumentBluetoothService.shared.refresh()
         UIApplication.shared.isIdleTimerDisabled = false
     }
 

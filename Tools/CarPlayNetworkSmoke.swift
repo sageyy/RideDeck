@@ -33,9 +33,11 @@ struct CarPlayNetworkSmoke {
         precondition(InstrumentBluetoothIdentity.matches(name: " AURA ", boundName: "aura"))
         precondition(!InstrumentBluetoothIdentity.matches(name: "AURA Headset", boundName: "AURA"))
         precondition(!InstrumentBluetoothIdentity.matches(name: "头盔", boundName: nil))
-        func bleConnected(systemAudio: Bool, app: Bool, peer: Bool, cached: Bool, poweredOn: Bool) -> Bool {
+        func bleConnected(systemAudio: Bool, app: Bool, peer: Bool, cached: Bool, poweredOn: Bool,
+                          instrumentLink: Bool = false) -> Bool {
             InstrumentBluetoothConnection.isConnected(systemAudio: systemAudio, appConnected: app,
-                peerEventConnected: peer, cachedPeripheralConnected: cached, centralPoweredOn: poweredOn)
+                peerEventConnected: peer, cachedPeripheralConnected: cached, centralPoweredOn: poweredOn,
+                instrumentLinkConnected: instrumentLink)
         }
         precondition(bleConnected(systemAudio: false, app: true, peer: false, cached: false, poweredOn: true))
         precondition(bleConnected(systemAudio: false, app: false, peer: true, cached: false, poweredOn: true))
@@ -47,6 +49,15 @@ struct CarPlayNetworkSmoke {
                      "没有连接证据时显示未连接")
         precondition(bleConnected(systemAudio: true, app: false, peer: false, cached: false, poweredOn: false),
                      "系统蓝牙音频路由是独立证据")
-        print("CarPlay 网络、仪表连接状态和重试策略测试通过")
+        InstrumentLinkEvidence.clear()
+        precondition(!InstrumentLinkEvidence.matches(boundName: "CFMOTO-58b04a"))
+        InstrumentLinkEvidence.connected(name: " CFMOTO-58b04a ")
+        precondition(InstrumentLinkEvidence.matches(boundName: "cfmoto-58b04a"),
+                     "仪表自报 HUName 可确认同名经典蓝牙已连接")
+        precondition(!InstrumentLinkEvidence.matches(boundName: "OTHER"))
+        precondition(bleConnected(systemAudio: false, app: false, peer: false, cached: false,
+                                  poweredOn: true, instrumentLink: true))
+        InstrumentLinkEvidence.clear()
+        print("CarPlay 网络、仪表连接状态和证据判定测试通过")
     }
 }

@@ -71,7 +71,7 @@ jobs:
         run: |
           instrument=RideDeck/Services/CarPlayCore/Instrument
           xcrun swiftc "$instrument"/{CfmotoProfile,PxcConnection,EasyConnDiscovery,TailingSocket,TailingProtocol,TailingConnection,TailingDiscovery,TailingDisplayProfile,TailingIdentity,TailingNS150LAIdentity,InstrumentFrameAdmission}.swift \
-            RideDeck/Services/CarPlayCore/Core/Localization.swift Tools/InstrumentProtocolSmoke.swift -o /tmp/ridedeck-instrument-smoke
+            RideDeck/Services/CarPlayNetwork.swift RideDeck/Services/CarPlayCore/Core/Localization.swift Tools/InstrumentProtocolSmoke.swift -o /tmp/ridedeck-instrument-smoke
           /tmp/ridedeck-instrument-smoke
 
       - name: 测试骑行草稿、地图倾角、GPX 隐私和车辆手账

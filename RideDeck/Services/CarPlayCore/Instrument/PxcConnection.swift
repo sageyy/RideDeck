@@ -513,6 +513,7 @@ final class PxcConnection: @unchecked Sendable {
         condition.unlock()
         let channel = object["channel"].map { "\($0)" } ?? "-"
         let flavor = object["flavor"].map { "\($0)" } ?? "-"
+        InstrumentLinkEvidence.connected(name: name)
         log("\(dashboard) 仪表型号=\(name) HUID=\(huid) channel=\(channel) flavor=\(flavor)，已回应本机 RSA 身份")
     }
 

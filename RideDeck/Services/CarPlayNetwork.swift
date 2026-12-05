@@ -64,6 +64,28 @@ enum InstrumentBluetoothIdentity {
     }
 }
 
+/// 仪表在 PXC 握手时自报的 HUName（例如 CFMOTO-58b04a）。经典蓝牙 HID/SPP
+/// 设备不出现在 CoreBluetooth，也不一定进入音频路由；这条证据可用于首页状态。
+enum InstrumentLinkEvidence {
+    private static let lock = NSLock()
+    private static var dashboardName: String?
+
+    static func connected(name: String) {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        lock.lock(); dashboardName = value; lock.unlock()
+    }
+
+    static func clear() {
+        lock.lock(); dashboardName = nil; lock.unlock()
+    }
+
+    static func matches(boundName: String?) -> Bool {
+        lock.lock(); let name = dashboardName; lock.unlock()
+        return InstrumentBluetoothIdentity.matches(name: name, boundName: boundName)
+    }
+}
+
 /// 爱车页只汇总已确认的连接证据。系统可能在 App 启动前就已完成配对回连，
 /// 此时不能要求 App 必须收到 didConnect 或连接事件才显示已连接。
 enum InstrumentBluetoothConnection {
@@ -71,7 +93,8 @@ enum InstrumentBluetoothConnection {
                             appConnected: Bool,
                             peerEventConnected: Bool,
                             cachedPeripheralConnected: Bool,
-                            centralPoweredOn: Bool) -> Bool {
-        systemAudio || (centralPoweredOn && (appConnected || peerEventConnected || cachedPeripheralConnected))
+                            centralPoweredOn: Bool,
+                            instrumentLinkConnected: Bool = false) -> Bool {
+        systemAudio || (centralPoweredOn && (appConnected || peerEventConnected || cachedPeripheralConnected || instrumentLinkConnected))
     }
 }
