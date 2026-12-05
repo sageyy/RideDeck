@@ -5,25 +5,20 @@ final class VehicleStore {
     static let shared = VehicleStore()
 
     private let selectedKey = "ridedeck.selectedVehicleID"
+    private let presetCleanupKey = "ridedeck.vehicles.didRemoveBuiltInPresets"
     private var cachedVehicles: [Vehicle]?
+    private let placeholderVehicle = Vehicle(name: "我的爱车", category: .sport)
 
     private init() {}
 
     var vehicles: [Vehicle] {
-        if cachedVehicles == nil {
-            var stored = RideStore.shared.vehicles()
-            if stored.isEmpty {
-                stored = Vehicle.presets
-                RideStore.shared.save(vehicles: stored)
-            }
-            cachedVehicles = stored
-        }
+        if cachedVehicles == nil { cachedVehicles = RideStore.shared.vehicles() }
         return cachedVehicles ?? []
     }
 
     var selectedVehicle: Vehicle {
         let id = UserDefaults.standard.string(forKey: selectedKey).flatMap(UUID.init)
-        return vehicles.first { $0.id == id } ?? vehicles.first ?? Vehicle(name: "我的爱车", category: .sport)
+        return vehicles.first { $0.id == id } ?? vehicles.first ?? placeholderVehicle
     }
 
     func select(_ vehicle: Vehicle) {
@@ -52,6 +47,28 @@ final class VehicleStore {
         if updated != vehicles { commit(updated) }
         for (output, mode) in overrides { output.dashboardOutput = mode }
         UserDefaults.standard.set(true, forKey: key)
+    }
+
+    /// 旧版自动写入的四辆示例车不再预置；只清理未填写过绑定或备注的示例，保留用户同名录入。
+    func removeBuiltInPresetsIfNeeded() {
+        guard !UserDefaults.standard.bool(forKey: presetCleanupKey) else { return }
+        UserDefaults.standard.set(true, forKey: presetCleanupKey)
+        let presetNames = Set(Vehicle.presets.map(\.name))
+        let stored = vehicles
+        let cleaned = stored.filter { vehicle in
+            guard presetNames.contains(vehicle.name) else { return true }
+            return vehicle.imageFileName != nil || !vehicle.note.isEmpty ||
+                vehicle.wifiSSID != nil || vehicle.wifiPassword != nil ||
+                vehicle.bluetoothName != nil || vehicle.bluetoothIdentifier != nil ||
+                vehicle.handlebarBindings != nil || vehicle.handlebarSignatures != nil ||
+                vehicle.modelID != nil
+        }
+        guard cleaned.count != stored.count else { return }
+        commit(cleaned)
+        if let selected = UserDefaults.standard.string(forKey: selectedKey).flatMap(UUID.init),
+           !cleaned.contains(where: { $0.id == selected }) {
+            UserDefaults.standard.removeObject(forKey: selectedKey)
+        }
     }
 
     /// 把车辆的 Wi-Fi / 蓝牙绑定写入连接服务；App 启动时也调用一次。
@@ -89,14 +106,14 @@ final class VehicleStore {
 
     func delete(_ vehicle: Vehicle) {
         let wasSelected = selectedVehicle.id == vehicle.id
-        var all = vehicles.filter { $0.id != vehicle.id }
-        if all.isEmpty { all = [Vehicle(name: "我的爱车", category: .sport)] }
+        let all = vehicles.filter { $0.id != vehicle.id }
         if wasSelected {
             if CarPlayService.shared.isRunning { CarPlayService.shared.disconnect() }
             if !RideRecorder.shared.snapshot.isRecording {
-                TelemetryService.shared.applyLeanMount(LeanMountPreferences().mount(for: all[0].id))
+                let nextID = all.first?.id ?? placeholderVehicle.id
+                TelemetryService.shared.applyLeanMount(LeanMountPreferences().mount(for: nextID))
             }
-            UserDefaults.standard.set(all[0].id.uuidString, forKey: selectedKey)
+            UserDefaults.standard.removeObject(forKey: selectedKey)
         }
         RideStore.shared.removeImage(fileName: vehicle.imageFileName)
         VehicleOutputPreferenceStore().remove(vehicleID: vehicle.id)

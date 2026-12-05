@@ -335,7 +335,8 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         altitudePill.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             altitudePill.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            altitudePill.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -28)
+            // 上移避开地图自带的“法律信息”归属链接，同时不遮挡它。
+            altitudePill.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -72)
         ])
     }
 
@@ -804,15 +805,23 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
 
     /// 保存记录后 dismiss 并切到记录 Tab。
     @objc private func confirmFinish() {
-        let alert = UIAlertController(title: "结束并保存？",
-                                      message: "将停止记录并生成一条骑行记录。",
-                                      preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "结束并保存", style: .destructive, handler: { [weak self] _ in
-            guard RideRecorder.shared.finish() != nil else { self?.showSaveError(); return }
-            self?.leave(selectRecordsTab: true)
-        }))
-        present(alert, animated: true)
+        guard RideRecorder.shared.hasMeaningfulActivity else {
+            let alert = UIAlertController(title: "没有检测到有效骑行数据",
+                                          message: "没有速度或里程，是否仍要保存这条记录？",
+                                          preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "不保存", style: .destructive) { [weak self] _ in
+                guard RideRecorder.shared.discard() else { self?.showSaveError(); return }
+                self?.leave(selectRecordsTab: false)
+            })
+            alert.addAction(UIAlertAction(title: "仍然保存", style: .default) { [weak self] _ in
+                guard RideRecorder.shared.finish() != nil else { self?.showSaveError(); return }
+                self?.leave(selectRecordsTab: true)
+            })
+            present(alert, animated: true)
+            return
+        }
+        guard RideRecorder.shared.finish() != nil else { showSaveError(); return }
+        leave(selectRecordsTab: true)
     }
 
     private func showSaveError() {

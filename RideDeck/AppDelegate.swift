@@ -25,6 +25,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         }
         RideRecorder.shared.prepare()
         LocationService.shared.setBackgroundRecordingEnabled(SettingsStore.shared.backgroundRecording)
+        VehicleStore.shared.removeBuiltInPresetsIfNeeded()
         VehicleOutputPreferenceStore().migrateLegacy(to: VehicleStore.shared.selectedVehicle.id)
         VehicleStore.shared.migrateLegacyInstrumentModels()
         let vehicleID = VehicleStore.shared.selectedVehicle.id

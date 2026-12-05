@@ -83,7 +83,11 @@ final class InstrumentBluetoothService: NSObject, CBCentralManagerDelegate {
     private var hasBinding: Bool { boundID != nil || boundName?.isEmpty == false }
 
     func refresh() {
-        let systemAudio = AVAudioSession.sharedInstance().currentRoute.outputs.contains { port in
+        let session = AVAudioSession.sharedInstance()
+        // 经典蓝牙 HID/SPP 设备不出现在 CoreBluetooth，也不一定是当前音频输出；
+        // HFP 设备即使未被选为输出，通常仍会出现在可用输入中。
+        let systemPorts = session.currentRoute.outputs + session.currentRoute.inputs + (session.availableInputs ?? [])
+        let systemAudio = systemPorts.contains { port in
             switch port.portType {
             case .bluetoothA2DP, .bluetoothHFP, .bluetoothLE:
                 return InstrumentBluetoothIdentity.matches(name: port.portName, boundName: boundName)

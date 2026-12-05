@@ -38,6 +38,11 @@ final class RideRecorder {
     private var lastTrackAt: Date?
     private var trackLeanHistory = RideTrackLeanHistory()
 
+    /// 只有出现可测速度或位移才视为有效骑行，空按开始/结束不生成记录。
+    var hasMeaningfulActivity: Bool {
+        snapshot.distance >= 0.02 || maxSpeed >= 1
+    }
+
     private init() {}
 
     /// App 启动时调用：传感器常驻，主页也能显示实时数据。
