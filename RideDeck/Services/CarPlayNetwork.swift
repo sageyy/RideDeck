@@ -64,15 +64,6 @@ enum InstrumentBluetoothIdentity {
     }
 }
 
-/// 浏览器等待首个关键帧时的有界重试。事件通道可能晚于 HTTP 页面建立，
-/// 第一次请求不能因为没有接收者就永久放弃。
-enum KeyframeWaitPolicy {
-    static let retryInterval: TimeInterval = 1
-    static let maximumAttempts = 12
-
-    static func shouldRetry(attempt: Int) -> Bool { attempt < maximumAttempts }
-}
-
 /// 爱车页只汇总已确认的连接证据。系统可能在 App 启动前就已完成配对回连，
 /// 此时不能要求 App 必须收到 didConnect 或连接事件才显示已连接。
 enum InstrumentBluetoothConnection {

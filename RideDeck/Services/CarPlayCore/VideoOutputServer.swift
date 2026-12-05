@@ -36,9 +36,6 @@ final class VideoOutputServer {
         var awaitingDisplay = true
         var display: BrowserDisplay?
         var waitingForIDR = true
-        /// One bounded retry loop per viewer until it receives the first decodable frame.
-        var keyframeRetryScheduled = false
-        var keyframeWaitAttempts = 0
         var streamStarted = false
         /// Behind on the network: frames are skipped until the next keyframe (no disconnect).
         var skippingToIDR = false
@@ -59,7 +56,7 @@ final class VideoOutputServer {
             if case .hostPort(let host, _) = connection.endpoint { peer = "\(host)" } else { peer = CWL("未知设备") }
         }
     }
-    /// One cached access unit; `arrivalUs` is when RideDeck received it (monotonic µs).
+    /// One cached access unit; `arrivalUs` is when CarWithin received it (monotonic µs).
     private struct Frame { let annexB: Data; let sample: Data; let keyframe: Bool; let arrivalUs: UInt64 }
 
     /// Simultaneous viewers (browser or raw). Extra viewers get 503.
@@ -393,7 +390,7 @@ final class VideoOutputServer {
         default: content = ("text/html; charset=utf-8", LocalTLSIdentity.setupPage(root: root, port: port))
         }
         sendHTTP(status: "200 OK", contentType: content.0, body: content.1, to: client.connection,
-                 attachment: path == "/carwithin.crt" ? "RideDeck-HTTPS.crt" : nil) { [weak self, weak client] in
+                 attachment: path == "/carwithin.crt" ? "CarWithin-HTTPS.crt" : nil) { [weak self, weak client] in
             guard let self, let client else { return }; self.close(client, reason: nil)
         }
     }
@@ -449,14 +446,13 @@ final class VideoOutputServer {
         case "ready":
             if !client.browserReady, let id = object["viewer"] as? String { client.viewerID = UUID(uuidString: id) }
             client.browserReady = true; client.waitingForIDR = true; client.streamStarted = false; client.skippingToIDR = false
-            client.keyframeWaitAttempts = 0
             let webCodecs = object["decoder"] as? String == "webcodecs"
             if webCodecs != client.webCodecs || !client.streamStarted {
                 onLog?(CWL("{1} 使用{2}解码", [String(describing: client.peer), String(describing: webCodecs ? CWL(" WebCodecs 低延迟") : CWL(" MSE 兼容"))]))
             }
             client.webCodecs = webCodecs
             client.usesAudioClock = browserAudio && object["audioClock"] as? Bool == true
-            sendJSON(["type": "status", "text": CWL("已连接 RideDeck，正在等待关键帧")], to: client)
+            sendJSON(["type": "status", "text": CWL("已连接 CarWithin，正在等待关键帧")], to: client)
             replayGOP(to: client)
         case "audio":
             client.wantsAudio = client.usesAudioClock && object["enabled"] as? Bool == true
@@ -509,7 +505,7 @@ final class VideoOutputServer {
             let decoder = object["decoder"] as? String == "webcodecs" ? "WebCodecs" : "MSE"
             onStruggling?(client.peer, "\(decoder) \(reason)")
         case "ping":
-            // Clock sync: the page estimates the offset to RideDeck's clock for end-to-end latency.
+            // Clock sync: the page estimates the offset to CarWithin's clock for end-to-end latency.
             var reply: [String: Any] = ["type": "pong", "s": Double(Self.nowUs())]
             if let t0 = object["t0"] as? Double, t0.isFinite { reply["t0"] = t0 }
             sendJSON(reply, to: client)
@@ -580,39 +576,21 @@ final class VideoOutputServer {
     }
 
     private func replayGOP(to client: Client) {
-        guard client.waitingForIDR, !client.keyframeRetryScheduled else { return }
-        let run = generation
-        // CarPlay may only emit one IDR at stream start. A late viewer must ask for another,
-        // and the request can be lost while the event channel is still opening.
-        func scheduleRetry() {
-            client.keyframeRetryScheduled = true
-            queue.asyncAfter(deadline: .now() + 2.5) { [weak self, weak client] in
-                guard let self, let client, self.generation == run, self.clients[client.id] != nil,
-                      client.waitingForIDR else { return }
-                if self.format != nil, !self.gop.isEmpty, self.gop.count <= self.maximumReplayFrames {
-                    self.onLog?(CWL("{1} 未等到新关键帧，改用缓存画面（{2} 帧）",
-                                    [String(describing: client.peer), String(describing: self.gop.count)]))
-                    for item in self.gop { self.deliver(item, to: client) }
-                    client.keyframeRetryScheduled = false
-                    return
-                }
-                client.keyframeWaitAttempts += 1
-                guard client.keyframeWaitAttempts <= 6 else {
-                    self.onLog?(CWL("{1} 仍未收到关键帧，请确认 CarPlay 会话正在运行", [String(describing: client.peer)]))
-                    self.sendJSON(["type": "status", "text": CWL("一直没有收到画面，请确认 RideDeck 已启动 CarPlay")], to: client)
-                    client.keyframeRetryScheduled = false
-                    return
-                }
-                self.onKeyframeRequest?(CWL("{1} 等待首帧", [String(describing: client.peer)]))
-                scheduleRetry()
-            }
-        }
-        if format != nil, !gop.isEmpty, gop.count <= maximumReplayFrames {
+        guard client.waitingForIDR else { return }
+        if !gop.isEmpty, gop.count <= maximumReplayFrames {
             for item in gop { deliver(item, to: client) }
             return
         }
+        // CarPlay sends a keyframe only at stream start, so a late viewer must ask for one.
         onKeyframeRequest?(CWL("{1} 新连接", [String(describing: client.peer)]))
-        scheduleRetry()
+        let run = generation
+        queue.asyncAfter(deadline: .now() + 2.5) { [weak self, weak client] in
+            // Fallback if the iPhone ignores forceKeyFrame: start from the cached GOP anyway.
+            guard let self, let client, self.generation == run, self.clients[client.id] != nil,
+                  client.waitingForIDR, !self.gop.isEmpty else { return }
+            self.onLog?(CWL("{1} 未等到新关键帧，改用缓存画面（{2} 帧）", [String(describing: client.peer), String(describing: self.gop.count)]))
+            for item in self.gop { self.deliver(item, to: client) }
+        }
     }
 
     /// Binary WebSocket messages carry a 1-byte header so the page knows what it appends:
@@ -647,7 +625,6 @@ final class VideoOutputServer {
             if client.waitingForIDR {
                 guard keyframe, parameters.isComplete else { return }
                 client.waitingForIDR = false
-                client.keyframeRetryScheduled = false; client.keyframeWaitAttempts = 0
                 let header = parameters.ordered.reduce(into: Data()) { $0.append(contentsOf: [0, 0, 0, 1]); $0.append($1) }
                 send(header + annexB, to: client)
             } else { send(annexB, to: client) }
@@ -656,7 +633,6 @@ final class VideoOutputServer {
             if client.waitingForIDR {
                 guard keyframe else { return }
                 client.waitingForIDR = false; client.streamStarted = true
-                client.keyframeRetryScheduled = false; client.keyframeWaitAttempts = 0
                 client.fragmentSequence = 1; client.decodeTime = 0
                 var message: [String: Any] = ["type": "format", "codec": format.codecString, "name": parameters.codec.displayName,
                     "width": width, "height": height, "fps": fps, "viewers": viewerCount,
