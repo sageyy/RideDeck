@@ -64,14 +64,14 @@ final class CarPlayControlBrowser {
             switch state {
             case .ready:
                 connection.send(content: Data(request.utf8), completion: .contentProcessed { error in
-                    guard let self, self.generation == generation else { return }
+                    guard self.generation == generation else { return }
                     if let error {
                         self.onLog?(CWL("CarPlay 控制邀请失败：{1}", [String(describing: error.localizedDescription)]))
                         connection.cancel()
                         return
                     }
                     connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, error in
-                        guard let self, self.generation == generation else { return }
+                        guard self.generation == generation else { return }
                         let status = data.flatMap { String(data: $0, encoding: .utf8) }?
                             .components(separatedBy: "\r\n").first ?? ""
                         if let error {
