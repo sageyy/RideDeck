@@ -432,6 +432,8 @@ final class NativeReceiver {
     func requestKeyFrame(reason: String) {
         queue.async { [weak self] in self?.requestKeyFrameOnQueue(reason: reason) }
     }
+    /// Push a status line to LAN browser viewers before they receive any frame.
+    func announceBrowserStatus(_ text: String) { videoOutput.broadcastStatus(text) }
     private func requestKeyFrameOnQueue(reason: String) {
         let now = DispatchTime.now()
         if keyframeWantedSince == nil { keyframeWantedSince = now; keyframeAttempts = 0; keyframeReason = reason }
@@ -441,17 +443,21 @@ final class NativeReceiver {
     }
     private func sendKeyFrameRequest() {
         guard keyframeWantedSince != nil else { return }
-        guard let media = sessions.values.first(where: { $0.media?.hasEventChannel == true })?.media else { return }
-        keyframeAttempts += 1
-        keyframeLastSent = .now()
-        guard media.requestKeyFrame() else { return }
-        if keyframeAttempts == 1 { log(CWL("已请求关键帧（{1}）", [String(describing: keyframeReason)])) }
-        guard keyframeAttempts < 8 else {
-            log(CWL("iPhone 未响应关键帧请求（已重试 {1} 次），等待自然关键帧", [String(describing: keyframeAttempts)]))
+        let run = generation
+        let attempt = keyframeAttempts + 1
+        keyframeAttempts = attempt
+        // The browser can connect before CarPlay opens the event channel. Keep retrying
+        // instead of dropping the only keyframe request for this viewer.
+        if let media = sessions.values.first(where: { $0.media?.hasEventChannel == true })?.media,
+           media.requestKeyFrame() {
+            keyframeLastSent = .now()
+            if attempt == 1 { log(CWL("已请求关键帧（{1}）", [String(describing: keyframeReason)])) }
+        }
+        guard KeyframeWaitPolicy.shouldRetry(attempt: attempt) else {
+            log(CWL("iPhone 未响应关键帧请求（已尝试 {1} 次），等待自然关键帧", [String(describing: attempt)]))
             keyframeWantedSince = nil; return
         }
-        let run = generation
-        queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+        queue.asyncAfter(deadline: .now() + KeyframeWaitPolicy.retryInterval) { [weak self] in
             guard let self, self.generation == run, self.keyframeWantedSince != nil else { return }
             self.sendKeyFrameRequest()
         }

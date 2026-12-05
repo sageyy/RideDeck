@@ -58,6 +58,12 @@ struct CarPlayNetworkSmoke {
         precondition(bleConnected(systemAudio: false, app: false, peer: false, cached: false,
                                   poweredOn: true, instrumentLink: true))
         InstrumentLinkEvidence.clear()
-        print("CarPlay 网络、仪表连接状态和证据判定测试通过")
+        precondition(KeyframeWaitPolicy.retryInterval > 0 && KeyframeWaitPolicy.retryInterval <= 1,
+                     "关键帧重试间隔既要给事件通道时间，也必须尽快停止")
+        precondition(KeyframeWaitPolicy.shouldRetry(attempt: 0))
+        precondition(KeyframeWaitPolicy.shouldRetry(attempt: KeyframeWaitPolicy.maximumAttempts - 1))
+        precondition(!KeyframeWaitPolicy.shouldRetry(attempt: KeyframeWaitPolicy.maximumAttempts),
+                     "等待首帧必须是有界重试，不能一直唤醒 iPhone")
+        print("CarPlay 网络、仪表连接状态、证据判定和重试策略测试通过")
     }
 }

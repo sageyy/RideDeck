@@ -34,6 +34,7 @@ final class CarPlayService {
     private var liveNetwork: CarPlayNetwork?
     private var networkLostAt: TimeInterval?
     private var firstFrameDeadline: TimeInterval?
+    private var browserControlDeadline: TimeInterval?
     private var lastReceiverLog = "无"
     private var retryCount = 0
     private var manualJoinPending = false
@@ -211,6 +212,13 @@ final class CarPlayService {
                     recover("仪表 Wi-Fi 或本机地址已变化")
                 }
             } else { networkLostAt = nil }
+            if mode == .browser, connectionMode == 0,
+               let deadline = browserControlDeadline, now >= deadline {
+                // Browser viewers wait for a source that never arrives when iOS refuses
+                // the wireless CarPlay session. Tell them why instead of showing a silent wait.
+                browserControlDeadline = now + 12
+                receiver?.announceBrowserStatus(CWL("CarPlay 尚未连接，请检查仪表 Wi-Fi 名称和密码"))
+            }
             if let deadline = firstFrameDeadline, now >= deadline { recover("等待 CarPlay 画面超时：\(lastReceiverLog)") }
             return
         }
@@ -317,6 +325,7 @@ final class CarPlayService {
         if mode.instrument || mode == .carLife || mode == .carLink { setOutput("正在连接\(outputSettings.outputTitle(for: mode))…") }
         if mode == .airPlay { setOutput("正在准备 AirPlay 画面…") }
         receiver.start(configuration: config, identity: identity, advertise: true, preferredViewer: primaryViewer)
+        if mode == .browser && connectionMode == 0 { browserControlDeadline = now + 12 }
         if skippedLocalVideo && mode != .airPlay { receiver.reduceBackgroundLoad() }
         setNightMode(from: outputSettings.carPlayAppearance)
         attachBMS()
@@ -360,6 +369,7 @@ final class CarPlayService {
         }
         receiver.onControlConnected = { [weak self] in
             guard let self, self.attempt == token else { return }
+            self.browserControlDeadline = nil
             self.probe.didConnectControl()
             if !self.isConnected { self.setStatus(false, "控制连接已建立，等待 CarPlay 画面…") }
         }
@@ -461,7 +471,8 @@ final class CarPlayService {
         receiver?.stop(); receiver = nil
         airPlayItem = nil; airPlayRoute = nil; airPlayPlayer?.pause(); airPlayPlayer = nil
         pictureInPicture?.stop(); surface?.reset()
-        liveNetwork = nil; candidate = nil; networkLostAt = nil; firstFrameDeadline = nil; configuration = nil
+        liveNetwork = nil; candidate = nil; networkLostAt = nil
+        firstFrameDeadline = nil; browserControlDeadline = nil; configuration = nil
         skippedLocalVideo = false
         HandlebarKeyService.shared.setCarPlayActive(false)
         setOutput("未启动")
