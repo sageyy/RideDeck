@@ -8904,19 +8904,36 @@
         }
       }
     },
-    "已连接 CarWithin，正在等待关键帧": {
+    "已连接 RideDeck，正在等待关键帧": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connected to CarWithin; Waiting for a Keyframe"
+            "value": "Connected to RideDeck; Waiting for a Keyframe"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已连接 CarWithin，正在等待关键帧"
+            "value": "已连接 RideDeck，正在等待关键帧"
+          }
+        }
+      }
+    },
+    "一直没有收到画面，请确认 RideDeck 已启动 CarPlay": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No CarPlay frame yet. Make sure RideDeck has started CarPlay."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一直没有收到画面，请确认 RideDeck 已启动 CarPlay"
           }
         }
       }
