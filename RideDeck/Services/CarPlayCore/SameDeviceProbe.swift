@@ -86,6 +86,7 @@ final class SameDeviceProbe {
         ]))
         try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
             deviceID: configuration.deviceID, wifi: wifi, pairingID: configuration.carPlayPairingID))
+        onLog?(CWL("CarPlay 会话请求配对身份：{1}", [configuration.carPlayPairingID == nil ? "缺失" : "已携带"]))
     }
     private func stage(_ message: String) { onLog?(message); onStage?(message) }
     private func finish(_ message: String) { onLog?(message); stop(); onFinished?(message) }

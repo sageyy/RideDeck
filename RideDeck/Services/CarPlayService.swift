@@ -313,7 +313,8 @@ final class CarPlayService {
                 }
             } else {
                 self.firstFrameDeadline = self.now + 55
-                self.controlBrowser.start()
+                let inviteAddress = self.mode == .browser && self.connectionMode == 0 ? live.address : nil
+                self.controlBrowser.start(inviteAddress: inviteAddress)
                 self.probe.start(configuration: live, identity: identity)
             }
         }

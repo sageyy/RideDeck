@@ -1169,6 +1169,91 @@
         }
       }
     },
+    "CarPlay 控制服务发现已启动": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay control service discovery started"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay 控制服务发现已启动"
+          }
+        }
+      }
+    },
+    "正在向 CarPlay 控制服务发送连接邀请：{1}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending connection invite to CarPlay control service: {1}"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在向 CarPlay 控制服务发送连接邀请：{1}"
+          }
+        }
+      }
+    },
+    "CarPlay 控制邀请失败：{1}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay connection invite failed: {1}"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay 控制邀请失败：{1}"
+          }
+        }
+      }
+    },
+    "CarPlay 控制邀请响应：{1}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay connection invite response: {1}"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay 控制邀请响应：{1}"
+          }
+        }
+      }
+    },
+    "CarPlay 会话请求配对身份：{1}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay session request pairing identity: {1}"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay 会话请求配对身份：{1}"
+          }
+        }
+      }
+    },
     "CarPlay 控制服务发现失败：{1}": {
       "extractionState": "manual",
       "localizations": {

@@ -2,25 +2,96 @@ import Foundation
 import Network
 import Darwin
 
-/// Observes the phone's CarPlay control service. Discovery is diagnostic until a
-/// service can be matched to the intended phone; never triggers unrelated peers.
+/// Observes the phone's CarPlay control service. Discovery is always diagnostic;
+/// a connection invite is only sent for an explicitly supplied local address so
+/// unrelated peers on the same LAN are never contacted.
 final class CarPlayControlBrowser {
     private var browser: NWBrowser?
+    private var connection: NWConnection?
+    private var generation = UUID()
+    private var invited = false
     var onLog: ((String) -> Void)?
-    func start() {
+
+    func start(inviteAddress: String? = nil) {
         stop()
+        let run = generation
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_carplay-ctrl._tcp", domain: nil), using: .tcp)
         self.browser = browser
         browser.stateUpdateHandler = { [weak self] state in
-            if case .failed(let error) = state { self?.onLog?(CWL("CarPlay 控制服务发现失败：{1}", [String(describing: error.localizedDescription)])) }
+            guard let self, self.generation == run else { return }
+            switch state {
+            case .ready:
+                self.onLog?(CWL("CarPlay 控制服务发现已启动"))
+            case .failed(let error):
+                self.onLog?(CWL("CarPlay 控制服务发现失败：{1}", [String(describing: error.localizedDescription)]))
+            default: break
+            }
         }
         browser.browseResultsChangedHandler = { [weak self] results, _ in
-            self?.onLog?(CWL("发现 {1} 个 CarPlay 控制服务", [String(describing: results.count)]))
-            for result in results { self?.onLog?(CWL("CarPlay 控制端点：{1}", [String(describing: result.endpoint)])) }
+            guard let self, self.generation == run else { return }
+            self.onLog?(CWL("发现 {1} 个 CarPlay 控制服务", [String(describing: results.count)]))
+            for result in results {
+                let endpointText = String(describing: result.endpoint)
+                self.onLog?(CWL("CarPlay 控制端点：{1}", [endpointText]))
+                guard let inviteAddress, !self.invited, endpointText.contains(inviteAddress) else { continue }
+                self.invited = true
+                self.sendConnectInvite(to: result.endpoint, generation: run)
+            }
         }
         browser.start(queue: .main)
     }
-    func stop() { browser?.cancel(); browser = nil }
+
+    func stop() {
+        generation = UUID()
+        browser?.cancel(); browser = nil
+        connection?.cancel(); connection = nil
+        invited = false
+    }
+
+    private func sendConnectInvite(to endpoint: NWEndpoint, generation: UUID) {
+        let connection = NWConnection(to: endpoint, using: .tcp)
+        self.connection = connection
+        let host: String
+        if case .hostPort(let endpointHost, let port) = endpoint {
+            host = "\(endpointHost):\(port.rawValue)"
+        } else {
+            host = "localhost"
+        }
+        let request = "GET /ctrl-int/1/connect HTTP/1.1\r\nHost: \(host)\r\nConnection: close\r\n\r\n"
+        onLog?(CWL("正在向 CarPlay 控制服务发送连接邀请：{1}", [host]))
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            guard let self, let connection, self.generation == generation else { return }
+            switch state {
+            case .ready:
+                connection.send(content: Data(request.utf8), completion: .contentProcessed { error in
+                    guard let self, self.generation == generation else { return }
+                    if let error {
+                        self.onLog?(CWL("CarPlay 控制邀请失败：{1}", [String(describing: error.localizedDescription)]))
+                        connection.cancel()
+                        return
+                    }
+                    connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, error in
+                        guard let self, self.generation == generation else { return }
+                        let status = data.flatMap { String(data: $0, encoding: .utf8) }?
+                            .components(separatedBy: "\r\n").first ?? ""
+                        if let error {
+                            self.onLog?(CWL("CarPlay 控制邀请失败：{1}", [String(describing: error.localizedDescription)]))
+                        } else {
+                            self.onLog?(CWL("CarPlay 控制邀请响应：{1}", [status.isEmpty ? "无" : status]))
+                        }
+                        connection.cancel()
+                    }
+                })
+            case .failed(let error):
+                self.onLog?(CWL("CarPlay 控制邀请失败：{1}", [String(describing: error.localizedDescription)]))
+                self.connection = nil
+            case .cancelled:
+                self.connection = nil
+            default: break
+            }
+        }
+        connection.start(queue: .main)
+    }
 }
 
 /// Explicitly choose a TDS Car Kit
