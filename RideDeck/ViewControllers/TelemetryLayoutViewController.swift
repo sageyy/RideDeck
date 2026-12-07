@@ -396,7 +396,7 @@ final class TelemetryPreviewSurface: UIView {
 }
 
 /// 预览中的单块面板，负责拖动、右下角缩放与松手吸附。
-final class TelemetryPanelPreviewView: UIView, UIGestureRecognizerDelegate {
+final class TelemetryPanelPreviewView: UIView {
     let panel: TelemetryPanel
     var config = TelemetryPanelConfig.standard(.speed)
     var readout: TelemetryReadout? { didSet { setNeedsDisplay() } }
@@ -447,7 +447,7 @@ final class TelemetryPanelPreviewView: UIView, UIGestureRecognizerDelegate {
     }
 
     /// 右下角热区内只缩放，其他区域只移动，两个手势不会同时生效。
-    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+    override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         guard !isLocked, let parent = superview, parent.bounds.width > 1 else { return false }
         let point = gesture.location(in: self)
         let inCorner = point.x >= bounds.width - handleHitSize && point.y >= bounds.height - handleHitSize
