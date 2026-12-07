@@ -32,6 +32,7 @@ final class TelemetryLayoutViewController: UIViewController {
         navigationItem.largeTitleDisplayMode = .never
         setupScroll()
         buildPreview()
+        preview.makeScrollPanWait(scrollView.panGestureRecognizer)
         buildActions()
         buildOptions()
         preview.layout = layout
@@ -63,6 +64,7 @@ final class TelemetryLayoutViewController: UIViewController {
     private func setupScroll() {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.alwaysBounceVertical = true
+        scrollView.delaysContentTouches = false
         view.addSubview(scrollView)
         NSLayoutConstraint.activate([
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -334,9 +336,19 @@ final class TelemetryPreviewSurface: UIView {
 
     private var panels: [TelemetryPanel: TelemetryPanelPreviewView] = [:]
 
+    /// 让编辑页的滚动手势等待面板手势失败：在面板上拖动或缩放时页面不会跟着滚动。
+    func makeScrollPanWait(_ scrollPan: UIPanGestureRecognizer) {
+        for view in panels.values {
+            for gesture in view.dragGestures {
+                scrollPan.require(toFail: gesture)
+            }
+        }
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = true
+        contentMode = .redraw
         backgroundColor = UIColor(red: 0.02, green: 0.04, blue: 0.06, alpha: 1)
         for panel in TelemetryPanel.allCases {
             let view = TelemetryPanelPreviewView(panel: panel)
@@ -412,26 +424,34 @@ final class TelemetryPanelPreviewView: UIView {
 
     private lazy var panGesture = UIPanGestureRecognizer(target: self, action: #selector(handlePan))
     private lazy var resizeGesture = UIPanGestureRecognizer(target: self, action: #selector(handleResize))
+    /// 编辑页用来让滚动手势等待这些手势失败。
+    var dragGestures: [UIGestureRecognizer] { [resizeGesture, panGesture] }
     private let resizeHandle = UIView()
     private var startOrigin: CGPoint = .zero
     private var startSize: CGSize = .zero
 
-    /// 右下角热区，比视觉方块稍大，方便拖动缩放。
-    private var handleHitSize: CGFloat { max(26, min(bounds.width, bounds.height) * 0.26) }
+    /// 右下角热区，比视觉方块大得多，手不用精准对准小方块。
+    private var handleHitSize: CGFloat {
+        let side = min(bounds.width, bounds.height)
+        return max(30, min(48, side * 0.45))
+    }
 
     init(panel: TelemetryPanel) {
         self.panel = panel
         super.init(frame: .zero)
         backgroundColor = .clear
         isOpaque = false
+        contentMode = .redraw
         isAccessibilityElement = true
         accessibilityLabel = panel.displayName
         // 不设置 delegate：UIKit 会回调 UIView.gestureRecognizerShouldBegin(_:)，
         // 由下面的 override 决定移动还是缩放，避免与代理方法签名冲突。
         addGestureRecognizer(panGesture)
         addGestureRecognizer(resizeGesture)
-        resizeHandle.backgroundColor = UIColor.white.withAlphaComponent(0.16)
-        resizeHandle.layer.cornerRadius = 5
+        resizeHandle.backgroundColor = UIColor.white.withAlphaComponent(0.22)
+        resizeHandle.layer.cornerRadius = 6
+        resizeHandle.layer.borderWidth = 1
+        resizeHandle.layer.borderColor = UIColor.white.withAlphaComponent(0.45).cgColor
         resizeHandle.isUserInteractionEnabled = false
         addSubview(resizeHandle)
     }
@@ -439,9 +459,9 @@ final class TelemetryPanelPreviewView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let side = max(14, min(22, min(bounds.width, bounds.height) * 0.22))
-        resizeHandle.frame = CGRect(x: max(0, bounds.width - side - 4),
-                                    y: max(0, bounds.height - side - 4),
+        let side = max(18, min(30, min(bounds.width, bounds.height) * 0.30))
+        resizeHandle.frame = CGRect(x: max(0, bounds.width - side - 5),
+                                    y: max(0, bounds.height - side - 5),
                                     width: side, height: side)
         resizeHandle.isHidden = isLocked
     }
@@ -501,6 +521,7 @@ final class TelemetryPanelPreviewView: UIView {
             let height = max(minHeight, min(parent.bounds.height - frame.minY, startSize.height + translation.y))
             frame.size = CGSize(width: width, height: height)
             setNeedsLayout()
+            setNeedsDisplay()
         case .ended, .cancelled:
             let normalized = TelemetryFrame(x: Double(frame.minX / parent.bounds.width),
                                             y: Double(frame.minY / parent.bounds.height),

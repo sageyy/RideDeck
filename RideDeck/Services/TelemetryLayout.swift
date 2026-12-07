@@ -251,7 +251,7 @@ struct TelemetryReadout {
     }
     var leanDirectionText: String {
         guard let signedLean else { return "—" }
-        if abs(signedLean) < 1 { return CarWithinLanguage.isEnglish ? "Straight" : "直道" }
+        // 按符号决定方向：接近零度的直道也落在负值左侧、正值右侧。
         if CarWithinLanguage.isEnglish { return signedLean < 0 ? "◀ Left" : "Right ▶" }
         return signedLean < 0 ? "◀ 左倾" : "右倾 ▶"
     }
@@ -502,36 +502,37 @@ enum TelemetryPanelRenderer {
         let showsDirection = config.shows(.leanDirection)
         let showsScale = config.shows(.leanScale)
 
-        let endHeight = showsScale ? max(8, rect.height * 0.15) : 0
         let tickHeight = showsScale ? max(7, rect.height * 0.12) : 0
         let barHeight = showsScale ? max(4, rect.height * 0.06) : 0
         let gap = max(2, rect.height * 0.02)
-        let scaleBlock = showsScale ? barHeight + tickHeight + endHeight + gap * 3 : 0
+        let scaleBlock = showsScale ? barHeight + tickHeight + gap * 2 : 0
         let valueRect = CGRect(x: rect.minX, y: rect.minY, width: rect.width,
                                height: max(10, rect.height - scaleBlock - gap))
-        let splitX = valueRect.minX + valueRect.width * 0.48
-        let leftHalf = CGRect(x: valueRect.minX, y: valueRect.minY,
-                              width: valueRect.width * 0.48, height: valueRect.height)
-        let rightHalf = CGRect(x: splitX, y: valueRect.minY,
-                               width: valueRect.width * 0.52, height: valueRect.height)
-        let directionSize = max(8, min(valueRect.height * 0.42, rect.height * 0.24))
+        let directionSize = max(8, min(valueRect.height * 0.30, rect.height * 0.18))
         let angleSize = max(12, min(valueRect.height * 0.78, rect.height * 0.38))
+        // 度数固定居中，左右方向文字各占一侧；正负只决定哪一侧高亮。
+        let labelWidth = valueRect.width * 0.22
+        let centerRect = CGRect(x: valueRect.minX + labelWidth, y: valueRect.minY,
+                                width: max(10, valueRect.width - labelWidth * 2),
+                                height: valueRect.height)
+        let leftRect = CGRect(x: valueRect.minX, y: valueRect.minY,
+                              width: labelWidth, height: valueRect.height)
+        let rightRect = CGRect(x: valueRect.maxX - labelWidth, y: valueRect.minY,
+                               width: labelWidth, height: valueRect.height)
+        let inactive = UIColor.white.withAlphaComponent(0.42)
+        let signedLeanValue = readout.signedLean ?? 0
 
-        if showsAngle, showsDirection, let signed = readout.signedLean {
-            // 方向文字跟随倾斜一侧：左倾在左，右倾在右。
-            if signed < 0 {
-                drawText(readout.leanDirectionText, in: leftHalf, size: directionSize,
-                         weight: .bold, color: accent, alignment: .right)
-                drawText(readout.signedLeanText, in: rightHalf, size: angleSize,
-                         weight: .heavy, color: accent, alignment: .left)
-            } else {
-                drawText(readout.signedLeanText, in: leftHalf, size: angleSize,
-                         weight: .heavy, color: accent, alignment: .right)
-                drawText(readout.leanDirectionText, in: rightHalf, size: directionSize,
-                         weight: .bold, color: accent, alignment: .left)
+        if showsAngle {
+            // 方向文字固定贴在两侧：负值高亮左侧，正值高亮右侧，近零直道也按符号落边。
+            if showsDirection {
+                drawText(readout.leanLeftText, in: leftRect, size: directionSize,
+                         weight: .bold, color: signedLeanValue < 0 ? accent : inactive,
+                         alignment: .left)
+                drawText(readout.leanRightText, in: rightRect, size: directionSize,
+                         weight: .bold, color: signedLeanValue > 0 ? accent : inactive,
+                         alignment: .right)
             }
-        } else if showsAngle {
-            drawText(readout.signedLeanText, in: valueRect, size: angleSize,
+            drawText(readout.signedLeanText, in: centerRect, size: angleSize,
                      weight: .heavy, color: accent, alignment: .center)
         } else if showsDirection {
             drawText(readout.leanDirectionText, in: valueRect, size: directionSize,
@@ -539,8 +540,7 @@ enum TelemetryPanelRenderer {
         }
 
         guard showsScale else { return }
-        let endsY = rect.maxY - endHeight
-        let tickY = endsY - gap - tickHeight
+        let tickY = rect.maxY - tickHeight
         let barY = tickY - gap - barHeight
         let barRect = CGRect(x: rect.minX, y: barY, width: rect.width, height: barHeight)
         UIColor.white.withAlphaComponent(0.10).setFill()
@@ -548,15 +548,6 @@ enum TelemetryPanelRenderer {
         UIColor.white.withAlphaComponent(0.35).setFill()
         UIBezierPath(rect: CGRect(x: barRect.midX - 0.5, y: barRect.minY - 1,
                                   width: 1, height: barHeight + 2)).fill()
-
-        drawText(readout.leanLeftText,
-                 in: CGRect(x: rect.minX, y: endsY, width: rect.width * 0.5, height: endHeight),
-                 size: max(7, endHeight * 0.72), weight: .medium,
-                 color: UIColor.white.withAlphaComponent(0.62), alignment: .left)
-        drawText(readout.leanRightText,
-                 in: CGRect(x: rect.midX, y: endsY, width: rect.width * 0.5, height: endHeight),
-                 size: max(7, endHeight * 0.72), weight: .medium,
-                 color: UIColor.white.withAlphaComponent(0.62), alignment: .right)
 
         let ticks = readout.leanScaleTicks
         let tickSize = max(6, tickHeight * 0.78)
@@ -778,6 +769,7 @@ extension TelemetryReadout {
                     "value": signedLeanText, "direction": leanDirectionText,
                     "leftWord": leanLeftText, "rightWord": leanRightText,
                     "left": (signedLean ?? 0) < 0,
+                    "right": (signedLean ?? 0) > 0,
                     "position": leanPosition,
                     "ticks": leanScaleTicks,
                     "showAngle": config.shows(.leanAngle),
