@@ -579,16 +579,8 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         else if sender === rightHandDriveSwitch { store.rightHandDrive = sender.isOn }
     }
 
-    /// 只有停车时才能进入布局编辑；进入后由编辑页继续监测车速。
+    /// 布局编辑随时可进入，行驶中也可拖动和缩放（可用「锁定布局」避免误触）。
     private func openTelemetryLayout() {
-        guard RideRecorder.shared.snapshot.speed < 0.5 else {
-            let alert = UIAlertController(title: "请先停车",
-                                          message: "行驶中不能调整仪表布局，车速降到 0 后再试。",
-                                          preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "好", style: .cancel))
-            present(alert, animated: true)
-            return
-        }
         let editor = TelemetryLayoutViewController(vehicleID: VehicleStore.shared.selectedVehicle.id)
         if let navigationController {
             navigationController.pushViewController(editor, animated: true)

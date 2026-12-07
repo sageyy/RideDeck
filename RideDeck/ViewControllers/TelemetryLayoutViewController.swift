@@ -7,7 +7,6 @@ final class TelemetryLayoutViewController: UIViewController {
     private let vehicleID: UUID
     private var layout: TelemetryLayout
     private var isLocked = false
-    private var isStationary = true
 
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
@@ -44,7 +43,6 @@ final class TelemetryLayoutViewController: UIViewController {
             self.layout.set(config, for: panel)
             self.save()
         }
-        applyStationaryState(RideRecorder.shared.snapshot.speed < 0.5)
         applyLockState()
         NotificationCenter.default.addObserver(self, selector: #selector(snapshotChanged),
                                                name: .rideSnapshotDidUpdate, object: nil)
@@ -54,7 +52,7 @@ final class TelemetryLayoutViewController: UIViewController {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(false, animated: animated)
         preview.readout = currentReadout()
-        applyStationaryState(RideRecorder.shared.snapshot.speed < 0.5)
+        applyLockState()
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
@@ -257,38 +255,23 @@ final class TelemetryLayoutViewController: UIViewController {
 
     @objc private func snapshotChanged() {
         guard view.window != nil else { return }
-        applyStationaryState(RideRecorder.shared.snapshot.speed < 0.5)
         preview.readout = currentReadout()
     }
 
-    private func applyStationaryState(_ stationary: Bool) {
-        isStationary = stationary
-        if !stationary, !isLocked {
-            isLocked = true
-            applyLockState()
-        }
-        statusLabel.text = stationary
-            ? (isLocked ? "布局已锁定，解锁后可继续拖动和缩放。" : "停车中，可拖动面板或拖右下角调整大小。")
-            : "检测到车辆行驶，布局已自动锁定。停车后再解锁。"
-        preview.isLocked = isLocked
-    }
-
     @objc private func toggleLock() {
-        guard isStationary else { return }
         isLocked.toggle()
         applyLockState()
-        applyStationaryState(isStationary)
     }
 
     private func applyLockState() {
         preview.isLocked = isLocked
         lockButton.configuration?.title = isLocked ? "解锁布局" : "锁定布局"
-        lockButton.isEnabled = isStationary
-        resetButton.isEnabled = isStationary
+        statusLabel.text = isLocked
+            ? "布局已锁定，解锁后可继续拖动和缩放。"
+            : "可拖动面板或拖右下角调整大小，松手自动吸附网格。"
     }
 
     @objc private func resetLayout() {
-        guard isStationary else { return }
         let alert = UIAlertController(title: "恢复默认布局？",
                                       message: "四块面板会回到默认位置、全部显示，并恢复全部读数项。",
                                       preferredStyle: .alert)
@@ -299,7 +282,7 @@ final class TelemetryLayoutViewController: UIViewController {
             TelemetryLayoutStore.shared.reset(for: self.vehicleID)
             self.preview.layout = self.layout
             self.rebuildOptions()
-            self.applyStationaryState(self.isStationary)
+            self.applyLockState()
         })
         present(alert, animated: true)
     }
