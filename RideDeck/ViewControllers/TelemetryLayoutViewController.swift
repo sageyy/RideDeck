@@ -85,7 +85,7 @@ final class TelemetryLayoutViewController: UIViewController {
 
     private func buildPreview() {
         let title = UIView.rd_label("模拟车机画面（16:9）", size: 15, weight: .bold)
-        let hint = UIView.rd_label("拖动面板调整位置，松手自动吸附网格；坐标与 CarPlay 输出一致。",
+        let hint = UIView.rd_label("拖动面板移动、拖右下角改大小，松手自动吸附网格；坐标与 CarPlay 输出一致。",
                                    size: 13, weight: .regular, color: Theme.shared.secondaryText)
         hint.numberOfLines = 0
         statusLabel.numberOfLines = 0
@@ -136,6 +136,7 @@ final class TelemetryLayoutViewController: UIViewController {
 
     private func rebuildOptions() {
         optionsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        optionsStack.addArrangedSubview(buildScaleCard())
         for panel in TelemetryPanel.allCases {
             let config = layout.config(panel)
             var rows: [UIView] = [toggleRow("显示\(panel.displayName)模块", isOn: config.visible) { [weak self] on in
@@ -164,11 +165,70 @@ final class TelemetryLayoutViewController: UIViewController {
         }
     }
 
+    private static let leanScalePresets: [Double] = [30, 45, 60]
+    private static let speedScalePresets: [Double] = [60, 80, 100, 120, 150, 200]
+
+    private func buildScaleCard() -> UIView {
+        let units = SettingsStore.shared.unitSystem
+        let leanSelected = Self.leanScalePresets.firstIndex(of: layout.leanScale) ?? 1
+        let speedSelected = Self.speedScalePresets.enumerated().min {
+            abs($0.element - layout.speedFullScaleKPH) < abs($1.element - layout.speedFullScaleKPH)
+        }?.offset ?? 3
+        let leanRow = menuRow("倾角刻度最大值",
+                              options: Self.leanScalePresets.map { "±\(Int($0))°" },
+                              selected: leanSelected) { [weak self] index in
+            guard let self else { return }
+            self.layout.leanScale = Self.leanScalePresets[index]
+            self.save()
+            DispatchQueue.main.async { self.rebuildOptions() }
+        }
+        let speedRow = menuRow("进度条满刻度",
+                               options: Self.speedScalePresets.map {
+                                   "\(units.formattedSpeed($0, digits: 0)) \(units.speedUnit)"
+                               },
+                               selected: speedSelected) { [weak self] index in
+            guard let self else { return }
+            self.layout.speedFullScaleKPH = Self.speedScalePresets[index]
+            self.save()
+            DispatchQueue.main.async { self.rebuildOptions() }
+        }
+        let note = UIView.rd_label("倾角刻度决定面板下方 ± 标尺；满刻度决定车速条填满时的速度。",
+                                   size: 12, weight: .regular, color: Theme.shared.secondaryText)
+        note.numberOfLines = 0
+        return sectionCard(title: "刻度", rows: [leanRow, speedRow, note])
+    }
+
+    private func menuRow(_ title: String, options: [String], selected: Int,
+                         onSelect: @escaping (Int) -> Void) -> UIView {
+        let label = UIView.rd_label(title, size: 15, weight: .regular)
+        label.numberOfLines = 0
+        let button = UIButton(type: .system)
+        var configuration = UIButton.Configuration.gray()
+        configuration.title = options[min(max(0, selected), options.count - 1)]
+        configuration.cornerStyle = .small
+        configuration.baseForegroundColor = Theme.shared.text
+        button.configuration = configuration
+        button.showsMenuAsPrimaryAction = true
+        button.menu = UIMenu(children: options.enumerated().map { index, text in
+            UIAction(title: text, state: index == selected ? .on : .off) { _ in onSelect(index) }
+        })
+        let row = UIStackView(arrangedSubviews: [label, button])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = 12
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        return row
+    }
+
     private func toggleRow(_ title: String, isOn: Bool, onChange: @escaping (Bool) -> Void) -> UIView {
         let label = UIView.rd_label(title, size: 15, weight: .regular)
         let toggle = UISwitch()
         toggle.isOn = isOn
-        toggle.addAction(UIAction { _ in onChange(toggle.isOn) }, for: .valueChanged)
+        toggle.addAction(UIAction { [weak toggle] _ in
+            guard let toggle else { return }
+            onChange(toggle.isOn)
+        }, for: .valueChanged)
         let row = UIStackView(arrangedSubviews: [label, toggle])
         row.axis = .horizontal
         row.alignment = .center
@@ -206,7 +266,7 @@ final class TelemetryLayoutViewController: UIViewController {
             applyLockState()
         }
         statusLabel.text = stationary
-            ? (isLocked ? "布局已锁定，解锁后可继续拖动。" : "停车中，可拖动面板。")
+            ? (isLocked ? "布局已锁定，解锁后可继续拖动和缩放。" : "停车中，可拖动面板或拖右下角调整大小。")
             : "检测到车辆行驶，布局已自动锁定。停车后再解锁。"
         preview.isLocked = isLocked
     }
@@ -249,8 +309,9 @@ final class TelemetryLayoutViewController: UIViewController {
         saveWorkItem?.cancel()
         let layout = self.layout
         let vehicleID = self.vehicleID
-        let work = DispatchWorkItem {
+        let work = DispatchWorkItem { [weak self] in
             TelemetryLayoutStore.shared.save(layout, for: vehicleID)
+            self?.preview.readout = self?.currentReadout()
         }
         saveWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
@@ -334,16 +395,29 @@ final class TelemetryPreviewSurface: UIView {
     }
 }
 
-/// 预览中的单块面板，负责拖动与松手吸附。
-final class TelemetryPanelPreviewView: UIView {
+/// 预览中的单块面板，负责拖动、右下角缩放与松手吸附。
+final class TelemetryPanelPreviewView: UIView, UIGestureRecognizerDelegate {
     let panel: TelemetryPanel
     var config = TelemetryPanelConfig.standard(.speed)
     var readout: TelemetryReadout? { didSet { setNeedsDisplay() } }
-    var isLocked = false { didSet { panGesture.isEnabled = !isLocked } }
+    var isLocked = false {
+        didSet {
+            panGesture.isEnabled = !isLocked
+            resizeGesture.isEnabled = !isLocked
+            resizeHandle.isHidden = isLocked
+            setNeedsLayout()
+        }
+    }
     var onMoved: ((TelemetryPanel, TelemetryFrame) -> Void)?
 
     private lazy var panGesture = UIPanGestureRecognizer(target: self, action: #selector(handlePan))
+    private lazy var resizeGesture = UIPanGestureRecognizer(target: self, action: #selector(handleResize))
+    private let resizeHandle = UIView()
     private var startOrigin: CGPoint = .zero
+    private var startSize: CGSize = .zero
+
+    /// 右下角热区，比视觉方块稍大，方便拖动缩放。
+    private var handleHitSize: CGFloat { max(26, min(bounds.width, bounds.height) * 0.26) }
 
     init(panel: TelemetryPanel) {
         self.panel = panel
@@ -352,9 +426,35 @@ final class TelemetryPanelPreviewView: UIView {
         isOpaque = false
         isAccessibilityElement = true
         accessibilityLabel = panel.displayName
+        panGesture.delegate = self
+        resizeGesture.delegate = self
         addGestureRecognizer(panGesture)
+        addGestureRecognizer(resizeGesture)
+        resizeHandle.backgroundColor = UIColor.white.withAlphaComponent(0.16)
+        resizeHandle.layer.cornerRadius = 5
+        resizeHandle.isUserInteractionEnabled = false
+        addSubview(resizeHandle)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let side = max(14, min(22, min(bounds.width, bounds.height) * 0.22))
+        resizeHandle.frame = CGRect(x: max(0, bounds.width - side - 4),
+                                    y: max(0, bounds.height - side - 4),
+                                    width: side, height: side)
+        resizeHandle.isHidden = isLocked
+    }
+
+    /// 右下角热区内只缩放，其他区域只移动，两个手势不会同时生效。
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        guard !isLocked, let parent = superview, parent.bounds.width > 1 else { return false }
+        let point = gesture.location(in: self)
+        let inCorner = point.x >= bounds.width - handleHitSize && point.y >= bounds.height - handleHitSize
+        if gesture === resizeGesture { return inCorner }
+        if gesture === panGesture { return !inCorner }
+        return true
+    }
 
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext(), let readout else { return }
@@ -379,6 +479,33 @@ final class TelemetryPanelPreviewView: UIView {
                                             w: Double(frame.width / parent.bounds.width),
                                             h: Double(frame.height / parent.bounds.height))
             normalized = normalized.snappedAndClamped()
+            config.frame = normalized
+            frame = normalized.rect(in: parent.bounds.size)
+            onMoved?(panel, normalized)
+            setNeedsDisplay()
+        default:
+            break
+        }
+    }
+
+    @objc private func handleResize(_ gesture: UIPanGestureRecognizer) {
+        guard !isLocked, let parent = superview, parent.bounds.width > 1 else { return }
+        switch gesture.state {
+        case .began:
+            startSize = frame.size
+        case .changed:
+            let translation = gesture.translation(in: parent)
+            let minWidth = parent.bounds.width * 0.12
+            let minHeight = parent.bounds.height * 0.12
+            let width = max(minWidth, min(parent.bounds.width - frame.minX, startSize.width + translation.x))
+            let height = max(minHeight, min(parent.bounds.height - frame.minY, startSize.height + translation.y))
+            frame.size = CGSize(width: width, height: height)
+            setNeedsLayout()
+        case .ended, .cancelled:
+            let normalized = TelemetryFrame(x: Double(frame.minX / parent.bounds.width),
+                                            y: Double(frame.minY / parent.bounds.height),
+                                            w: Double(frame.width / parent.bounds.width),
+                                            h: Double(frame.height / parent.bounds.height)).snappedAndClamped()
             config.frame = normalized
             frame = normalized.rect(in: parent.bounds.size)
             onMoved?(panel, normalized)

@@ -113,6 +113,16 @@ enum LeanMountPreset: String, CaseIterable {
         }
     }
 
+    /// 车头方向在手机坐标系中的单位向量；与 signedAngle 的左右约定一致。
+    var forwardAxis: LeanVector {
+        switch self {
+        case .upright: LeanVector(x: 0, y: 1, z: 0)
+        case .inverted: LeanVector(x: 0, y: -1, z: 0)
+        case .topLeft: LeanVector(x: 1, y: 0, z: 0)
+        case .topRight: LeanVector(x: -1, y: 0, z: 0)
+        }
+    }
+
     func signedAngle(to gravity: LeanVector) -> Double? {
         guard (0.5...1.5).contains(gravity.length) else { return nil }
         let g = gravity.normalized()

@@ -378,6 +378,10 @@ struct RideSnapshot {
     var signedLean: Double = 0
     var hasSignedLean = false
     var gForce: Double = 0
+    /// 横向/纵向分量，仅在已知车头方向时有效；只用于仪表显示。
+    var lateralG: Double = 0
+    var longitudinalG: Double = 0
+    var hasDirectionalG = false
     var altitude: Double = 0
     var distance: Double = 0
     var elapsed: TimeInterval = 0

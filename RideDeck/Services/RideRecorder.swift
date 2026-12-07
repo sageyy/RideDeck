@@ -234,6 +234,9 @@ final class RideRecorder {
         snapshot.signedLean = TelemetryService.shared.signedLean
         snapshot.hasSignedLean = TelemetryService.shared.hasSignedLean
         snapshot.gForce = g?.value ?? 0
+        snapshot.lateralG = TelemetryService.shared.lateralG
+        snapshot.longitudinalG = TelemetryService.shared.longitudinalG
+        snapshot.hasDirectionalG = TelemetryService.shared.hasDirectionalG
         if snapshot.isRecording, !snapshot.isPaused, time.isFinite {
             let recordsLean = lean.map {
                 RideLeanRecordingPolicy.includes(magnitude: $0.magnitude, threshold: leanRecordThreshold)

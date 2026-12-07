@@ -12,6 +12,10 @@ final class TelemetryService {
     private(set) var signedLean = 0.0
     private(set) var hasSignedLean = false
     private(set) var hasLeanReading = false
+    /// 横向 G：正值向右；纵向 G：正值加速、负值制动。仅在已知车头方向时有效。
+    private(set) var lateralG = 0.0
+    private(set) var longitudinalG = 0.0
+    private(set) var hasDirectionalG = false
     var onMotionUpdate: ((TimeInterval, RideGReading?, RideLeanReading?) -> Void)?
     var onCalibrationPhase: ((LeanCalibrationCapture.Update) -> Void)?
     var onCalibrationFailure: ((String) -> Void)?
@@ -61,11 +65,20 @@ final class TelemetryService {
                 let signedValue = self.mount?.signedAngle(to: gravity) ?? self.reference?.signedAngle(to: gravity)
                 let raw = hasSignedReference ? signedValue : self.fallbackReference.map { $0.angle(to: gravity) }
                 let reading = self.leanFilter.sample(raw, signed: hasSignedReference, at: time)
+                let directional = self.directionalG(reading: g, gravity: gravity)
+                let hasAxes = hasSignedReference
                 DispatchQueue.main.async {
                     self.lean = reading?.magnitude ?? 0
                     self.signedLean = reading?.signed ?? 0
                     self.hasSignedLean = reading?.signed != nil
                     self.hasLeanReading = reading != nil
+                    if let directional {
+                        self.lateralG = directional.lateral
+                        self.longitudinalG = directional.longitudinal
+                        self.hasDirectionalG = true
+                    } else if !hasAxes {
+                        self.hasDirectionalG = false
+                    }
                     self.onMotionUpdate?(time, g, reading)
                 }
             }
@@ -131,6 +144,22 @@ final class TelemetryService {
             self?.captureID = nil
             self?.capture = LeanCalibrationCapture()
         }
+    }
+
+    /// 把过滤后的水平加速度投影到车头/横向轴上；没有姿态基准时返回 nil。
+    private func directionalG(reading: RideGReading?, gravity: LeanVector) -> (lateral: Double, longitudinal: Double)? {
+        guard let reading, let horizontal = reading.horizontal else { return nil }
+        let forward: LeanVector
+        if let reference {
+            forward = reference.axis
+        } else if let mount {
+            forward = mount.forwardAxis
+        } else {
+            return nil
+        }
+        let right = gravity.normalized().cross(forward)
+        guard right.length > 0.5 else { return nil }
+        return (horizontal.dot(right.normalized()), horizontal.dot(forward))
     }
 
     private func handleCalibration(_ gravity: LeanVector, spin: Double, acceleration: Double, at time: TimeInterval) {

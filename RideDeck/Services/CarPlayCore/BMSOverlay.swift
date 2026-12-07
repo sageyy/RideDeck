@@ -121,17 +121,22 @@ enum LargeReadoutOverlay {
         let layout = TelemetryLayoutStore.shared.layout(for: vehicleID)
         let snapshot = RideRecorder.shared.displaySnapshot
         let reading = CarPlayService.shared.bms.freshReading
+        var thresholds = TelemetryThresholds.standard
+        thresholds.leanScale = layout.leanScale
+        thresholds.speedFullScale = layout.speedFullScaleKPH
         let readout = TelemetryReadout(
             speed: max(0, snapshot.speed),
             peakSpeed: max(0, snapshot.maxSpeed),
             lean: snapshot.lean,
             signedLean: snapshot.hasSignedLean ? snapshot.signedLean : nil,
             gForce: max(0, snapshot.gForce),
+            lateralG: snapshot.hasDirectionalG ? snapshot.lateralG : nil,
+            longitudinalG: snapshot.hasDirectionalG ? snapshot.longitudinalG : nil,
             soc: reading?.stateOfCharge,
             voltage: reading?.voltage,
             current: reading?.current,
             units: SettingsStore.shared.unitSystem,
-            thresholds: .standard
+            thresholds: thresholds
         )
         return LargeReadout(readout: readout, layout: layout)
     }

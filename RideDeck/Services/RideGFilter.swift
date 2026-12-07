@@ -4,6 +4,8 @@ struct RideGReading {
     let value: Double
     /// Earliest raw sample that may contribute to this reading (Core Motion time).
     let windowStart: TimeInterval
+    /// 平均后的水平加速度向量（设备坐标系），用于拆分横向/纵向 G。
+    var horizontal: LeanVector? = nil
 }
 
 /// Estimated horizontal acceleration in g, independent of the phone's mounting orientation.
@@ -56,8 +58,10 @@ struct RideGFilter {
             sum = sum + entry.sample.vector * (entry.sample.time - previous)
             previous = entry.sample.time
         }
-        let value = sum.length / Self.windowDuration
-        return RideGReading(value: value < 0.02 ? 0 : value, windowStart: filtered[0].sourceStart)
+        let average = sum * (1 / Self.windowDuration)
+        let value = average.length
+        return RideGReading(value: value < 0.02 ? 0 : value, windowStart: filtered[0].sourceStart,
+                            horizontal: average)
     }
 
     private mutating func reset() {
