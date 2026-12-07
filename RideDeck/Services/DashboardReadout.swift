@@ -12,6 +12,8 @@ struct DashboardMetric: Equatable {
 /// Fully formatted once per display snapshot and shared by the bitmap and browser renderers.
 struct DashboardReadout: Equatable {
     let skin: DashboardSkin
+    let mapFraming: DashboardMapFraming
+    let sidebarOnRight: Bool
     let speedText: String
     let speedUnit: String
     let speedRatio: Double
@@ -21,7 +23,7 @@ struct DashboardReadout: Equatable {
     let footer: [DashboardMetric?]
 
     init(configuration: DashboardSkinConfiguration, telemetry: TelemetryReadout,
-         altitude: Double?, weather: CurrentRideWeather?) {
+         altitude: Double?, weather: CurrentRideWeather?, sidebarOnRight: Bool = false) {
         func level(_ value: Double, scale: Double) -> Double? {
             guard value.isFinite, scale.isFinite, scale > 0 else { return nil }
             return (min(1, abs(value / scale)) * 1000).rounded() / 1000
@@ -67,6 +69,8 @@ struct DashboardReadout: Equatable {
         }
 
         skin = configuration.skin
+        mapFraming = configuration.mapFraming
+        self.sidebarOnRight = sidebarOnRight
         speedText = telemetry.speedText
         speedUnit = telemetry.speedUnit
         speedRatio = level(telemetry.speed, scale: telemetry.thresholds.speedFullScale) ?? 0
@@ -92,8 +96,9 @@ struct DashboardReadout: Equatable {
             func coordinates(_ rect: CGRect) -> [Double] { [rect.minX, rect.minY, rect.width, rect.height].map { Double($0) } }
             message["map"] = ["wide": coordinates(DashboardMapLayout.wide),
                               "compact": coordinates(DashboardMapLayout.compact),
-                              "minAspect": DashboardMapLayout.minimumWideAspect] as [String: Any]
-            message["navigationLabel"] = CWL("CarPlay 导航")
+                              "minAspect": DashboardMapLayout.minimumWideAspect,
+                              "sidebarPercent": mapFraming.sidebarPercent, "sidebarOnRight": sidebarOnRight,
+                              "sideFeather": DashboardMapLayout.sideFeather, "verticalFeather": DashboardMapLayout.verticalFeather] as [String: Any]
             message["ticks"] = speedTicks
             message["secondaryLevel"] = secondary?.level
         }

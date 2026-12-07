@@ -21,7 +21,7 @@ import Foundation
 enum BrowserReceiverPage {
     /// Sent with hello/format. An open page from an older app build reloads itself,
     /// because its in-page reconnect would otherwise keep running the old script.
-    static var version: String { "1.0.8-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
+    static var version: String { "1.0.9-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
     static var html: Data {
         if CarWithinLanguage.isEnglish,
            let url = Bundle.main.url(forResource: "Receiver.en", withExtension: "html"),
@@ -41,6 +41,7 @@ enum BrowserReceiverPage {
 :root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#05070b;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
 main{position:relative;width:100%;height:100%}video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;pointer-events:none}
 #picture{position:absolute;inset:0;overflow:hidden}
+#picture>video,#picture>canvas{left:var(--frame-left,0px);width:var(--frame-width,100%)}
 #touch{position:absolute;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #startPlayback{position:fixed;z-index:5;top:50%;left:50%;transform:translate(-50%,-50%);background:#0a84ff;font-size:17px;padding:12px 20px}
 #top{position:fixed;z-index:3;left:16px;right:16px;top:14px;left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:flex-start;gap:10px;pointer-events:none}
@@ -48,8 +49,8 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 .toolbar{display:flex;flex-direction:column;align-items:flex-end;gap:8px}.actions{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}.actions>*{white-space:nowrap}button,a.chip{pointer-events:auto;border:0;border-radius:13px;padding:9px 13px;background:rgba(18,24,36,.82);color:#fff;font:inherit;font-size:14px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);cursor:pointer;text-decoration:none}
 #stats{position:fixed;z-index:3;left:max(16px,env(safe-area-inset-left));top:calc(max(14px,env(safe-area-inset-top)) + 46px);font:12px/1.5 ui-monospace,Menlo,monospace;color:#d1d1d6;white-space:pre}
 .tp{position:fixed;z-index:4;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid rgba(255,255,255,.9);background:rgba(10,132,255,.35);pointer-events:none}
-#status,#fast,#statsButton,#full{transition:opacity .3s,visibility .3s}
-.idle #top:not(:focus-within) :is(#status,#fast,#statsButton,#full){opacity:0;visibility:hidden}
+#status,#fast,#statsButton,#full,#mapSidebar{transition:opacity .3s,visibility .3s}
+.idle #top:not(:focus-within) :is(#status,#fast,#statsButton,#full,#mapSidebar){opacity:0;visibility:hidden}
 .fullscreen :is(#status,.actions,#stats,#startPlayback){display:none}
 .fullscreen #top{justify-content:flex-end}
 #telemetry{position:fixed;left:0;top:0;width:100%;height:100%;z-index:4;pointer-events:none;font-variant-numeric:tabular-nums;text-shadow:0 2px 8px rgba(0,0,0,.7)}
@@ -129,8 +130,17 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 #telemetry .dash.navigation{display:block;background:transparent;color:#fff}
 #telemetry .dash.navigation::before{content:none}
 .navigation-on #top,.navigation-on #stats{z-index:5}
-#telemetry .dmap{position:absolute;box-shadow:0 0 0 1px #304259;border-radius:3px}
-#telemetry .dnavtitle{position:absolute;top:4%;left:24.5%;width:51%;color:#a3bad3;text-align:center;font-size:calc(var(--u) * .034);letter-spacing:.06em}
+.navigation-on{background:#060a11}
+#telemetry .dmap{position:absolute;background:
+ linear-gradient(to right,#060a11,rgba(6,10,17,.40) var(--sx-mid),transparent var(--sx)),
+ linear-gradient(to left,#060a11,rgba(6,10,17,.40) var(--sx-mid),transparent var(--sx)),
+ linear-gradient(to bottom,#060a11,rgba(6,10,17,.40) var(--sy-mid),transparent var(--sy)),
+ linear-gradient(to top,#060a11,rgba(6,10,17,.40) var(--sy-mid),transparent var(--sy))}
+#telemetry .drail{position:absolute;left:22.5%;width:20.5%;height:max(1px,calc(var(--u) * .006));transform:translateY(-50%);--flow:to right;--start:#50a9ff;--glow:rgba(80,169,255,.20);background:linear-gradient(var(--flow),var(--start),transparent)}
+#telemetry .drail::before{content:'';position:absolute;inset:-2px 0;background:linear-gradient(var(--flow),var(--glow),transparent)}
+#telemetry .drail.right{left:auto;right:22.5%;--flow:to left;--start:#ff3d50;--glow:rgba(255,61,80,.20)}
+#telemetry .drail.top{top:11.5%}#telemetry .drail.bottom{top:83%}
+#telemetry .navigation.compact .drail{display:none}
 #telemetry .dwing{position:absolute;top:11.5%;width:17.4%;height:71.5%;--wing:#50a9ff}
 #telemetry .dwing.left{left:5.1%}#telemetry .dwing.right{right:5.1%;--wing:#ff3d50}
 #telemetry .dwing.danger{--wing:#ff3d50}
@@ -151,12 +161,12 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 #telemetry .dash.navigation.compact .dwing.left{left:4.5%}#telemetry .dash.navigation.compact .dwing.right{right:4.5%}
 #telemetry .dash.navigation.compact .dvalue{top:10%;height:55%}
 #telemetry .dash.navigation.compact .dlabel{top:69%}
-#telemetry .dash.navigation.compact .dnavtitle{top:1%}
 </style>
 </head>
 <body><main><div id="picture"><video id="video" muted autoplay playsinline disablepictureinpicture disableremoteplayback></video><canvas id="view" hidden></canvas><canvas id="hold" hidden></canvas></div><div id="touch"></div></main>
 <div id="top"><div id="status" class="badge"><span class="dot"></span><span>正在连接 RideDeck…</span></div><div class="toolbar"><a href="https://github.com/sageyy/RideDeck" target="_blank" rel="noopener" class="badge" title="源代码">源码</a>
   <div class="actions"><a id="fast" class="chip" hidden>配置 HTTPS</a><button id="statsButton">统计</button><button id="full">全屏</button></div>
+  <button id="mapSidebar" hidden data-show="显示侧栏" data-hide="隐藏侧栏">显示侧栏</button>
   <button id="enableAudio" hidden>开启声音</button>
 </div></div>
 <div id="stats" class="badge" hidden></div>
@@ -434,7 +444,7 @@ function connect(){
 }
 // Align telemetry to the full CarPlay canvas. In navigation mode only the existing player
 // moves into the center viewport; its decoded size, frame rate and aspect-fit stay unchanged.
-let readoutWindow=null,picturePlacement='',lastReadout=null,lastPanelSig='',lastDashboardSig='';
+let readoutWindow=null,picturePlacement='',restoreSidebar=false,lastReadout=null,lastPanelSig='',lastDashboardSig='';
 function alignReadout(el){
  const vw=fmt&&fmt.width||window.innerWidth,vh=fmt&&fmt.height||window.innerHeight;
  const s=Math.min(window.innerWidth/vw,window.innerHeight/vh),w=vw*s,h=vh*s;
@@ -442,17 +452,37 @@ function alignReadout(el){
  Object.assign(el.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
  return {x,y,w,h};
 }
-function placeReadoutPicture(map,bounds){
- const placement=map?[bounds.x+map[0]*bounds.w,bounds.y+map[1]*bounds.h,map[2]*bounds.w,map[3]*bounds.h]:null;
- const key=placement?placement.join(','):'';
+function fitReadoutPicture(map,bounds,spec){
+ const vw=fmt&&fmt.width||bounds.w,vh=fmt&&fmt.height||bounds.h;
+ const percent=Math.max(0,Math.min(14,Number(spec.sidebarPercent)||0));
+ const dock=vw>=vh*spec.minAspect?Math.round(vw*percent/100):0;
+ const trim=restoreSidebar?0:dock,left=spec.sidebarOnRight?0:trim;
+ const availableW=bounds.w*map[2],availableH=bounds.h*map[3];
+ const scale=Math.min(availableW/(vw-trim),availableH/vh);
+ const w=(vw-trim)*scale,h=vh*scale;
+ const x0=bounds.x+bounds.w*map[0]+(availableW-w)/2,y0=bounds.y+bounds.h*map[1]+(availableH-h)/2;
+ return {clip:{x0,y0,w,h},full:{x0:x0-left*scale,y0,w:vw*scale,h},dock};
+}
+function placeReadoutPicture(frame){
+ const values=frame?[frame.clip.x0,frame.clip.y0,frame.clip.w,frame.clip.h,frame.full.x0,frame.full.w]:null;
+ const key=values?values.join(','):'';
+ // The button also follows the selected dock policy when two placements happen to be equal.
+ const button=$('#mapSidebar');
+ button.hidden=!frame||!frame.dock;
+ if(!button.hidden){
+  const text=restoreSidebar?button.dataset.hide:button.dataset.show;
+  if(button.textContent!==text)button.textContent=text;
+ }
  if(picturePlacement===key)return;
- clearFingers();picturePlacement=key;readoutWindow=map;
+ clearFingers();picturePlacement=key;readoutWindow=frame;
  const layer=$('#picture');
- if(placement){
-  const [x,y,w,h]=placement;
-  Object.assign(layer.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+ if(frame){
+  const {clip,full}=frame;
+  Object.assign(layer.style,{left:clip.x0+'px',top:clip.y0+'px',width:clip.w+'px',height:clip.h+'px'});
+  layer.style.setProperty('--frame-left',(full.x0-clip.x0)+'px');
+  layer.style.setProperty('--frame-width',full.w+'px');
  }else layer.removeAttribute('style');
- document.body.classList.toggle('navigation-on',!!map);
+ document.body.classList.toggle('navigation-on',!!frame);
 }
 function receiveReadout(message){lastReadout=message;refreshReadout()}
 function refreshReadout(){
@@ -461,8 +491,8 @@ function refreshReadout(){
  else applyReadout(lastReadout);
 }
 function applyReadout(m){
- const el=$('#telemetry'),bounds=alignReadout(el);
- placeReadoutPicture(null,bounds);
+ const el=$('#telemetry');alignReadout(el);
+ restoreSidebar=false;placeReadoutPicture(null);
  if(!largeReadout||!m||!m.panels||!m.panels.length){el.innerHTML='';el.hidden=true;lastPanelSig='';lastDashboardSig='';return}
  const H=parseFloat(el.style.height)||window.innerHeight||1;
  const sig=JSON.stringify(m.panels)+'|'+Math.round(H);
@@ -519,9 +549,11 @@ function applyDashboard(m){
  const map=mapSpec&&(compact?mapSpec.compact:mapSpec.wide);
  const mapIsValid=Array.isArray(map)&&map.length===4&&map.every(n=>Number.isFinite(n)&&n>=0&&n<=1)
    &&map[2]>0&&map[3]>0&&map[0]+map[2]<=1&&map[1]+map[3]<=1;
- placeReadoutPicture(mapIsValid?map:null,bounds);
+ if(!mapIsValid)restoreSidebar=false;
+ const frame=mapIsValid?fitReadoutPicture(map,bounds,mapSpec):null;
+ placeReadoutPicture(frame);
  const H=compact?Math.min(bounds.h,bounds.w*.85):bounds.h;
- const sig=JSON.stringify(m)+'|'+Math.round(H)+'|'+compact;
+ const sig=JSON.stringify(m)+'|'+Math.round(H)+'|'+compact+'|'+picturePlacement;
  if(sig===lastDashboardSig){el.hidden=false;return}
  lastDashboardSig=sig;lastPanelSig='';
  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -530,8 +562,12 @@ function applyDashboard(m){
  const style='--u:'+H.toFixed(1)+'px';
  const ratio=n=>Math.max(0,Math.min(1,Number(n)||0));
  let body;
- if(skin==='navigation'&&mapIsValid){
-  const windowStyle=['left','top','width','height'].map((k,i)=>k+':'+map[i]*100+'%').join(';');
+ if(frame){
+  const clip=frame.clip;
+  const sx=Math.min(.25,Math.max(.01,Number(mapSpec.sideFeather)||.16))*100;
+  const sy=Math.min(.25,Math.max(.01,Number(mapSpec.verticalFeather)||.085))*100;
+  const windowStyle=`left:${clip.x0-bounds.x}px;top:${clip.y0-bounds.y}px;width:${clip.w}px;height:${clip.h}px;--sx:${sx}%;--sx-mid:${sx*.46}%;--sy:${sy}%;--sy-mid:${sy*.46}%`;
+  const rails='<i class="drail top"></i><i class="drail bottom"></i><i class="drail right top"></i><i class="drail right bottom"></i>';
   const wing=(side,value,level,ticks,danger)=>{
    const edge='M100 100H47L5 50L49 0H100';
    let marks='';
@@ -541,8 +577,10 @@ function applyDashboard(m){
      marks+='<path d="M'+x+' '+y+'h8" stroke="currentColor" stroke-width=".6" opacity=".62"/>';
     }
    }
+   const shade='wingShade-'+side;
    const gauge='<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'
-    +'<path d="'+edge+'Z" fill="currentColor" opacity=".07"/>'
+    +'<defs><linearGradient id="'+shade+'"><stop stop-color="currentColor" stop-opacity=".12"/><stop offset=".45" stop-color="currentColor" stop-opacity=".06"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>'
+    +'<path d="'+edge+'Z" fill="url(#'+shade+')"/>'
     +'<path d="'+edge+'" fill="none" stroke="currentColor" stroke-width="2.1" opacity=".25" stroke-linejoin="round"/>'
     +'<path d="'+edge+'" fill="none" stroke="currentColor" stroke-width=".85" opacity=".86" stroke-linejoin="round"/>'
     +(ratio(level)>0?'<path d="'+edge+'" fill="none" pathLength="1" stroke="currentColor" stroke-width="1.6" stroke-dasharray="'+ratio(level)+' 1" stroke-linejoin="round"/>':'')
@@ -555,7 +593,7 @@ function applyDashboard(m){
    return '<div class="dwing '+side+(danger?' danger':'')+'">'+gauge+numbers+label+'</div>';
   };
   body='<div class="dash navigation'+(compact?' compact':'')+'" style="'+style+'"><div class="dmap" style="'+windowStyle+'"></div>'
-   +'<div class="dnavtitle">'+esc(m.navigationLabel)+'</div>'
+   +rails
    +wing('left',{label:m.unit,value:m.speed},m.ratio,m.ticks,m.danger)
    +wing('right',m.secondary,m.secondaryLevel,[],false)+stats+'</div>';
  }else if(skin==='race'){
@@ -854,6 +892,7 @@ setInterval(()=>{
 // ---------- input ----------
 const fingers=new Map();let nextFingerId=0;
 function picture(){
+ if(readoutWindow)return readoutWindow.full;
  const el=useWebCodecs?view:video,r=el.getBoundingClientRect();
  const vw=(useWebCodecs?view.width:video.videoWidth)||16,vh=(useWebCodecs?view.height:video.videoHeight)||9;
  const s=Math.min(r.width/vw,r.height/vh),w=vw*s,h=vh*s;return{x0:r.left+(r.width-w)/2,y0:r.top+(r.height-h)/2,w,h}
@@ -863,14 +902,18 @@ function clearFingers(){
  fingers.forEach(f=>{if(f.dot)f.dot.remove()});fingers.clear();send({type:'touches',points:[]});
 }
 function sendFingers(){
- const p=picture(),points=[];
- for(const f of fingers.values())points.push({id:f.id,x:Math.max(0,Math.min(1,(f.cx-p.x0)/p.w)),y:Math.max(0,Math.min(1,(f.cy-p.y0)/p.h))});
+ const p=picture(),visible=readoutWindow?readoutWindow.clip:p,points=[];
+ const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+ if(!p.w||!p.h)return;
+ for(const f of fingers.values())points.push({id:f.id,
+  x:clamp((clamp(f.cx,visible.x0,visible.x0+visible.w)-p.x0)/p.w,0,1),
+  y:clamp((clamp(f.cy,visible.y0,visible.y0+visible.h)-p.y0)/p.h,0,1)});
  send({type:'touches',points});
 }
 touchLayer.addEventListener('pointerdown',e=>{
  if(fingers.size>=10)return;
  if(readoutWindow){
-  const r=picture();
+  const r=readoutWindow.clip;
   if(!shown||!r.w||!r.h||e.clientX<r.x0||e.clientX>r.x0+r.w||e.clientY<r.y0||e.clientY>r.y0+r.h)return;
  }
  try{touchLayer.setPointerCapture(e.pointerId)}catch(_){}
@@ -892,6 +935,7 @@ document.addEventListener('visibilitychange',()=>{
  if(largeReadout)send({type:'readoutVisibility',visible:!document.hidden});
  if(!document.hidden&&useWebCodecs&&decoder){wcWaiting=true;askKey('页面回到前台')}
 });
+$('#mapSidebar').onclick=()=>{restoreSidebar=!restoreSidebar;refreshReadout();wake()};
 $('#full').onclick=()=>{const d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen||(()=>{})).call(d)};
 function isFullscreen(){return !!(document.fullscreenElement||document.webkitFullscreenElement)}
 function fullscreenChanged(){document.body.classList.toggle('fullscreen',isFullscreen());wake()}

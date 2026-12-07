@@ -2,7 +2,7 @@ import UIKit
 
 /// Live output and settings previews share the same vector renderer.
 enum DashboardSkinRenderer {
-    static func draw(_ readout: DashboardReadout, in rect: CGRect, context: CGContext, preview: Bool = false) {
+    static func draw(_ readout: DashboardReadout, in rect: CGRect, context: CGContext, mapPicture: CGRect? = nil, preview: Bool = false) {
         guard rect.width > 8, rect.height > 8 else { return }
         UIGraphicsPushContext(context)
         defer { UIGraphicsPopContext() }
@@ -11,7 +11,7 @@ enum DashboardSkinRenderer {
         case .race: drawRace(readout, in: rect, context: context)
         case .minimal: drawMinimal(readout, in: rect, context: context)
         case .track: drawTrack(readout, in: rect, context: context)
-        case .navigation: drawNavigation(readout, in: rect, context: context, preview: preview)
+        case .navigation: drawNavigation(readout, in: rect, context: context, mapPicture: mapPicture, preview: preview)
         }
     }
 
@@ -95,7 +95,7 @@ enum DashboardSkinRenderer {
     }
 
     private static func drawNavigation(_ readout: DashboardReadout, in rect: CGRect,
-                                       context: CGContext, preview: Bool) {
+                                       context: CGContext, mapPicture: CGRect?, preview: Bool) {
         let blue = UIColor(red: 0.31, green: 0.66, blue: 1, alpha: 1)
         let red = UIColor(red: 1, green: 0.24, blue: 0.31, alpha: 1)
         let dark = UIColor(red: 0.025, green: 0.039, blue: 0.065, alpha: 1)
@@ -103,7 +103,11 @@ enum DashboardSkinRenderer {
         fill(dark, in: rect)
         let compact = DashboardMapLayout.isCompact(rect.size)
         let unit = min(rect.height, rect.width * (compact ? 0.85 : 1))
-        let map = DashboardMapLayout.viewport(in: rect)
+        if let map = preview ? DashboardMapLayout.viewport(in: rect) : mapPicture {
+            if preview { sampleMap(in: map, context: context) }
+            else { context.clear(map) }
+            featherMap(in: map, color: dark, context: context)
+        }
         let left = compact ? CGRect(x: 0.045, y: 0.07, width: 0.43, height: 0.23)
                            : CGRect(x: 0.051, y: 0.115, width: 0.174, height: 0.715)
         let right = CGRect(x: 1 - left.maxX, y: left.minY, width: left.width, height: left.height)
@@ -113,8 +117,16 @@ enum DashboardSkinRenderer {
         navigationWing(readout.secondary, ticks: [], frame: denormalize(right, in: rect), mirrored: true,
                        compact: compact, accent: red, unit: unit, context: context)
 
-        let cap = denormalize(CGRect(x: 0.245, y: compact ? 0.01 : 0.04, width: 0.51, height: 0.06), in: rect)
-        text(CWL("CarPlay 导航"), in: cap, size: unit * 0.034, weight: .medium, color: dim)
+        if !compact {
+            let leftFrame = denormalize(left, in: rect), rightFrame = denormalize(right, in: rect)
+            let reach = rect.width * 0.205
+            for y in [leftFrame.minY, leftFrame.maxY] {
+                navigationRail(from: leftFrame.maxX, to: leftFrame.maxX + reach, y: y, unit: unit,
+                               color: readout.speedBarDanger ? red : blue, context: context)
+                navigationRail(from: rightFrame.minX, to: rightFrame.minX - reach, y: y, unit: unit,
+                               color: red, context: context)
+            }
+        }
         let footer = denormalize(CGRect(x: 0.055, y: 0.864, width: 0.89, height: 0.109), in: rect)
         let columns = CGFloat(readout.footer.count)
         for (index, metric) in readout.footer.enumerated() {
@@ -134,11 +146,43 @@ enum DashboardSkinRenderer {
             text(metric.label, in: name, size: min(unit * 0.033, name.height * 0.83), weight: .medium, color: dim)
             text(metric.value, in: value, size: min(unit * 0.06, value.height * 0.90), weight: .bold, color: .white)
         }
-        let bezel = UIBezierPath(roundedRect: map.insetBy(dx: -1, dy: -1), cornerRadius: unit * 0.012)
-        UIColor(red: 0.12, green: 0.19, blue: 0.27, alpha: 1).setStroke()
-        bezel.lineWidth = max(1, unit * 0.004); bezel.stroke()
-        if preview { sampleMap(in: map, context: context) }
-        else { context.clear(map) }  // Reveal the live frame fitted behind this window.
+    }
+
+    /// The graphics bitmap is cached. These gradients only shape its alpha; the video is
+    /// still a single cropped/aspect-fitted image with no blur or extra per-frame render pass.
+    private static func featherMap(in map: CGRect, color: UIColor, context: CGContext) {
+        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                        colors: [color.cgColor, color.withAlphaComponent(0.40).cgColor,
+                                                 color.withAlphaComponent(0).cgColor] as CFArray,
+                                        locations: [0, 0.46, 1]) else { return }
+        let dx = map.width * CGFloat(DashboardMapLayout.sideFeather)
+        let dy = map.height * CGFloat(DashboardMapLayout.verticalFeather)
+        context.saveGState()
+        context.clip(to: map)
+        let bands: [(CGPoint, CGPoint)] = [
+            (CGPoint(x: map.minX, y: map.midY), CGPoint(x: map.minX + dx, y: map.midY)),
+            (CGPoint(x: map.maxX, y: map.midY), CGPoint(x: map.maxX - dx, y: map.midY)),
+            (CGPoint(x: map.midX, y: map.minY), CGPoint(x: map.midX, y: map.minY + dy)),
+            (CGPoint(x: map.midX, y: map.maxY), CGPoint(x: map.midX, y: map.maxY - dy)),
+        ]
+        for (start, end) in bands { context.drawLinearGradient(gradient, start: start, end: end, options: []) }
+        context.restoreGState()
+    }
+
+    private static func navigationRail(from start: CGFloat, to end: CGFloat, y: CGFloat, unit: CGFloat,
+                                       color: UIColor, context: CGContext) {
+        let strokes: [(width: CGFloat, opacity: CGFloat)] = [(max(3, unit * 0.016), 0.20), (max(1, unit * 0.006), 0.88)]
+        for (width, opacity) in strokes {
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                            colors: [color.withAlphaComponent(opacity).cgColor,
+                                                     color.withAlphaComponent(opacity * 0.55).cgColor,
+                                                     color.withAlphaComponent(0).cgColor] as CFArray,
+                                            locations: [0, 0.34, 1]) else { continue }
+            context.saveGState()
+            context.clip(to: CGRect(x: min(start, end), y: y - width / 2, width: abs(end - start), height: width))
+            context.drawLinearGradient(gradient, start: CGPoint(x: start, y: y), end: CGPoint(x: end, y: y), options: [])
+            context.restoreGState()
+        }
     }
 
     private static func navigationWing(_ metric: DashboardMetric?, ticks: [String], frame: CGRect,
@@ -151,7 +195,16 @@ enum DashboardSkinRenderer {
         let edge = UIBezierPath(); edge.move(to: points[0]); points.dropFirst().forEach { edge.addLine(to: $0) }
         let wing = UIBezierPath(cgPath: edge.cgPath)
         wing.close()
-        accent.withAlphaComponent(0.07).setFill(); wing.fill()
+        if let tint = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                 colors: [accent.withAlphaComponent(0.12).cgColor,
+                                          accent.withAlphaComponent(0.06).cgColor,
+                                          accent.withAlphaComponent(0).cgColor] as CFArray,
+                                 locations: [0, 0.45, 1]) {
+            context.saveGState()
+            context.addPath(wing.cgPath); context.clip()
+            context.drawLinearGradient(tint, start: point(0.05, 0.5), end: point(1, 0.5), options: [])
+            context.restoreGState()
+        }
         glow(center: point(0.52, 0.61), radius: frame.width * 0.68, color: accent, alpha: 0.13, context: context)
         edge.lineJoinStyle = .round; edge.lineCapStyle = .round
         edge.lineWidth = max(2, unit * 0.015)
@@ -230,7 +283,7 @@ enum DashboardSkinRenderer {
         let pointer = UIBezierPath(); pointer.move(to: p(0.52, 0.61)); pointer.addLine(to: p(0.60, 0.50))
         pointer.addLine(to: p(0.58, 0.66)); pointer.addLine(to: p(0.562, 0.61)); pointer.close()
         UIColor.white.setFill(); pointer.fill()
-        let badge = denormalize(CGRect(x: 0.03, y: 0.06, width: 0.35, height: 0.16), in: rect)
+        let badge = denormalize(CGRect(x: 0.16, y: 0.10, width: 0.29, height: 0.14), in: rect)
         fill(UIColor(white: 0.05, alpha: 0.90), in: badge)
         text(CWL("地图示例"), in: badge, size: rect.height * 0.087, weight: .semibold, color: .white)
     }
@@ -348,7 +401,9 @@ enum DashboardSkinRenderer {
         let minimum = max(6, min(rect.height, rect.width) * 0.08)
         let base = UIFont.monospacedDigitSystemFont(ofSize: max(minimum, size), weight: weight)
         let measured = (string as NSString).size(withAttributes: [.font: base]).width
-        let font = measured > rect.width ? base.withSize(max(minimum, size * rect.width / measured)) : base
+        // A small inset avoids "0.00…" when glyph rounding lands just over the slot width.
+        let usable = max(1, rect.width - 2)
+        let font = measured > usable ? base.withSize(max(minimum, base.pointSize * usable / measured)) : base
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = alignment
         paragraph.lineBreakMode = .byTruncatingTail

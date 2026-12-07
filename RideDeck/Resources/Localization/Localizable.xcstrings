@@ -20101,17 +20101,6 @@
         }
       }
     },
-    "CarPlay 导航": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CarPlay navigation"
-          }
-        }
-      }
-    },
     "地图示例": {
       "extractionState": "manual",
       "localizations": {
@@ -20174,17 +20163,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Customize readouts"
-          }
-        }
-      }
-    },
-    "恢复此皮肤默认读数": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reset readouts for this skin"
           }
         }
       }
@@ -20317,6 +20295,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Thunderstorms"
+          }
+        }
+      }
+    },
+    "完整画面": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full picture"
+          }
+        }
+      }
+    },
+    "隐藏侧栏 · {1}%": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide dock · {1}%"
+          }
+        }
+      }
+    },
+    "地图窗口": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Map window"
+          }
+        }
+      }
+    },
+    "CarPlay 侧栏": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay dock"
+          }
+        }
+      }
+    },
+    "用于在 CarPlay 打开地图后收起横屏侧栏；看不到完整操作区时请选择完整画面。近方屏和竖屏不裁切。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide the landscape dock when using Maps in CarPlay. Choose Full picture to restore all controls. Near-square and portrait layouts are not cropped."
+          }
+        }
+      }
+    },
+    "恢复此皮肤默认设置": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset this skin"
           }
         }
       }

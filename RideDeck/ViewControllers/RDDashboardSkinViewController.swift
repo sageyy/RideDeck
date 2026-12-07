@@ -61,7 +61,23 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
         }
         sections.append(SettingsSection(CWL("替换仪表读数"),
             footer: CWL("车速始终保留；没有数据时显示 —。天气只使用首页同地区的近期缓存，不额外联网。"), rows))
-        sections.append(SettingsSection("", [.action(CWL("恢复此皮肤默认读数"), icon: ("arrow.counterclockwise", .systemOrange)) { [weak self] in
+        if skin == .navigation {
+            let framings = DashboardMapFraming.allCases
+            let menu = ChoiceMenu(items: framings.map(\.title))
+            menu.selectedSegmentIndex = framings.firstIndex(of: configuration.mapFraming) ?? 0
+            menu.accessibilityLabel = CWL("地图窗口")
+            menu.addAction(UIAction { [weak self, weak menu] _ in
+                guard let self, let index = menu?.selectedSegmentIndex, framings.indices.contains(index) else { return }
+                var latest = self.settings.dashboardConfiguration(for: self.skin)
+                latest.mapFraming = framings[index]
+                self.settings.setDashboardConfiguration(latest)
+                self.reloadPage()
+            }, for: .valueChanged)
+            sections.append(SettingsSection(CWL("地图窗口"),
+                footer: CWL("用于在 CarPlay 打开地图后收起横屏侧栏；看不到完整操作区时请选择完整画面。近方屏和竖屏不裁切。"),
+                [.control(CWL("CarPlay 侧栏"), menu)]))
+        }
+        sections.append(SettingsSection("", [.action(CWL("恢复此皮肤默认设置"), icon: ("arrow.counterclockwise", .systemOrange)) { [weak self] in
             guard let self else { return }
             self.settings.setDashboardConfiguration(DashboardSkinConfiguration(skin: self.skin))
             self.reloadPage()

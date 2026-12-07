@@ -299,7 +299,7 @@ final class CarPlayService {
             probe.start(configuration: config, identity: identity, expectsLocalControl: false)
             return
         }
-        LargeReadoutOverlay.setActive(config.largeReadoutEnabled)
+        LargeReadoutOverlay.setActive(config.largeReadoutEnabled, sidebarOnRight: config.rightHandDrive)
         let receiver = NativeReceiver()
         self.receiver = receiver
         bind(receiver, token: token)

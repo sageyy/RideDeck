@@ -119,9 +119,9 @@ struct LargeReadout {
         }
     }
 
-    var hasMapWindow: Bool {
-        if case .dashboard(let model) = signature { return model.skin == .navigation }
-        return false
+    var navigation: DashboardReadout? {
+        guard case .dashboard(let model) = signature, model.skin == .navigation else { return nil }
+        return model
     }
 
     static let emptyMessage: [String: Any] = ["type": "readout", "panels": []]
@@ -135,6 +135,7 @@ enum LargeReadoutOverlay {
     }
     private struct BitmapKey: Equatable {
         let size: CGSize
+        let mapPicture: CGRect?
         let signature: LargeReadout.Signature
     }
 
@@ -144,9 +145,11 @@ enum LargeReadoutOverlay {
     private static var bitmap: (key: BitmapKey, image: CIImage)?
     // Accessed only while taking a snapshot on the main queue. No weather task is started.
     private static var weatherCache = DashboardWeatherCacheReader()
+    private static var sidebarOnRight = false // Frozen to the actual session's handedness; main queue only.
 
     /// Called on the main queue at the start/end of each receiver attempt.
-    static func setActive(_ active: Bool) {
+    static func setActive(_ active: Bool, sidebarOnRight: Bool = false) {
+        self.sidebarOnRight = sidebarOnRight
         lock.withLock {
             refresh.reset(active: active)
             latest = nil
@@ -202,7 +205,8 @@ enum LargeReadoutOverlay {
         }
         let weather = configuration.displays(.weather) && SettingsStore.shared.homeWeatherEnabled
             ? weatherCache.read(near: LocationService.shared.weatherLocation, now: now) : nil
-        let model = DashboardReadout(configuration: configuration, telemetry: readout, altitude: altitude, weather: weather)
+        let model = DashboardReadout(configuration: configuration, telemetry: readout, altitude: altitude,
+                                     weather: weather, sidebarOnRight: sidebarOnRight)
         return LargeReadout(readout: readout, layout: layout, signature: .dashboard(model))
     }
 
@@ -228,28 +232,43 @@ enum LargeReadoutOverlay {
         let clip = videoBounds ?? bounds
         let sample = enabled && bounds.width > 8 && bounds.height > 8 ? snapshot() : nil
         let model = sample?.model
-        let overlay = model.flatMap { graphic(for: $0, bounds: bounds, epoch: sample?.epoch ?? 0) }
-        let hasMapWindow = model?.hasMapWindow == true && overlay != nil
-        let window = hasMapWindow ? DashboardMapLayout.coreImageViewport(in: bounds) : clip
-        let fit = DashboardMapLayout.aspectFit(source.extent.size, in: window.intersection(clip))
+        var map: (source: CGRect, picture: CGRect)?
+        if let navigation = model?.navigation {
+            let region = DashboardMapLayout.sourceWindow(in: source.extent, framing: navigation.mapFraming,
+                                                         sidebarOnRight: navigation.sidebarOnRight)
+            let aperture = DashboardMapLayout.coreImageViewport(in: bounds).intersection(clip)
+            let fit = DashboardMapLayout.aspectFit(region.size, in: aperture)
+            if !fit.isEmpty { map = (region, fit) }
+        }
+        let overlay = model.flatMap { graphic(for: $0, bounds: bounds, mapPicture: map?.picture, epoch: sample?.epoch ?? 0) }
+        let visibleMap = overlay == nil ? nil : map
+        let region = visibleMap?.source ?? source.extent
+        let fit = visibleMap?.picture ?? DashboardMapLayout.aspectFit(region.size, in: clip)
         var canvas = CIImage(color: .black).cropped(to: bounds)
         if !fit.isEmpty {
-            let scale = fit.width / source.extent.width
-            let positioned = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-                .transformed(by: CGAffineTransform(translationX: fit.minX - source.extent.minX * scale,
-                                                   y: fit.minY - source.extent.minY * scale))
+            let scale = fit.width / region.width
+            let picture = region == source.extent ? source : source.cropped(to: region)
+            let positioned = picture.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                .transformed(by: CGAffineTransform(translationX: fit.minX - region.minX * scale,
+                                                   y: fit.minY - region.minY * scale))
             canvas = positioned.composited(over: canvas)
         }
         if let overlay { canvas = overlay.composited(over: canvas) }
-        return (canvas.cropped(to: bounds), hasMapWindow)
+        return (canvas.cropped(to: bounds), visibleMap != nil)
     }
 
-    private static func graphic(for model: LargeReadout, bounds: CGRect, epoch: UInt64) -> CIImage? {
+    private static func graphic(for model: LargeReadout, bounds: CGRect, mapPicture: CGRect?, epoch: UInt64) -> CIImage? {
         // One bitmap, capped at 2M pixels. Draw into a private graphics context on the output queue.
         let scale = min(1, sqrt(2_000_000 / (bounds.width * bounds.height)))
         let size = CGSize(width: max(8, (bounds.width * scale).rounded(.down)),
                           height: max(8, (bounds.height * scale).rounded(.down)))
-        let key = BitmapKey(size: size, signature: model.signature)
+        // Align the feather to the actual fitted image, not to the nominal viewport/letterbox.
+        let mapInBitmap = mapPicture.map { picture -> CGRect in
+            let x = size.width / bounds.width, y = size.height / bounds.height
+            return CGRect(x: (picture.minX - bounds.minX) * x, y: (bounds.maxY - picture.maxY) * y,
+                          width: picture.width * x, height: picture.height * y)
+        }
+        let key = BitmapKey(size: size, mapPicture: mapInBitmap, signature: model.signature)
         let image: CIImage
         if let cached = lock.withLock({ bitmap?.key == key ? bitmap?.image : nil }) {
             image = cached
@@ -257,13 +276,13 @@ enum LargeReadoutOverlay {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             format.preferredRange = .standard
-            if case .dashboard = model.signature { format.opaque = !model.hasMapWindow }
+            if case .dashboard = model.signature { format.opaque = mapInBitmap == nil }
             else { format.opaque = false }
             let rendered = UIGraphicsImageRenderer(size: size, format: format).image { output in
                 let canvas = CGRect(origin: .zero, size: size)
                 switch model.signature {
                 case .dashboard(let readout):
-                    DashboardSkinRenderer.draw(readout, in: canvas, context: output.cgContext)
+                    DashboardSkinRenderer.draw(readout, in: canvas, context: output.cgContext, mapPicture: mapInBitmap)
                 case .panels:
                     for panel in TelemetryPanel.allCases {
                         let config = model.layout.config(panel)

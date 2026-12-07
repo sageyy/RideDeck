@@ -98,13 +98,37 @@ extension DashboardSkin {
     }
 }
 
+/// Presentation-only trim for a known CarPlay side rail. Keep a full-frame option for
+/// app switching or a layout whose dock is wider/narrower than the default.
+enum DashboardMapFraming: String, CaseIterable {
+    case hide8, hide10, hide12, hide14, full
+
+    static let standard: Self = .hide10
+
+    var sidebarPercent: Int {
+        switch self {
+        case .hide8: return 8
+        case .hide10: return 10
+        case .hide12: return 12
+        case .hide14: return 14
+        case .full: return 0
+        }
+    }
+
+    var title: String {
+        self == .full ? CWL("完整画面") : CWL("隐藏侧栏 · {1}%", [String(sidebarPercent)])
+    }
+}
+
 /// Only known slots and values are retained. Old installations keep their original skin/fields.
 struct DashboardSkinConfiguration: Equatable {
+    private static let mapKey = "mapFraming"
     let skin: DashboardSkin
     private(set) var overrides: [String: String] = [:]
 
     init(skin: DashboardSkin, stored: [String: String]? = nil) {
         self.skin = skin
+        if let raw = stored?[Self.mapKey], let framing = DashboardMapFraming(rawValue: raw) { mapFraming = framing }
         for slot in skin.slots {
             if let raw = stored?[slot.rawValue], let field = DashboardField(rawValue: raw) { self[slot] = field }
         }
@@ -118,15 +142,28 @@ struct DashboardSkinConfiguration: Equatable {
         }
     }
 
+    var mapFraming: DashboardMapFraming {
+        get {
+            guard skin == .navigation else { return .full }
+            return overrides[Self.mapKey].flatMap(DashboardMapFraming.init(rawValue:)) ?? .standard
+        }
+        set {
+            guard skin == .navigation else { return }
+            overrides[Self.mapKey] = newValue == .standard ? nil : newValue.rawValue
+        }
+    }
+
     func displays(_ field: DashboardField) -> Bool { skin.slots.contains { self[$0] == field } }
 }
 
-/// Shared top-left viewport for the renderer, Core Image and browser. Fit the whole frame so
-/// CarPlay's maneuver banner and buttons remain visible; never stretch or crop the stream.
+/// Shared viewport and feather geometry for the renderer, Core Image and browser. Trim only
+/// the selected horizontal dock strip; aspect-fit everything else without a vertical crop.
 enum DashboardMapLayout {
     static let minimumWideAspect = 1.25
-    static let wide = CGRect(x: 0.225, y: 0.14, width: 0.55, height: 0.68)
-    static let compact = CGRect(x: 0.045, y: 0.32, width: 0.91, height: 0.50)
+    static let wide = CGRect(x: 0.09, y: 0.06, width: 0.82, height: 0.78)
+    static let sideFeather = 0.16
+    static let verticalFeather = 0.085
+    static let compact = CGRect(x: 0.045, y: 0.32, width: 0.91, height: 0.52)
 
     static func isCompact(_ size: CGSize) -> Bool {
         size.width < size.height * CGFloat(minimumWideAspect)
@@ -141,6 +178,14 @@ enum DashboardMapLayout {
     static func coreImageViewport(in bounds: CGRect) -> CGRect {
         let rect = viewport(in: bounds)
         return CGRect(x: rect.minX, y: bounds.maxY - (rect.maxY - bounds.minY), width: rect.width, height: rect.height)
+    }
+
+    static func sourceWindow(in frame: CGRect, framing: DashboardMapFraming, sidebarOnRight: Bool) -> CGRect {
+        // Portrait and near-square CarPlay may put the dock below the map, not on the side.
+        guard !frame.isEmpty, !isCompact(frame.size), framing != .full else { return frame }
+        let trim = (frame.width * CGFloat(framing.sidebarPercent) / 100).rounded()
+        return CGRect(x: frame.minX + (sidebarOnRight ? 0 : trim), y: frame.minY,
+                      width: frame.width - trim, height: frame.height)
     }
 
     static func aspectFit(_ size: CGSize, in bounds: CGRect) -> CGRect {
