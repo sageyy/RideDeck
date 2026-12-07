@@ -24,6 +24,9 @@ final class ANTBMSController: NSObject {
     private let bmsLiveSummary = BMSLiveSummaryView()
     private var bmsDeviceList: [UUID] = []
 
+    /// Large readout only needs the existing ANT BMS state of charge; no new sensor is started.
+    var freshReading: ANTBMSReading? { bmsClient.freshReading }
+
     override init() {
         super.init()
         configureBMS()

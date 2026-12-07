@@ -51,6 +51,8 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 .idle #top:not(:focus-within) :is(#status,#fast,#statsButton,#full){opacity:0;visibility:hidden}
 .fullscreen :is(#status,.actions,#stats,#startPlayback){display:none}
 .fullscreen #top{justify-content:flex-end}
+#readout{position:fixed;z-index:4;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);max-width:calc(100% - 24px);display:flex;gap:10px;align-items:flex-end;padding:10px 14px;border-radius:24px;background:rgba(8,12,18,.74);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);pointer-events:none;font-variant-numeric:tabular-nums;text-shadow:0 2px 8px rgba(0,0,0,.7)}
+#readout .cell{min-width:72px;text-align:center}#readout .cell.main{min-width:150px}#readout small{display:block;font-size:13px;color:#aeb5c0}#readout b{display:block;font:800 clamp(26px,6vw,58px)/1 ui-monospace,Menlo,monospace;color:#fff}#readout .cell.main b{font-size:clamp(42px,10vw,96px);color:#ff9f0a}#readout .unit{margin-top:6px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -60,6 +62,7 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
   <button id="enableAudio" hidden>开启声音</button>
 </div></div>
 <div id="stats" class="badge" hidden></div>
+<div id="readout" hidden><div class="cell main"><small>速度</small><b id="roSpeed">0</b><small id="roSpeedUnit" class="unit">km/h</small></div><div class="cell"><small>倾角</small><b id="roLean">0°</b></div><div class="cell"><small>G 值</small><b id="roGravity">0.00</b></div><div class="cell"><small>电量</small><b id="roBattery">—</b></div></div>
 <button id="startPlayback" hidden>开始播放</button>
 <script>
 /* This early check uses ES5 so even a restricted WebView can explain why playback cannot start. */
@@ -98,7 +101,7 @@ const PERF={
  quality:{lagMs:700,queue:40,fast:0.8,faster:1.6,jump:4},
  speed:{lagMs:100,queue:5,fast:0.15,faster:0.4,jump:1}
 };
-let perfMode='auto',P=PERF.auto,showTouches=false;
+let perfMode='auto',P=PERF.auto,showTouches=false,largeReadout=false;
 // Hitches: skips to a keyframe or stall recoveries, newest last (ms timestamps).
 let hitches=[],lastStruggle=0;
 function hitch(reason){
@@ -331,11 +334,22 @@ function connect(){
  ws.onmessage=e=>{if(typeof e.data==='string')onText(JSON.parse(e.data));else{const u=new Uint8Array(e.data);if(u[0]===3){onAudioPacket(u);return}received++;useWebCodecs?onPacketWC(u):onBinaryMSE(u)}};
  ws.onclose=()=>restart('连接已断开',false);ws.onerror=()=>{};
 }
+function applyReadout(m){
+ const el=document.getElementById('readout');if(!el)return;
+ if(!largeReadout||!m){el.hidden=true;return}
+ document.getElementById('roSpeed').textContent=m.speed||'0';
+ document.getElementById('roSpeedUnit').textContent=m.speedUnit||'';
+ document.getElementById('roLean').textContent=m.lean||'—';
+ document.getElementById('roGravity').textContent=m.gravity||'0.00';
+ document.getElementById('roBattery').textContent=m.battery||'—';
+ el.hidden=false;
+}
 function onText(m){
+ if(m.type==='readout'){applyReadout(m);return}
  if(m.type==='hello'){
   if(m.page!==PAGE_VERSION){location.reload();return}
   if(PERF[m.perf]){perfMode=m.perf;P=PERF[m.perf]}
-  showTouches=!!m.showTouches;audioOffered=!!m.audio;ensureAudioPlayback();
+  showTouches=!!m.showTouches;largeReadout=!!m.largeReadout;if(!largeReadout)applyReadout(null);audioOffered=!!m.audio;ensureAudioPlayback();
   // Plain HTTP cannot run WebCodecs; offer the HTTPS page when RideDeck serves one.
   if(!canWebCodecs&&location.protocol==='http:'&&m.securePort>0){fastLink.href='/https-setup';fastLink.hidden=false}
   return}

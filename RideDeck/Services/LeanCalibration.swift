@@ -203,6 +203,13 @@ struct RideLeanReading {
     let signed: Double?
 }
 
+/// 记录阈值只决定哪些倾角读数进入存档派生值；0 表示全部记录。
+enum RideLeanRecordingPolicy {
+    static func includes(magnitude: Double, threshold: Double) -> Bool {
+        threshold <= 0 || magnitude >= threshold
+    }
+}
+
 struct RideLeanFilter {
     private var degrees = 0.0
     private var lastTime: TimeInterval?

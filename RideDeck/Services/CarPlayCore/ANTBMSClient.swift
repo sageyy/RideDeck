@@ -31,6 +31,7 @@ final class ANTBMSClient: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     private var retryDelay: TimeInterval = 2
     private var disconnecting = Set<UUID>()
     private(set) var status = "未连接 BMS"
+    private let sampleLock = NSLock()
     private(set) var sample: ANTBMSSample?
     var onChange: (() -> Void)?
     var onLog: ((String) -> Void)?
@@ -39,8 +40,20 @@ final class ANTBMSClient: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     var selectedID: UUID? { defaults.string(forKey: "antBMSPeripheral").flatMap(UUID.init(uuidString:)) }
     var selectedName: String { defaults.string(forKey: "antBMSName") ?? "未选择" }
     var freshReading: ANTBMSReading? {
-        guard let sample, sample.isFresh(at: ProcessInfo.processInfo.systemUptime) else { return nil }
+        guard let sample = currentSample(), sample.isFresh(at: ProcessInfo.processInfo.systemUptime) else { return nil }
         return sample.reading
+    }
+
+    private func currentSample() -> ANTBMSSample? {
+        sampleLock.lock()
+        defer { sampleLock.unlock() }
+        return sample
+    }
+
+    private func updateSample(_ value: ANTBMSSample?) {
+        sampleLock.lock()
+        sample = value
+        sampleLock.unlock()
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -251,7 +264,7 @@ final class ANTBMSClient: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
               error == nil, let data = characteristic.value else { return }
         let readings = parser.append(data)
         guard let reading = readings.last else { return }
-        sample = ANTBMSSample(reading: reading, uptime: ProcessInfo.processInfo.systemUptime)
+        updateSample(ANTBMSSample(reading: reading, uptime: ProcessInfo.processInfo.systemUptime))
         retryDelay = 2
         update("ANT 实时数据已连接")
         onChange?()
@@ -266,10 +279,11 @@ final class ANTBMSClient: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     private func tick() {
         guard enabled else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if let sample, !sample.isFresh(at: now) {
+        let latestSample = currentSample()
+        if let latestSample, !latestSample.isFresh(at: now) {
             update("BMS 数据已过期，等待恢复")
         }
-        if let connectedAt, now - (sample?.uptime ?? connectedAt) > 12 {
+        if let connectedAt, now - (latestSample?.uptime ?? connectedAt) > 12 {
             failConnection("BMS 未返回有效实时数据，正在重连")
             return
         }
@@ -295,7 +309,7 @@ final class ANTBMSClient: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
 
     private func clearConnection() {
         let previous = peripheral
-        peripheral = nil; writer = nil; reader = nil; sample = nil
+        peripheral = nil; writer = nil; reader = nil; updateSample(nil)
         connectedAt = nil; writePending = false; parser = ANTBMSProtocol()
         previous?.delegate = nil
         if let previous, previous.state != .disconnected {

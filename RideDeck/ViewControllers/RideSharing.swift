@@ -7,19 +7,25 @@ enum RideSharing {
 
     static func choosePrivacy(for format: Format, record: RideRecord, from host: UIViewController, anchor: UIView) {
         guard !record.track.isEmpty else { notice("这次骑行没有可分享的 GPS 轨迹。", on: host); return }
+        let masksByDefault = SettingsStore.shared.shareMasksEndpointsByDefault
+        let baseMessage = format == .gpx
+            ? "隐藏起终点周围 500 米内的轨迹。GPX 可在支持该格式的导航 App 中导入。"
+            : "隐藏起终点周围 500 米内的轨迹。道路底图可能需要联网加载，骑行统计仍按全程显示。"
         let alert = UIAlertController(title: format == .gpx ? "导出 GPX 线路" : "分享线路图片",
-                                      message: format == .gpx
-                                        ? "推荐隐藏起终点周围 500 米内的轨迹。GPX 可在支持该格式的导航 App 中导入。"
-                                        : "推荐隐藏起终点周围 500 米内的轨迹。道路底图可能需要联网加载，骑行统计仍按全程显示。",
+                                      message: "\(baseMessage)\n当前默认：\(masksByDefault ? "隐藏起终点" : "分享完整轨迹")。",
                                       preferredStyle: .actionSheet)
-        alert.addAction(UIAlertAction(title: "隐藏起终点附近（推荐）", style: .default) { [weak host, weak anchor] _ in
+        let hide = UIAlertAction(title: masksByDefault ? "隐藏起终点附近（默认）" : "隐藏起终点附近",
+                                 style: .default) { [weak host, weak anchor] _ in
             guard let host, let anchor else { return }
             export(format, record: record, masking: true, from: host, anchor: anchor)
-        })
-        alert.addAction(UIAlertAction(title: "分享完整轨迹", style: .default) { [weak host, weak anchor] _ in
+        }
+        let full = UIAlertAction(title: masksByDefault ? "分享完整轨迹" : "分享完整轨迹（默认）",
+                                 style: .default) { [weak host, weak anchor] _ in
             guard let host, let anchor else { return }
             export(format, record: record, masking: false, from: host, anchor: anchor)
-        })
+        }
+        if masksByDefault { alert.addAction(hide); alert.addAction(full) }
+        else { alert.addAction(full); alert.addAction(hide) }
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         present(alert, from: host, anchor: anchor)
     }

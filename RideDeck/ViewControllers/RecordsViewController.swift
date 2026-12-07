@@ -6,6 +6,9 @@ final class RecordsViewController: UIViewController {
 
     private let headerView = UIView()
     private let titleLabel = UIView.rd_label("骑行记录", size: 22, weight: .heavy)
+    private let manageButton = UIButton(type: .system)
+    private let selectAllButton = UIButton(type: .system)
+    private let deleteButton = UIButton(type: .system)
 
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
@@ -16,6 +19,8 @@ final class RecordsViewController: UIViewController {
     private let emptyHint = UIView.rd_label("开始骑行后，记录会显示在这里", size: 13)
 
     private var records: [RideRecord] = []
+    private var isManaging = false
+    private var selectedIDs: Set<UUID> = []
 
     // MARK: - 生命周期
 
@@ -52,6 +57,28 @@ final class RecordsViewController: UIViewController {
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: 20),
             titleLabel.centerYAnchor.constraint(equalTo: headerView.centerYAnchor)
+        ])
+
+        manageButton.setTitle("管理", for: .normal)
+        selectAllButton.setTitle("全选", for: .normal)
+        deleteButton.setTitle("删除", for: .normal)
+        [manageButton, selectAllButton, deleteButton].forEach {
+            $0.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+            $0.addTarget(self, action: #selector(headerButtonTapped(_:)), for: .touchUpInside)
+        }
+        selectAllButton.isHidden = true
+        deleteButton.isHidden = true
+
+        let actions = UIStackView(arrangedSubviews: [selectAllButton, deleteButton, manageButton])
+        actions.axis = .horizontal
+        actions.spacing = 14
+        actions.alignment = .center
+        headerView.addSubview(actions)
+        actions.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            actions.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -16),
+            actions.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+            actions.leadingAnchor.constraint(greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: 8)
         ])
     }
 
@@ -97,14 +124,15 @@ final class RecordsViewController: UIViewController {
     // MARK: - 列表
 
     private func registerNotifications() {
-        [Notification.Name.rideDeckThemeChanged, .rideStateChanged].forEach {
+        [Notification.Name.rideDeckThemeChanged, .rideStateChanged, .rideRecordsChanged,
+         .rideDeckSettingsChanged].forEach {
             NotificationCenter.default.addObserver(self, selector: #selector(handle(_:)), name: $0, object: nil)
         }
     }
 
     @objc private func handle(_ notification: Notification) {
         switch notification.name {
-        case .rideDeckThemeChanged, .rideStateChanged:
+        case .rideDeckThemeChanged, .rideStateChanged, .rideRecordsChanged, .rideDeckSettingsChanged:
             reload()
         default:
             break
@@ -112,7 +140,9 @@ final class RecordsViewController: UIViewController {
     }
 
     private func reload() {
+        let offset = scrollView.contentOffset
         records = RideStore.shared.records()
+        selectedIDs.formIntersection(Set(records.map(\.id)))
         contentStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
 
         if records.isEmpty {
@@ -120,21 +150,36 @@ final class RecordsViewController: UIViewController {
             contentStack.addArrangedSubview(emptyView)
         } else {
             emptyView.isHidden = true
-            for (index, record) in records.enumerated() {
-                let card = recordCard(record, tag: index)
-                contentStack.addArrangedSubview(card)
+            for record in records {
+                contentStack.addArrangedSubview(recordCard(record))
             }
         }
+        updateManagementButtons()
         applyTheme()
+        scrollView.contentOffset = offset
     }
 
-    private func recordCard(_ record: RideRecord, tag: Int) -> UIView {
+    private func recordCard(_ record: RideRecord) -> UIView {
         let card = UIView.rd_card()
 
         let dateLabel = UIView.rd_label(record.formattedDate, size: 15, weight: .bold)
-        let arrowLabel = UIView.rd_label("›", size: 20, weight: .medium,
-                                        color: Theme.shared.lightText)
-        let header = UIStackView(arrangedSubviews: [dateLabel, arrowLabel])
+        let trailingView: UIView
+        if isManaging {
+            let selected = selectedIDs.contains(record.id)
+            let mark = UIImageView(image: UIImage(systemName: selected ? "checkmark.circle.fill" : "circle"))
+            mark.tintColor = selected ? Theme.shared.orange : Theme.shared.secondaryText
+            mark.contentMode = .scaleAspectFit
+            NSLayoutConstraint.activate([
+                mark.widthAnchor.constraint(equalToConstant: 24),
+                mark.heightAnchor.constraint(equalToConstant: 24)
+            ])
+            mark.accessibilityLabel = selected ? "已选择" : "未选择"
+            trailingView = mark
+        } else {
+            trailingView = UIView.rd_label("›", size: 20, weight: .medium,
+                                           color: Theme.shared.lightText)
+        }
+        let header = UIStackView(arrangedSubviews: [dateLabel, trailingView])
         header.axis = .horizontal
         header.alignment = .center
         header.distribution = .equalSpacing
@@ -143,8 +188,9 @@ final class RecordsViewController: UIViewController {
         grid.axis = .horizontal
         grid.distribution = .fillEqually
         grid.spacing = 12
-        grid.addArrangedSubview(metric(value: String(format: "%.1f", record.distance),
-                                       unit: "km", caption: "里程", orange: false))
+        let units = SettingsStore.shared.unitSystem
+        grid.addArrangedSubview(metric(value: units.formattedDistance(record.distance),
+                                       unit: units.distanceUnit, caption: "里程", orange: false))
         grid.addArrangedSubview(metric(value: "\(record.durationMinutes)",
                                        unit: "min", caption: "时长", orange: false))
         grid.addArrangedSubview(metric(value: "\(Int(record.maxLean.rounded()))",
@@ -155,9 +201,9 @@ final class RecordsViewController: UIViewController {
         stack.spacing = 16
         card.rd_fill(with: stack, insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
 
-        card.tag = tag
+        card.accessibilityIdentifier = record.id.uuidString
         card.isUserInteractionEnabled = true
-        card.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(openRecord(_:))))
+        card.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(cardTapped(_:))))
         return card
     }
 
@@ -180,15 +226,81 @@ final class RecordsViewController: UIViewController {
         return cell
     }
 
-    @objc private func openRecord(_ gesture: UITapGestureRecognizer) {
-        guard let view = gesture.view, records.indices.contains(view.tag) else { return }
-        let record = records[view.tag]
+    @objc private func cardTapped(_ gesture: UITapGestureRecognizer) {
+        guard let identifier = gesture.view?.accessibilityIdentifier,
+              let id = UUID(uuidString: identifier),
+              let record = records.first(where: { $0.id == id }) else { return }
+        if isManaging {
+            if selectedIDs.contains(id) { selectedIDs.remove(id) } else { selectedIDs.insert(id) }
+            reload()
+            return
+        }
         let detail = RideDetailViewController(record: record)
-        if let navigationController = navigationController {
+        if let navigationController {
             navigationController.pushViewController(detail, animated: true)
         } else {
             present(detail, animated: true)
         }
+    }
+
+    @objc private func headerButtonTapped(_ sender: UIButton) {
+        switch sender {
+        case manageButton:
+            isManaging.toggle()
+            selectedIDs.removeAll()
+            reload()
+        case selectAllButton:
+            if selectedIDs.count == records.count {
+                selectedIDs.removeAll()
+            } else {
+                selectedIDs = Set(records.map(\.id))
+            }
+            reload()
+        case deleteButton:
+            confirmDeletion()
+        default:
+            break
+        }
+    }
+
+    private func updateManagementButtons() {
+        manageButton.isHidden = records.isEmpty
+        manageButton.setTitle(isManaging ? "完成" : "管理", for: .normal)
+        selectAllButton.isHidden = !isManaging
+        deleteButton.isHidden = !isManaging
+        selectAllButton.setTitle(selectedIDs.count == records.count ? "取消全选" : "全选", for: .normal)
+        deleteButton.isEnabled = !selectedIDs.isEmpty
+    }
+
+    private func confirmDeletion() {
+        let ids = selectedIDs
+        guard !ids.isEmpty else { return }
+        if let currentID = RideRecorder.shared.currentRideID, ids.contains(currentID) {
+            let alert = UIAlertController(title: "不能删除当前骑行",
+                                          message: "正在记录或等待恢复的骑行不能删除。",
+                                          preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "知道了", style: .default))
+            present(alert, animated: true)
+            return
+        }
+        let alert = UIAlertController(title: "删除骑行记录",
+                                      message: "将删除 \(ids.count) 条记录，删除后无法恢复。",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "删除", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            let deleted = RideStore.shared.delete(recordIDs: Array(ids))
+            guard deleted > 0 else {
+                let failure = UIAlertController(title: "删除失败", message: "请稍后重试。", preferredStyle: .alert)
+                failure.addAction(UIAlertAction(title: "知道了", style: .default))
+                self.present(failure, animated: true)
+                return
+            }
+            self.selectedIDs.removeAll()
+            self.isManaging = false
+            self.reload()
+        })
+        present(alert, animated: true)
     }
 
     // MARK: - 主题
@@ -198,6 +310,9 @@ final class RecordsViewController: UIViewController {
         view.backgroundColor = theme.background
         headerView.backgroundColor = theme.background
         titleLabel.textColor = theme.text
+        manageButton.tintColor = theme.orange
+        selectAllButton.tintColor = theme.text
+        deleteButton.tintColor = .systemRed
         emptyIcon.tintColor = theme.secondaryText
         emptyTitle.textColor = theme.text
         emptyHint.textColor = theme.secondaryText

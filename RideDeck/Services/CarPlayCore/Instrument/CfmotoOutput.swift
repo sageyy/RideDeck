@@ -23,13 +23,15 @@ final class CfmotoOutput {
                onMediaSize: @escaping (Int, Int) -> Void,
                onConnectionFailed: @escaping () -> Void,
                onKeyEvent: @escaping (HandlebarKeyEvent) -> Void,
-               onRawFrame: @escaping (String) -> Void = { _ in }) {
+               onRawFrame: @escaping (String) -> Void = { _ in },
+               largeReadoutEnabled: Bool = false) {
         stop()
         let next = Session(queue: queue, localAddress: localAddress, targetAddress: targetAddress,
                            phone: phone, profile: profile,
                            onState: onState, onLog: onLog, requestKeyframe: requestKeyframe,
                            onLink: onLink, onMediaSize: onMediaSize, onConnectionFailed: onConnectionFailed,
-                           onKeyEvent: onKeyEvent, onRawFrame: onRawFrame)
+                           onKeyEvent: onKeyEvent, onRawFrame: onRawFrame,
+                           largeReadoutEnabled: largeReadoutEnabled)
         sessionLock.lock()
         session = next
         sessionLock.unlock()
@@ -56,6 +58,7 @@ final class CfmotoOutput {
     private final class Session: @unchecked Sendable {
         let queue: DispatchQueue
         let profile: CfmotoProfile
+        let largeReadoutEnabled: Bool
         let onState: (String) -> Void
         let onLog: (String) -> Void
         let requestKeyframe: () -> Void
@@ -96,9 +99,11 @@ final class CfmotoOutput {
              onMediaSize: @escaping (Int, Int) -> Void,
              onConnectionFailed: @escaping () -> Void,
              onKeyEvent: @escaping (HandlebarKeyEvent) -> Void,
-             onRawFrame: @escaping (String) -> Void) {
+             onRawFrame: @escaping (String) -> Void,
+             largeReadoutEnabled: Bool) {
             self.queue = queue
             self.profile = profile
+            self.largeReadoutEnabled = largeReadoutEnabled
             self.encodeWidth = profile.pxcWidth
             self.encodeHeight = profile.pxcHeight
             self.bitrate = profile.bitrate
@@ -331,7 +336,7 @@ final class CfmotoOutput {
 
         private func fittedImage(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
             let width = encodeWidth, height = encodeHeight
-            if CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
+            if !largeReadoutEnabled, CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
             var buffer: CVPixelBuffer?
             let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
                                              [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
@@ -345,7 +350,11 @@ final class CfmotoOutput {
                 translationX: (CGFloat(width) - scaled.extent.width) / 2,
                 y: (CGFloat(height) - scaled.extent.height) / 2))
             let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-            compositor.context.render(positioned.composited(over: CIImage(color: .black)).cropped(to: bounds),
+            var canvas = positioned.composited(over: CIImage(color: .black))
+            if largeReadoutEnabled, let readout = LargeReadoutOverlay.ciImage(in: bounds) {
+                canvas = readout.composited(over: canvas)
+            }
+            compositor.context.render(canvas.cropped(to: bounds),
                                       to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
             return buffer
         }

@@ -54,6 +54,8 @@ struct ReceiverConfiguration {
     var widthPhysicalMM = CarPlayInfo.defaultWidthPhysicalMM
     var browserPerformance: BrowserPerformance = .auto
     var showTouches = false
+    /// 大字仪表读数已冻结在本次连接配置中，中途改设置不会影响当前会话。
+    var largeReadoutEnabled = false
     /// Square PNG (≤ 192 px) for the car button on the CarPlay home screen; nil hides it.
     var oemIconPNG: Data?
     var oemIconLabel = "RideDeck"

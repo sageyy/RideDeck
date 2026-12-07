@@ -4,12 +4,54 @@ extension Notification.Name {
     static let rideDeckSettingsChanged = Notification.Name("RideDeckSettingsChanged")
 }
 
+/// 只影响 App 内和分享图片的显示，不改动存档里的公制数据、GPX 坐标或海拔。
+enum RideUnitSystem: Int, CaseIterable {
+    case metric = 0
+    case imperial = 1
+
+    var title: String {
+        switch self {
+        case .metric: return "公里 (km)"
+        case .imperial: return "英里 (mi)"
+        }
+    }
+
+    var distanceUnit: String { self == .metric ? "km" : "mi" }
+    var speedUnit: String { self == .metric ? "km/h" : "mph" }
+
+    func distance(_ kilometers: Double) -> Double {
+        self == .imperial ? kilometers / 1.609344 : kilometers
+    }
+
+    func speed(_ kilometersPerHour: Double) -> Double {
+        self == .imperial ? kilometersPerHour / 1.609344 : kilometersPerHour
+    }
+
+    func formattedDistance(_ kilometers: Double, digits: Int = 1) -> String {
+        formatted(distance(kilometers), digits: digits)
+    }
+
+    func formattedSpeed(_ kilometersPerHour: Double, digits: Int = 1) -> String {
+        formatted(speed(kilometersPerHour), digits: digits)
+    }
+
+    private func formatted(_ value: Double, digits: Int) -> String {
+        guard value.isFinite else { return "—" }
+        return String(format: "%.*f", digits, value)
+    }
+}
+
 /// 应用级设置；车辆关联的输出参数由 VehicleOutputSettings 管理。
 final class SettingsStore {
     static let shared = SettingsStore()
 
     static let homeWeatherKey = "ridedeck.settings.homeWeather"
     static let liveTrackKey = "ridedeck.settings.liveTrack"
+    static let leanThresholdOptions: [Double] = [0, 5, 10, 15, 20, 30, 45, 60]
+
+    static func leanThresholdTitle(_ value: Double) -> String {
+        value <= 0 ? "全部记录" : "大于 \(Int(value))°"
+    }
 
     private enum Key {
         static let autoJoinWiFi = "ridedeck.settings.autoJoinWiFi"
@@ -17,6 +59,9 @@ final class SettingsStore {
         static let autoStartOnLaunch = "ridedeck.settings.autoStartOnLaunch"
         static let keepAliveCarPlay = "ridedeck.settings.keepAliveCarPlay"
         static let autoReconnectCarPlay = "ridedeck.settings.autoReconnectCarPlay"
+        static let unitSystem = "ridedeck.settings.unitSystem"
+        static let shareMasksEndpoints = "ridedeck.settings.shareMasksEndpoints"
+        static let leanRecordThreshold = "ridedeck.settings.leanRecordThreshold"
     }
 
     private let defaults = UserDefaults.standard
@@ -29,7 +74,10 @@ final class SettingsStore {
             Key.backgroundRecording: true,
             Key.autoStartOnLaunch: false,
             Key.keepAliveCarPlay: true,
-            Key.autoReconnectCarPlay: true
+            Key.autoReconnectCarPlay: true,
+            Key.unitSystem: RideUnitSystem.metric.rawValue,
+            Key.shareMasksEndpoints: true,
+            Key.leanRecordThreshold: 0
         ])
     }
 
@@ -73,6 +121,27 @@ final class SettingsStore {
     var autoReconnectCarPlay: Bool {
         get { defaults.bool(forKey: Key.autoReconnectCarPlay) }
         set { set(newValue, Key.autoReconnectCarPlay) }
+    }
+
+    /// 公里/英里只切换显示；原始里程、速度与图表采样仍按公制保存。
+    var unitSystem: RideUnitSystem {
+        get { RideUnitSystem(rawValue: defaults.integer(forKey: Key.unitSystem)) ?? .metric }
+        set { set(newValue.rawValue, Key.unitSystem) }
+    }
+
+    /// 分享时默认隐藏起终点附近轨迹；用户仍可在分享面板选择完整轨迹。
+    var shareMasksEndpointsByDefault: Bool {
+        get { defaults.bool(forKey: Key.shareMasksEndpoints) }
+        set { set(newValue, Key.shareMasksEndpoints) }
+    }
+
+    /// 0 表示全部记录；阈值只过滤新记录中的倾角派生数据，不改变 30Hz 采样和实时读数。
+    var leanRecordThreshold: Double {
+        get {
+            let value = defaults.double(forKey: Key.leanRecordThreshold)
+            return Self.leanThresholdOptions.contains(value) ? value : 0
+        }
+        set { set(newValue, Key.leanRecordThreshold) }
     }
 
     var vehicleOutput: VehicleOutputSettings { VehicleOutputSettings(vehicle: VehicleStore.shared.selectedVehicle) }

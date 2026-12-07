@@ -31,9 +31,10 @@ final class NinebotOutput {
 
     func start(localAddress: String, targetAddress: String, mode: Mode, onState: @escaping (String) -> Void,
                onLink: @escaping (Bool) -> Void, onLog: @escaping (String) -> Void,
-               requestKeyframe: @escaping () -> Void) {
+               requestKeyframe: @escaping () -> Void, largeReadoutEnabled: Bool = false) {
         stop()
-        let next = Session(queue: queue, mode: mode, onState: onState, onLink: onLink, onLog: onLog, requestKeyframe: requestKeyframe)
+        let next = Session(queue: queue, mode: mode, onState: onState, onLink: onLink, onLog: onLog,
+                           requestKeyframe: requestKeyframe, largeReadoutEnabled: largeReadoutEnabled)
         session = next
         let overlay = bmsImage, configuration = bmsConfiguration
         queue.async {
@@ -57,6 +58,7 @@ final class NinebotOutput {
     private final class Session: @unchecked Sendable {
         let queue: DispatchQueue
         let mode: Mode
+        let largeReadoutEnabled: Bool
         var sevenInch: Bool { mode == .sevenInch }
         var usesJPEG: Bool { mode == .fourThreeInch }
         private var kcp: NinebotKCPVideo?
@@ -115,9 +117,10 @@ final class NinebotOutput {
 
         init(queue: DispatchQueue, mode: Mode, onState: @escaping (String) -> Void,
              onLink: @escaping (Bool) -> Void, onLog: @escaping (String) -> Void,
-             requestKeyframe: @escaping () -> Void) {
+             requestKeyframe: @escaping () -> Void, largeReadoutEnabled: Bool) {
             self.queue = queue
             self.mode = mode
+            self.largeReadoutEnabled = largeReadoutEnabled
             if mode == .fourThreeInch { counter = .max }
             self.onState = onState
             self.onLink = onLink
@@ -376,7 +379,8 @@ final class NinebotOutput {
         private func fittedImage(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
             let width = sevenInch ? NinebotOutput.sevenInchFormat.width : NinebotOutput.width
             let height = sevenInch ? NinebotOutput.sevenInchFormat.height : NinebotOutput.height
-            if bmsOverlay == nil, CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
+            if bmsOverlay == nil, !largeReadoutEnabled,
+               CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
             var buffer: CVPixelBuffer?
             let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
                                              [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
@@ -393,7 +397,10 @@ final class NinebotOutput {
             let positioned = scaled.transformed(by: CGAffineTransform(
                 translationX: (bounds.width - scaled.extent.width) / 2,
                 y: (bounds.height - scaled.extent.height) / 2))
-            let canvas = positioned.composited(over: CIImage(color: .black)).cropped(to: bounds)
+            var canvas = positioned.composited(over: CIImage(color: .black)).cropped(to: bounds)
+            if largeReadoutEnabled, let readout = LargeReadoutOverlay.ciImage(in: bounds) {
+                canvas = readout.composited(over: canvas).cropped(to: bounds)
+            }
             guard let bmsOverlay else { return canvas }
             let overlayWidth = bounds.width * CGFloat(bmsConfiguration.size.widthFraction)
             let factor = overlayWidth / bmsOverlay.extent.width

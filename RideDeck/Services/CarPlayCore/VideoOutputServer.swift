@@ -115,6 +115,8 @@ final class VideoOutputServer {
     private var browserAudio = false
     private var hls: CarPlayHLS?
     private var hlsKeyframeTimer: DispatchSourceTimer?
+    private var largeReadoutEnabled = false
+    private var largeReadoutTimer: DispatchSourceTimer?
     #if DEBUG
     private var airPlayRequestDiagnostics = Set<String>()
     #endif
@@ -125,12 +127,13 @@ final class VideoOutputServer {
 
     func start(port: UInt16, securePort: UInt16? = nil, width: Int, height: Int, fps: Int,
                performance: BrowserPerformance = .auto, showTouches: Bool = false, preferredViewer: UUID? = nil,
-               browserAudio: Bool = false, airPlayStreamID: UUID? = nil, airPlayAddress: String? = nil) {
+               browserAudio: Bool = false, airPlayStreamID: UUID? = nil, airPlayAddress: String? = nil,
+               largeReadoutEnabled: Bool = false) {
         queue.async { [weak self] in
             self?.performance = performance; self?.showTouches = showTouches
             self?.startOnQueue(port: port, securePort: securePort, width: width, height: height, fps: fps,
                                preferredViewer: preferredViewer, browserAudio: browserAudio, airPlayStreamID: airPlayStreamID,
-                               airPlayAddress: airPlayAddress)
+                               airPlayAddress: airPlayAddress, largeReadoutEnabled: largeReadoutEnabled)
         }
     }
 
@@ -199,9 +202,18 @@ final class VideoOutputServer {
     // MARK: Listener
 
     private func startOnQueue(port: UInt16, securePort: UInt16?, width: Int, height: Int, fps: Int, preferredViewer: UUID?,
-                              browserAudio: Bool, airPlayStreamID: UUID?, airPlayAddress: String?) {
+                              browserAudio: Bool, airPlayStreamID: UUID?, airPlayAddress: String?,
+                              largeReadoutEnabled: Bool) {
         stopOnQueue()
         self.browserAudio = browserAudio
+        self.largeReadoutEnabled = largeReadoutEnabled
+        if largeReadoutEnabled {
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + 0.25, repeating: 0.25, leeway: .milliseconds(20))
+            timer.setEventHandler { [weak self] in self?.broadcastLargeReadout() }
+            timer.resume()
+            largeReadoutTimer = timer
+        }
         if let airPlayStreamID, let airPlayAddress {
             hls = CarPlayHLS(id: airPlayStreamID, origin: "http://\(airPlayAddress):\(port)")
             // A static CarPlay screen may stop emitting frames. Requests must not depend
@@ -420,7 +432,8 @@ final class VideoOutputServer {
         // Tells an HTTP page where the low-latency HTTPS page is, and lets an outdated page reload.
         sendJSON(["type": "hello", "page": BrowserReceiverPage.version, "securePort": Int(securePort ?? 0),
                   "controls": CarPlayControl.allCases.map(\.rawValue),
-                  "perf": performance.rawValue, "showTouches": showTouches, "audio": browserAudio], to: client)
+                  "perf": performance.rawValue, "showTouches": showTouches, "audio": browserAudio,
+                  "largeReadout": largeReadoutEnabled], to: client)
         report(CWL("{1} 已连接浏览器{2}（共 {3} 台）", [String(describing: client.peer), String(describing: client.secure ? "（HTTPS）" : ""), String(describing: viewerCount)]))
     }
 
@@ -457,6 +470,7 @@ final class VideoOutputServer {
             client.webCodecs = webCodecs
             client.usesAudioClock = browserAudio && object["audioClock"] as? Bool == true
             sendJSON(["type": "status", "text": CWL("已连接 RideDeck，正在等待关键帧")], to: client)
+            if largeReadoutEnabled { sendJSON(LargeReadoutOverlay.current().browserMessage, to: client) }
             replayGOP(to: client)
         case "audio":
             client.wantsAudio = client.usesAudioClock && object["enabled"] as? Bool == true
@@ -792,6 +806,8 @@ final class VideoOutputServer {
 
     private func stopOnQueue() {
         hlsKeyframeTimer?.cancel(); hlsKeyframeTimer = nil
+        largeReadoutTimer?.cancel(); largeReadoutTimer = nil
+        largeReadoutEnabled = false
         generation = UUID(); listener?.cancel(); listener = nil
         secureListener?.cancel(); secureListener = nil; securePort = nil
         httpsRoot = nil; hls = nil; browserAudio = false
@@ -805,6 +821,15 @@ final class VideoOutputServer {
         clients.removeAll()
         primaryBrowser = nil; returningViewer = nil; nextBrowserOrder = 0
         parameters = VideoParameterSets(codec: .h264); format = nil; decoderRecord = nil; gop.removeAll(); gopBytes = 0
+    }
+
+    /// 大字读数走已有文本 WebSocket，不转码、不改视频分辨率或帧率。
+    private func broadcastLargeReadout() {
+        guard largeReadoutEnabled else { return }
+        let message = LargeReadoutOverlay.current().browserMessage
+        for client in clients.values where client.mode == .webSocket && client.browserReady {
+            sendJSON(message, to: client)
+        }
     }
 
     /// Push a status line to browser viewers that have not started decoding yet.

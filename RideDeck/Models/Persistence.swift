@@ -121,14 +121,30 @@ final class RideStore {
         }
     }
 
-    func delete(recordID: UUID) {
+    /// 批量删除：一次事务保存，失败时回滚且不通知列表刷新。
+    @discardableResult
+    func delete(recordIDs: [UUID]) -> Int {
+        let ids = Array(Set(recordIDs)).map(\.uuidString)
+        guard !ids.isEmpty else { return 0 }
         let context = PersistenceController.shared.context
         let request = NSFetchRequest<NSManagedObject>(entityName: "RideRecordEntity")
-        request.predicate = NSPredicate(format: "id == %@", recordID.uuidString)
-        if let objects = try? context.fetch(request) { objects.forEach(context.delete) }
-        PersistenceController.shared.save()
-        NotificationCenter.default.post(name: .rideRecordsChanged, object: self)
+        request.predicate = NSPredicate(format: "id IN %@", ids)
+        do {
+            let objects = try context.fetch(request)
+            guard !objects.isEmpty else { return 0 }
+            objects.forEach(context.delete)
+            try context.save()
+            NotificationCenter.default.post(name: .rideRecordsChanged, object: self)
+            return objects.count
+        } catch {
+            context.rollback()
+            NSLog("RideDeck 骑行记录删除失败: \(error)")
+            return 0
+        }
     }
+
+    @discardableResult
+    func delete(recordID: UUID) -> Int { delete(recordIDs: [recordID]) }
 
     // MARK: 车辆图片（本地文件，不依赖网络）
 

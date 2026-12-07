@@ -13,6 +13,7 @@ final class VehicleOutputSettings {
         static let cfmotoAddress = "ridedeck.settings.cfmotoAddress"
         static let dashboardOutput = "ridedeck.settings.dashboardOutput"
         static let cfmotoScreen = "ridedeck.settings.cfmotoScreen"
+        static let largeReadout = "ridedeck.settings.largeReadout"
     }
 
     private let vehicle: Vehicle
@@ -120,6 +121,24 @@ final class VehicleOutputSettings {
     }
     var effectiveOutput: DashboardOutput { vehicle.projectionOutput(for: dashboardOutput) }
     var effectiveOutputTitle: String { outputTitle(for: effectiveOutput) }
+
+    /// 大字读数只在手机侧已有画面合成路径的输出上叠加；纯转发和中继不重编码，避免增加负载。
+    var supportsLargeReadout: Bool {
+        guard connectionMode != 2 else { return false }
+        switch effectiveOutput {
+        case .browser, .cfmoto, .zhangxue, .ninebot43, .ninebot5, .ninebot7, .tailing:
+            return true
+        case .motorcycle:
+            return projectionModel?.motorcycle?.transport == .kove24
+        default:
+            return false
+        }
+    }
+
+    var largeReadoutEnabled: Bool {
+        get { supportsLargeReadout && bool(forKey: Key.largeReadout) }
+        set { set(newValue, Key.largeReadout) }
+    }
 
     func outputTitle(for mode: DashboardOutput) -> String {
         guard mode.instrument else { return mode.title }

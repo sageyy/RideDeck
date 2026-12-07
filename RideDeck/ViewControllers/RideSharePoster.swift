@@ -99,6 +99,7 @@ private enum RideSharePoster {
 
     static func image(segments: [[TrackPoint]], record: RideRecord, masked: Bool,
                       map: MKMapSnapshotter.Snapshot?) -> UIImage {
+        let units = SettingsStore.shared.unitSystem
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         format.opaque = true
@@ -106,8 +107,13 @@ private enum RideSharePoster {
             background.setFill()
             output.fill(CGRect(origin: .zero, size: canvas))
             text("RideDeck", x: 28, y: 23, width: 504, size: 33, weight: .heavy)
-            text(masked ? "骑行线路 · 已隐藏起终点附近轨迹" : "骑行线路", x: 28, y: 69, width: 504,
-                 size: 20, weight: .semibold, color: muted)
+            text("骑行线路", x: 28, y: 69, width: 504, size: 20, weight: .semibold, color: muted)
+            if masked {
+                // 只用图标标记隐藏状态，不在图片里用文字暴露隐私选择。
+                let badge = UIImage(systemName: "eye.slash.fill")?
+                    .withTintColor(muted, renderingMode: .alwaysOriginal)
+                badge?.draw(in: CGRect(x: 490, y: 69, width: 20, height: 20))
+            }
             if let map {
                 map.image.draw(in: mapFrame) // 保留完整快照和地图归属，不裁剪角落。
                 RideRouteMap.drawRoute(segments, on: map, in: mapFrame, context: output.cgContext, color: orange)
@@ -116,9 +122,9 @@ private enum RideSharePoster {
                 output.fill(mapFrame)
                 RideTraceView.draw(segments: segments, in: mapFrame,
                                    insets: UIEdgeInsets(top: 35, left: 32, bottom: 35, right: 32),
-                                   line: orange, guide: UIColor.white.withAlphaComponent(0.13))
+                                   line: orange, guide: UIColor.white.withAlphaComponent(0.13), grid: false)
             }
-            drawStats(record)
+            drawStats(record, units: units)
             let note = map == nil ? "全程数据 · 轨迹示意，无道路底图" : "统计按全程显示 · 线路叠加于苹果地图"
             text(note, x: 28, y: 741, width: 504, size: 14, weight: .medium, color: muted)
             if record.descent?.estimated == true {
@@ -127,15 +133,16 @@ private enum RideSharePoster {
         }
     }
 
-    private static func drawStats(_ record: RideRecord) {
+    private static func drawStats(_ record: RideRecord, units: RideUnitSystem) {
         let descent = record.descent
         let leanSides = record.maxLeftLean > 0 || record.maxRightLean > 0
             ? "左 \(fixed(record.maxLeftLean, digits: 0))°  右 \(fixed(record.maxRightLean, digits: 0))°" : nil
         let duration = record.duration >= 60 ? "\(record.durationMinutes) min" : "\(fixed(record.duration, digits: 0)) s"
         let data: [(title: String, value: String, detail: String?)] = [
-            ("里程", "\(fixed(record.distance)) km", nil), ("骑行用时", duration, nil),
-            ("最高车速", "\(fixed(record.maxSpeed)) km/h", nil),
-            ("平均车速", "\(fixed(record.averageSpeed)) km/h", nil),
+            ("里程", "\(units.formattedDistance(record.distance)) \(units.distanceUnit)", nil),
+            ("骑行用时", duration, nil),
+            ("最高车速", "\(units.formattedSpeed(record.maxSpeed)) \(units.speedUnit)", nil),
+            ("平均车速", "\(units.formattedSpeed(record.averageSpeed)) \(units.speedUnit)", nil),
             ("最大倾角", "\(fixed(record.maxLean, digits: 0))°", leanSides),
             ("最大 G 值", "\(fixed(record.maxG, digits: 2)) g", nil),
             ("累计爬升", "\(fixed(record.elevationGain, digits: 0)) m", nil),

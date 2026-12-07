@@ -191,7 +191,8 @@ final class NativeReceiver {
                              onRawFrame: { [weak self] text in
                                  guard let self else { return }
                                  DispatchQueue.main.async { self.onRawProtocolFrame?(text) }
-                             })
+                             },
+                             largeReadoutEnabled: configuration.largeReadoutEnabled)
             }
             let transportGeneration = self.generation
             let onTransportLink: (Bool) -> Void = { [weak self] connected in
@@ -222,7 +223,8 @@ final class NativeReceiver {
                         output.start(localAddress: configuration.address, dashboardAddress: target, device: device,
                             profile: Kove800XProfile(topPadding: 110), onState: transportState, onLog: transportLog,
                             onControl: { [weak self] in self?.press($0) }, requestKeyframe: keyframe,
-                            onLink: onTransportLink, onFailure: onTransportFailure)
+                            onLink: onTransportLink, onFailure: onTransportFailure,
+                            largeReadoutEnabled: configuration.largeReadoutEnabled)
                     }
                 case .easyConn: break // Routed by the existing PXC output above.
                 case .erya, .kove450RRH264, .shouqu, .yunmo, .thinkerRide:
@@ -243,7 +245,8 @@ final class NativeReceiver {
                 self.ninebot.start(localAddress: configuration.address, targetAddress: target, mode: configuration.ninebotMode,
                     onState: { [weak self] in self?.onNinebotState?($0) }, onLink: instrumentLink,
                     onLog: { [weak self] in self?.log($0) },
-                    requestKeyframe: { [weak self] in self?.requestKeyFrame(reason: CWL("九号解码恢复")) })
+                    requestKeyframe: { [weak self] in self?.requestKeyFrame(reason: CWL("九号解码恢复")) },
+                    largeReadoutEnabled: configuration.largeReadoutEnabled)
             }
             if let target = configuration.tailingAddress {
                 self.tailing.onLink = instrumentLink
@@ -280,7 +283,8 @@ final class NativeReceiver {
                                        width: configuration.width, height: configuration.height, fps: configuration.maxFPS,
                                        performance: configuration.browserPerformance, showTouches: configuration.showTouches,
                                        preferredViewer: preferredViewer, browserAudio: configuration.browserAudio,
-                                       airPlayStreamID: configuration.airPlayStreamID, airPlayAddress: configuration.address)
+                                       airPlayStreamID: configuration.airPlayStreamID, airPlayAddress: configuration.address,
+                                       largeReadoutEnabled: configuration.largeReadoutEnabled)
             }
             do { self.airPlayIdentity = advertise ? try AirPlayCredentials() : nil }
             catch { self.fail(CWL("AirPlay 身份创建失败：{1}", [String(describing: error.localizedDescription)])); return }

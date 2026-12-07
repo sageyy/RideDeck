@@ -11,6 +11,8 @@ final class RideRecorder {
     static let shared = RideRecorder()
 
     private(set) var snapshot = RideSnapshot()
+    private let snapshotLock = NSLock()
+    private var publishedSnapshot = RideSnapshot()
     private var readoutCadence = RideReadoutCadence()
 
     private var vehicle: Vehicle?
@@ -37,6 +39,20 @@ final class RideRecorder {
     private var lastSampleAt: Date?
     private var lastTrackAt: Date?
     private var trackLeanHistory = RideTrackLeanHistory()
+    private var leanRecordThreshold = SettingsStore.shared.leanRecordThreshold
+
+    /// 投屏/浏览器叠加层读取的线程安全快照，发布频率与 HUD 一致。
+    var displaySnapshot: RideSnapshot {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return publishedSnapshot
+    }
+
+    /// 当前正在记录或等待恢复的草稿 ID；列表与详情据此禁止删除进行中的骑行。
+    var currentRideID: UUID? {
+        guard snapshot.isRecording || pendingDraft != nil else { return nil }
+        return snapshot.isRecording ? rideID : pendingDraft?.id
+    }
 
     /// 只有出现可测速度或位移才视为有效骑行，空按开始/结束不生成记录。
     var hasMeaningfulActivity: Bool {
@@ -47,6 +63,11 @@ final class RideRecorder {
 
     /// App 启动时调用：传感器常驻，主页也能显示实时数据。
     func prepare() {
+        NotificationCenter.default.addObserver(self,
+                                               selector: #selector(settingsChanged),
+                                               name: .rideDeckSettingsChanged,
+                                               object: nil)
+        leanRecordThreshold = SettingsStore.shared.leanRecordThreshold
         if let draft = draftFile.load() {
             if RideStore.shared.containsRecord(draft.id) { removeCommittedDraft() }
             else { pendingDraft = draft }
@@ -65,6 +86,10 @@ final class RideRecorder {
         }
         LocationService.shared.start()
         TelemetryService.shared.start()
+    }
+
+    @objc private func settingsChanged() {
+        leanRecordThreshold = SettingsStore.shared.leanRecordThreshold
     }
 
     // MARK: 生命周期
@@ -208,7 +233,12 @@ final class RideRecorder {
         snapshot.lean = TelemetryService.shared.lean
         snapshot.gForce = g?.value ?? 0
         if snapshot.isRecording, !snapshot.isPaused, time.isFinite {
-            if let lean { trackLeanHistory.record(magnitude: lean.magnitude, signed: lean.signed, at: time) }
+            let recordsLean = lean.map {
+                RideLeanRecordingPolicy.includes(magnitude: $0.magnitude, threshold: leanRecordThreshold)
+            } ?? false
+            if let lean, recordsLean {
+                trackLeanHistory.record(magnitude: lean.magnitude, signed: lean.signed, at: time)
+            }
             // Do not turn stale GPS, standing still or positioning the phone into a ride peak.
             let location = LocationService.shared.lastLocation
             let age = location.map { -$0.timestamp.timeIntervalSinceNow } ?? .infinity
@@ -221,7 +251,7 @@ final class RideRecorder {
             let leanMoving = location.map {
                 RideLeanPeaks.isMoving(speed: $0.speed, accuracy: $0.horizontalAccuracy, age: age)
             } ?? false
-            leanPeaks.observe(lean, moving: leanMoving)
+            if recordsLean { leanPeaks.observe(lean, moving: leanMoving) }
         }
         publish()
     }
@@ -299,6 +329,9 @@ final class RideRecorder {
 
     private func publish(immediately: Bool = false) {
         guard readoutCadence.shouldPublish(at: ProcessInfo.processInfo.systemUptime, immediately: immediately) else { return }
+        snapshotLock.lock()
+        publishedSnapshot = snapshot
+        snapshotLock.unlock()
         NotificationCenter.default.post(name: .rideSnapshotDidUpdate, object: snapshot)
     }
 

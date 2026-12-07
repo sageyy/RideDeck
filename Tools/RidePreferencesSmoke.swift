@@ -88,6 +88,9 @@ struct RidePreferencesSmoke {
         precondition(RideLeanPeaks.isMoving(speed: 5.0 / 3.6, accuracy: 10, age: 2))
         precondition(!RideLeanPeaks.isMoving(speed: 0, accuracy: 10, age: 0))
         precondition(!RideLeanPeaks.isMoving(speed: 10, accuracy: 10, age: 12))
+        precondition(RideLeanRecordingPolicy.includes(magnitude: 12, threshold: 0), "0 表示全部记录")
+        precondition(!RideLeanRecordingPolicy.includes(magnitude: 19.9, threshold: 20))
+        precondition(RideLeanRecordingPolicy.includes(magnitude: 20, threshold: 20))
         precondition(!RideLeanPeaks.isMoving(speed: 10, accuracy: -1, age: 0))
 
         let arbitraryMounts = [(0.0, 0.0), (Double.pi, 0.0), (-Double.pi / 2, 0.4),

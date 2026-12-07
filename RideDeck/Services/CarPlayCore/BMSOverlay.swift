@@ -99,3 +99,115 @@ final class BMSOverlayPresenter {
         }.cgImage
     }
 }
+
+/// “大字仪表读数”：复用已有骑行快照与 ANT BMS 读数，生成小尺寸缓存位图后叠加到画面。
+/// 不启动新传感器，不改变分辨率、帧率或“按车辆自动识别”的输出决策。
+struct LargeReadout {
+    let speed: String
+    let speedUnit: String
+    let lean: String
+    let gravity: String
+    let battery: String
+
+    var cacheKey: String { "\(speed)|\(speedUnit)|\(lean)|\(gravity)|\(battery)" }
+
+    var browserMessage: [String: Any] {
+        ["type": "readout", "speed": speed, "speedUnit": speedUnit,
+         "lean": lean, "gravity": gravity, "battery": battery]
+    }
+}
+
+enum LargeReadoutOverlay {
+    private static let canvas = CGSize(width: 720, height: 180)
+    private static let cacheLock = NSLock()
+    private static var cachedKey = ""
+    private static var cachedImage: CGImage?
+
+    static func current() -> LargeReadout {
+        let units = SettingsStore.shared.unitSystem
+        let snapshot = RideRecorder.shared.displaySnapshot
+        let battery = CarPlayService.shared.bms.freshReading?.stateOfCharge
+        return LargeReadout(
+            speed: units.formattedSpeed(max(0, snapshot.speed), digits: 0),
+            speedUnit: units.speedUnit,
+            lean: "\(Int(snapshot.lean.rounded()))°",
+            gravity: String(format: "%.2f", max(0, snapshot.gForce)),
+            battery: battery.map { "\($0)%" } ?? "—"
+        )
+    }
+
+    static func ciImage(in bounds: CGRect) -> CIImage? {
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let readout = current()
+        guard let image = cachedImage(for: readout) else { return nil }
+        let source = CIImage(cgImage: image)
+        let scale = min(bounds.width / source.extent.width, bounds.height * 0.34 / source.extent.height)
+        let scaled = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let x = bounds.midX - scaled.extent.width / 2
+        let y = bounds.minY + max(6, bounds.height * 0.02)
+        return scaled.transformed(by: CGAffineTransform(translationX: x, y: y))
+    }
+
+    private static func cachedImage(for readout: LargeReadout) -> CGImage? {
+        let key = readout.cacheKey
+        cacheLock.lock()
+        if key == cachedKey, let cachedImage {
+            cacheLock.unlock()
+            return cachedImage
+        }
+        cacheLock.unlock()
+        let rendered: CGImage?
+        if Thread.isMainThread {
+            rendered = render(readout)
+        } else {
+            var image: CGImage?
+            DispatchQueue.main.sync { image = render(readout) }
+            rendered = image
+        }
+        cacheLock.lock()
+        cachedKey = key
+        cachedImage = rendered
+        cacheLock.unlock()
+        return rendered
+    }
+
+    private static func render(_ readout: LargeReadout) -> CGImage? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: canvas, format: format).image { _ in
+            UIColor.black.withAlphaComponent(0.68).setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: canvas), cornerRadius: 24).fill()
+            UIColor.white.withAlphaComponent(0.24).setStroke()
+            UIBezierPath(roundedRect: CGRect(x: 1, y: 1, width: canvas.width - 2, height: canvas.height - 2),
+                         cornerRadius: 24).stroke()
+
+            let cells: [(title: String, value: String, unit: String, width: CGFloat, size: CGFloat)] = [
+                ("速度", readout.speed, readout.speedUnit, 300, 112),
+                ("倾角", readout.lean, "", 140, 64),
+                ("G 值", readout.gravity, "", 140, 64),
+                ("电量", readout.battery, "", 140, 64)
+            ]
+            var x: CGFloat = 16
+            for cell in cells {
+                draw(cell.title, at: CGPoint(x: x + 8, y: 12), width: cell.width - 16,
+                     size: 22, weight: .semibold, color: UIColor.white.withAlphaComponent(0.72))
+                draw(cell.value, at: CGPoint(x: x + 8, y: 44), width: cell.width - 16,
+                     size: cell.size, weight: .heavy, color: .white)
+                if !cell.unit.isEmpty {
+                    draw(cell.unit, at: CGPoint(x: x + 8, y: 150), width: cell.width - 16,
+                         size: 24, weight: .semibold, color: UIColor.white.withAlphaComponent(0.72))
+                }
+                x += cell.width
+            }
+        }.cgImage
+    }
+
+    private static func draw(_ text: String, at point: CGPoint, width: CGFloat, size: CGFloat,
+                             weight: UIFont.Weight, color: UIColor) {
+        let font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+        let natural = (text as NSString).size(withAttributes: [.font: font]).width
+        let fitted = natural > width ? font.withSize(size * width / natural) : font
+        (text as NSString).draw(at: point, withAttributes: [.font: fitted, .foregroundColor: color])
+    }
+}

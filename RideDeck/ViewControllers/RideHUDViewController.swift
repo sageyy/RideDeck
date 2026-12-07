@@ -519,7 +519,9 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
 
     /// HUD 数值与 REC 计时。
     private func refresh(with snapshot: RideSnapshot) {
-        speedValueLabel.text = "\(Int(max(0, snapshot.speed).rounded()))"
+        let units = SettingsStore.shared.unitSystem
+        speedUnitLabel.text = units.speedUnit
+        speedValueLabel.text = units.formattedSpeed(max(0, snapshot.speed), digits: 0)
         leanValueLabel.text = TelemetryService.shared.hasLeanReading ? "\(Int(snapshot.lean.rounded()))" : "—"
         leanValueLabel.accessibilityLabel = TelemetryService.shared.hasSignedLean ? "实时倾角" : "参考倾角"
         let telemetry = TelemetryService.shared

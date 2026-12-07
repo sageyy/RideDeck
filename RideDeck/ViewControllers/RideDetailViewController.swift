@@ -57,6 +57,9 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
     private let dataCard = UIView.rd_card()
     private var dataValueLabels: [UILabel] = []
+    private let averageSpeedUnitLabel = UIView.rd_label("km/h", size: 13, weight: .semibold)
+    private let maxSpeedUnitLabel = UIView.rd_label("km/h", size: 13, weight: .semibold)
+    private let speedChartUnitLabel = UIView.rd_label("km/h", size: 14, weight: .semibold)
     private var dataIconViews: [UIImageView] = []
     private var secondaryLabels: [UILabel] = []
     private var separatorViews: [UIView] = []
@@ -73,6 +76,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
     private let backToListButton = UIButton(type: .custom)
     private let shareDataButton = UIButton(type: .custom)
+    private let deleteRecordButton = UIButton(type: .custom)
 
     private static let subDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -106,6 +110,10 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         NotificationCenter.default.addObserver(self,
                                                selector: #selector(themeChanged),
                                                name: .rideDeckThemeChanged,
+                                               object: nil)
+        NotificationCenter.default.addObserver(self,
+                                               selector: #selector(settingsChanged),
+                                               name: .rideDeckSettingsChanged,
                                                object: nil)
     }
 
@@ -235,8 +243,10 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
         let rows: [UIView] = [
             dataRow(icon: "clock", title: "累计行驶时间", value: durationLabel, unit: "min"),
-            dataRow(icon: "speedometer", title: "平均车速", value: averageLabel, unit: "km/h"),
-            dataRow(icon: "bolt.fill", title: "最高车速", value: maxSpeedLabel, unit: "km/h"),
+            dataRow(icon: "speedometer", title: "平均车速", value: averageLabel, unit: "km/h",
+                    overrideUnitLabel: averageSpeedUnitLabel),
+            dataRow(icon: "bolt.fill", title: "最高车速", value: maxSpeedLabel, unit: "km/h",
+                    overrideUnitLabel: maxSpeedUnitLabel),
             leanRow(),
             dataRow(icon: "waveform.path.ecg", title: "最大 G 值", value: maxGLabel, unit: "g"),
             dataRow(icon: "mountain.2.fill", title: "最高海拔", value: maxAltitudeLabel, unit: "m"),
@@ -253,7 +263,8 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
                          insets: UIEdgeInsets(top: 4, left: 20, bottom: 16, right: 20))
 
         // 曲线
-        speedCard.rd_fill(with: chartCardContent(title: "速度曲线", unit: "km/h", fractionDigits: 1, chart: speedChart),
+        speedCard.rd_fill(with: chartCardContent(title: "速度曲线", unit: "km/h", fractionDigits: 1,
+                                                 chart: speedChart, overrideUnitLabel: speedChartUnitLabel),
                           insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
         altitudeCard.rd_fill(with: chartCardContent(title: "海拔曲线", unit: "m", fractionDigits: 0, chart: altitudeChart),
                              insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
@@ -261,11 +272,12 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         // 底部按钮
         backToListButton.setTitle("返回列表", for: .normal)
         shareDataButton.setTitle("分享线路", for: .normal)
-        let actions = UIStackView(arrangedSubviews: [backToListButton, shareDataButton])
+        deleteRecordButton.setTitle("删除", for: .normal)
+        let actions = UIStackView(arrangedSubviews: [backToListButton, shareDataButton, deleteRecordButton])
         actions.axis = .horizontal
         actions.distribution = .fillEqually
         actions.spacing = 12
-        [backToListButton, shareDataButton].forEach {
+        [backToListButton, shareDataButton, deleteRecordButton].forEach {
             $0.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
             $0.layer.cornerRadius = Theme.mediumRadius
             NSLayoutConstraint.activate([$0.heightAnchor.constraint(equalToConstant: 52)])
@@ -465,7 +477,8 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         return line
     }
 
-    private func dataRow(icon: String, title: String, value: UILabel, unit: String) -> UIView {
+    private func dataRow(icon: String, title: String, value: UILabel, unit: String,
+                         overrideUnitLabel: UILabel? = nil) -> UIView {
         let iconView = UIImageView(image: UIImage(systemName: icon))
         iconView.contentMode = .scaleAspectFit
         dataIconViews.append(iconView)
@@ -477,9 +490,9 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         left.alignment = .center
         left.spacing = 10
 
-        let unitLabel = UIView.rd_label(unit, size: 13, weight: .semibold,
-                                        color: Theme.shared.secondaryText)
-        secondaryLabels.append(unitLabel)
+        let unitLabel = overrideUnitLabel ?? UIView.rd_label(unit, size: 13, weight: .semibold,
+                                                             color: Theme.shared.secondaryText)
+        if !secondaryLabels.contains(where: { $0 === unitLabel }) { secondaryLabels.append(unitLabel) }
         let right = UIStackView(arrangedSubviews: [value, unitLabel])
         right.axis = .horizontal
         right.alignment = .firstBaseline
@@ -529,18 +542,21 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         return column
     }
 
-    private func chartCardContent(title: String, unit: String, fractionDigits: Int, chart: ChartView) -> UIView {
+    private func chartCardContent(title: String, unit: String, fractionDigits: Int, chart: ChartView,
+                                  overrideUnitLabel: UILabel? = nil) -> UIView {
         let titleLabel = UIView.rd_label(title, size: 15, weight: .bold)
         chartTitleLabels.append(titleLabel)
-        let unitLabel = UIView.rd_label(unit, size: 14, weight: .semibold)
-        chartTitleLabels.append(unitLabel)
+        let unitLabel = overrideUnitLabel ?? UIView.rd_label(unit, size: 14, weight: .semibold)
+        if !chartTitleLabels.contains(where: { $0 === unitLabel }) { chartTitleLabels.append(unitLabel) }
         unitLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
         unitLabel.textAlignment = .right
         unitLabel.isAccessibilityElement = false
         chart.unit = unit
         chart.fractionDigits = fractionDigits
         chart.accessibilityLabel = title
-        chart.onReadingChanged = { [weak unitLabel] reading in unitLabel?.text = reading ?? unit }
+        chart.onReadingChanged = { [weak chart, weak unitLabel] reading in
+            unitLabel?.text = reading ?? chart?.unit ?? unit
+        }
         // 先判断手势方向：横滑读数，竖滑失败后由 ScrollView 接管。
         scrollView.panGestureRecognizer.require(toFail: chart.scrubGesture)
         let header = UIStackView(arrangedSubviews: [titleLabel, unitLabel])
@@ -562,6 +578,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         shareButton.addTarget(self, action: #selector(shareData(_:)), for: .touchUpInside)
         backToListButton.addTarget(self, action: #selector(closeDetail), for: .touchUpInside)
         shareDataButton.addTarget(self, action: #selector(shareData(_:)), for: .touchUpInside)
+        deleteRecordButton.addTarget(self, action: #selector(deleteRecord), for: .touchUpInside)
         backButton.accessibilityLabel = "返回"
         shareButton.accessibilityLabel = "分享"
     }
@@ -569,15 +586,20 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     // MARK: - 数据填充与轨迹回放
 
     private func configureRecord() {
+        let units = SettingsStore.shared.unitSystem
         dateMainLabel.text = "\(record.formattedDate) 骑行"
         dateSubLabel.text = Self.subDateFormatter.string(from: record.date)
         vehicleNameLabel.text = record.vehicleName
-        distanceValueLabel.text = String(format: "%.1f", record.distance)
+        distanceValueLabel.text = units.formattedDistance(record.distance)
+        distanceUnitLabel.text = units.distanceUnit
+        averageSpeedUnitLabel.text = units.speedUnit
+        maxSpeedUnitLabel.text = units.speedUnit
+        speedChartUnitLabel.text = units.speedUnit
 
         let values = [
             "\(record.durationMinutes)",
-            String(format: "%.1f", record.averageSpeed),
-            String(format: "%.1f", record.maxSpeed),
+            units.formattedSpeed(record.averageSpeed),
+            units.formattedSpeed(record.maxSpeed),
             String(format: "%.2f", record.maxG),
             "\(Int(record.maxAltitude.rounded()))",
             "+\(Int(record.elevationGain.rounded()))",
@@ -589,7 +611,8 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         leftLeanLabel.text = "\(Int(record.maxLeftLean.rounded()))°"
         rightLeanLabel.text = "\(Int(record.maxRightLean.rounded()))°"
 
-        speedChart.values = record.speeds
+        speedChart.unit = units.speedUnit
+        speedChart.values = record.speeds.map(units.speed)
         altitudeChart.values = record.altitudes
         renderRoute()
     }
@@ -705,7 +728,8 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         replayPin.title = "回放位置"
         if !mapView.annotations.contains(where: { $0 === replayPin }) { mapView.addAnnotation(replayPin) }
         let time = point.timestamp.formatted(date: .omitted, time: .standard)
-        replayLabel.text = "\(time) · \(String(format: "%.0f", point.speed)) km/h · \(String(format: "%.0f", point.altitude)) m"
+        let units = SettingsStore.shared.unitSystem
+        replayLabel.text = "\(time) · \(units.formattedSpeed(point.speed, digits: 0)) \(units.speedUnit) · \(String(format: "%.0f", point.altitude)) m"
         if let lean = point.lean { replayLabel.text = (replayLabel.text ?? "") + " · " + lean.mapLabel }
         replayLabel.isHidden = false
         let mapPoint = MKMapPoint(location)
@@ -792,6 +816,32 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         tab?.selectedIndex = 1
     }
 
+    @objc private func deleteRecord() {
+        if RideRecorder.shared.currentRideID == record.id {
+            let alert = UIAlertController(title: "不能删除当前骑行",
+                                          message: "正在记录或等待恢复的骑行不能删除。",
+                                          preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "知道了", style: .default))
+            present(alert, animated: true)
+            return
+        }
+        let alert = UIAlertController(title: "删除这条骑行记录？",
+                                      message: "删除后无法恢复，完整轨迹和统计数据都会被移除。",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "删除", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            guard RideStore.shared.delete(recordID: self.record.id) > 0 else {
+                let failure = UIAlertController(title: "删除失败", message: "请稍后重试。", preferredStyle: .alert)
+                failure.addAction(UIAlertAction(title: "知道了", style: .default))
+                self.present(failure, animated: true)
+                return
+            }
+            self.closeDetail()
+        })
+        present(alert, animated: true)
+    }
+
     @objc private func shareData(_ sender: UIButton) {
         let alert = UIAlertController(title: "分享骑行",
                                       message: "可导出 GPX、分享图片，或在高德里用采样途经点查看近似线路。",
@@ -823,13 +873,14 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     }
 
     private func shareText(from anchor: UIView) {
+        let units = SettingsStore.shared.unitSystem
         let summary = """
         RideDeck 骑行数据
         日期：\(record.formattedDate)
         车辆：\(record.vehicleName)
-        里程：\(String(format: "%.2f", record.distance)) km
+        里程：\(units.formattedDistance(record.distance, digits: 2)) \(units.distanceUnit)
         累计行驶时间：\(record.durationMinutes) min
-        平均车速：\(String(format: "%.1f", record.averageSpeed)) km/h
+        平均车速：\(units.formattedSpeed(record.averageSpeed)) \(units.speedUnit)
         最大倾斜角：\(Int(record.maxLean.rounded()))°（左 \(Int(record.maxLeftLean.rounded()))° / 右 \(Int(record.maxRightLean.rounded()))°）
         最大 G 值：\(String(format: "%.2f", record.maxG)) g
         最高海拔：\(Int(record.maxAltitude.rounded())) m
@@ -850,6 +901,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     // MARK: - 主题
 
     @objc private func themeChanged() { applyTheme() }
+    @objc private func settingsChanged() { configureRecord() }
 
     private func applyTheme() {
         let theme = Theme.shared
@@ -895,6 +947,8 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         shareDataButton.layer.borderWidth = 0
         shareDataButton.layer.shadowOpacity = 0
         shareDataButton.setTitleColor(theme.background, for: .normal)
+        deleteRecordButton.rd_applyCardStyle(radius: Theme.mediumRadius)
+        deleteRecordButton.setTitleColor(.systemRed, for: .normal)
 
         routeControlsCard?.rd_applyCardStyle(radius: Theme.mediumRadius)
         timelineButton.tintColor = theme.orange

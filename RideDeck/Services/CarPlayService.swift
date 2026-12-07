@@ -270,6 +270,7 @@ final class CarPlayService {
             if mode == .cfmoto, outputSettings.projectionModel?.needsCarPlayAudio == true { config.audioEnabled = true }
             config.browserAudio = config.audioEnabled && route == 2 && mode == .browser
             config.sendLegacyWiFiConfiguration = mode == .browser && connectionMode == 0
+            config.largeReadoutEnabled = outputSettings.largeReadoutEnabled && connectionMode != 2
             mode.configure(&config, settings: outputSettings)
             if mode.instrument, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
                 let rotation: Int

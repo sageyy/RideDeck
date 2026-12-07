@@ -93,6 +93,9 @@ final class SettingsViewController: RDSettingsPageHost {
     private let autoStartSwitch = UISwitch()
     private let keepAliveSwitch = UISwitch()
     private let autoReconnectSwitch = UISwitch()
+    private let unitMenu = ChoiceMenu(items: RideUnitSystem.allCases.map(\.title))
+    private let sharePrivacySwitch = UISwitch()
+    private let leanThresholdMenu = ChoiceMenu(items: SettingsStore.leanThresholdOptions.map(SettingsStore.leanThresholdTitle))
     private var identityReady = false
 
     init() { super.init(title: "设置") }
@@ -108,6 +111,9 @@ final class SettingsViewController: RDSettingsPageHost {
         autoStartSwitch.addTarget(self, action: #selector(autoStartChanged(_:)), for: .valueChanged)
         keepAliveSwitch.addTarget(self, action: #selector(keepAliveChanged(_:)), for: .valueChanged)
         autoReconnectSwitch.addTarget(self, action: #selector(autoReconnectChanged(_:)), for: .valueChanged)
+        unitMenu.addTarget(self, action: #selector(unitChanged(_:)), for: .valueChanged)
+        sharePrivacySwitch.addTarget(self, action: #selector(sharePrivacyChanged(_:)), for: .valueChanged)
+        leanThresholdMenu.addTarget(self, action: #selector(leanThresholdChanged(_:)), for: .valueChanged)
         identityReady = AccessoryIdentityStore.activeSource.isReady
 
         NotificationCenter.default.addObserver(self,
@@ -176,11 +182,21 @@ final class SettingsViewController: RDSettingsPageHost {
                 .control("骑行实时轨迹", icon: ("map", theme.green), liveTrackSwitch),
                 .info("实时轨迹说明", settings.liveTrackEnabled ? "已开启：骑行中绘制轨迹" : "已关闭：隐藏轨迹，仍保存记录")
             ]),
+            SettingsSection("骑行记录", footer: "阈值只影响新记录里的倾角峰值与轨迹倾角；30Hz 采样、实时读数、校准、G 值和旧存档都不变。", [
+                .control("倾角记录阈值", icon: ("gyroscope", theme.orange), leanThresholdMenu),
+                .info("当前阈值", detail: { SettingsStore.leanThresholdTitle(SettingsStore.shared.leanRecordThreshold) })
+            ]),
             SettingsSection("外观", [
                 .control("深色主题",
                          icon: (theme.isDark ? "sun.max.fill" : "moon.fill", .systemIndigo),
                          themeSwitch),
                 .control("显示爱车天气", icon: ("cloud.sun.fill", theme.blue), homeWeatherSwitch)
+            ]),
+            SettingsSection("单位与隐私", footer: "单位只改变显示与分享图片；存档、GPX 坐标和海拔仍按公制/WGS84 保存。分享图隐藏起终点时使用图标标记，不再用文字描述。", [
+                .control("距离单位", icon: ("ruler.fill", theme.orange), unitMenu),
+                .control("分享默认隐藏起终点", icon: ("eye.slash.fill", theme.blue), sharePrivacySwitch),
+                .info("当前隐私默认", detail: { SettingsStore.shared.shareMasksEndpointsByDefault
+                    ? "默认隐藏起终点附近轨迹" : "默认分享完整轨迹" })
             ]),
             SettingsSection("关于与诊断", [
                 .page("关于", icon: ("info.circle.fill", .systemGray)) { AboutViewController() },
@@ -209,6 +225,9 @@ final class SettingsViewController: RDSettingsPageHost {
         autoStartSwitch.setOn(settings.autoStartOnLaunch, animated: false)
         keepAliveSwitch.setOn(settings.keepAliveCarPlay, animated: false)
         autoReconnectSwitch.setOn(settings.autoReconnectCarPlay, animated: false)
+        unitMenu.selectedSegmentIndex = settings.unitSystem.rawValue
+        sharePrivacySwitch.setOn(settings.shareMasksEndpointsByDefault, animated: false)
+        leanThresholdMenu.selectedSegmentIndex = SettingsStore.leanThresholdOptions.firstIndex(of: settings.leanRecordThreshold) ?? 0
     }
 
     @objc private func themeSwitchChanged(_ sender: UISwitch) {
@@ -250,6 +269,23 @@ final class SettingsViewController: RDSettingsPageHost {
         DiagnosticLogStore.shared.append("[设置] 断开后自动重连：\(sender.isOn ? "开" : "关")")
     }
 
+    @objc private func unitChanged(_ sender: ChoiceMenu) {
+        SettingsStore.shared.unitSystem = RideUnitSystem(rawValue: sender.selectedSegmentIndex) ?? .metric
+        reloadPage()
+    }
+
+    @objc private func sharePrivacyChanged(_ sender: UISwitch) {
+        SettingsStore.shared.shareMasksEndpointsByDefault = sender.isOn
+        reloadPage()
+    }
+
+    @objc private func leanThresholdChanged(_ sender: ChoiceMenu) {
+        let options = SettingsStore.leanThresholdOptions
+        guard options.indices.contains(sender.selectedSegmentIndex) else { return }
+        SettingsStore.shared.leanRecordThreshold = options[sender.selectedSegmentIndex]
+        reloadPage()
+    }
+
     @objc private func statusChanged(_ notification: Notification) {
         // detail 闭包由 SettingsPageController 重新读取，只更新可见行即可。
         refreshPageDetails()
@@ -280,6 +316,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     private let portField = UITextField()
     private let httpsSwitch = UISwitch()
     private let touchesSwitch = UISwitch()
+    private let largeReadoutSwitch = UISwitch()
     private let airPlayPicker = AVRoutePickerView()
     private var service: CarPlayService { .shared }
 
@@ -303,7 +340,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         portField.keyboardType = .numberPad
         addressField.addTarget(self, action: #selector(saveAddress), for: .editingDidEnd)
         portField.addTarget(self, action: #selector(savePort), for: .editingDidEnd)
-        for toggle in [httpsSwitch, touchesSwitch, followScreenSwitch, audioSwitch, rightHandDriveSwitch] {
+        for toggle in [httpsSwitch, touchesSwitch, largeReadoutSwitch, followScreenSwitch, audioSwitch, rightHandDriveSwitch] {
             toggle.addTarget(self, action: #selector(switchChanged(_:)), for: .valueChanged)
         }
         airPlayPicker.prioritizesVideoDevices = true
@@ -378,6 +415,12 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         } else if mode.instrument {
             sections.append(SettingsSection("投屏画面", [.info("方向与比例", "由该车型仪表决定")]))
         }
+        if store.supportsLargeReadout {
+            sections.append(SettingsSection("大字仪表读数", footer: "开启后在浏览器或支持的仪表画面上叠加速度、倾角、G 值和 BMS 电量。只读已有骑行快照与 ANT BMS 数据，不增加采样或降低分辨率。", [
+                .control("显示大字读数", icon: ("speedometer", .systemOrange), largeReadoutSwitch),
+                .info("生效范围", detail: { mode == .browser ? "浏览器接收页" : "当前车型仪表画面" })
+            ]))
+        }
         sections.append(SettingsSection("外观与音频", [
             .control("CarPlay 图标大小", iconMenu),
             .control("CarPlay 外观", appearanceMenu),
@@ -445,6 +488,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         portField.text = String(store.browserPort)
         httpsSwitch.isOn = store.browserHTTPS
         touchesSwitch.isOn = store.showTouches
+        largeReadoutSwitch.isOn = store.largeReadoutEnabled
     }
 
     @objc private func selectionChanged(_ sender: ChoiceMenu) {
@@ -496,6 +540,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     @objc private func switchChanged(_ sender: UISwitch) {
         if sender === httpsSwitch { store.browserHTTPS = sender.isOn }
         else if sender === touchesSwitch { store.showTouches = sender.isOn }
+        else if sender === largeReadoutSwitch { store.largeReadoutEnabled = sender.isOn }
         else if sender === followScreenSwitch { store.followDashboardScreen = sender.isOn }
         else if sender === audioSwitch { store.carPlayAudioEnabled = sender.isOn }
         else if sender === rightHandDriveSwitch { store.rightHandDrive = sender.isOn }
