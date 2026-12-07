@@ -426,8 +426,8 @@ final class TelemetryPanelPreviewView: UIView {
         isOpaque = false
         isAccessibilityElement = true
         accessibilityLabel = panel.displayName
-        panGesture.delegate = self
-        resizeGesture.delegate = self
+        // 不设置 delegate：UIKit 会回调 UIView.gestureRecognizerShouldBegin(_:)，
+        // 由下面的 override 决定移动还是缩放，避免与代理方法签名冲突。
         addGestureRecognizer(panGesture)
         addGestureRecognizer(resizeGesture)
         resizeHandle.backgroundColor = UIColor.white.withAlphaComponent(0.16)
