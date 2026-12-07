@@ -1,5 +1,63 @@
 import Foundation
 
+/// 仪表显示方式：地图上叠加遥测小卡片、全屏虚拟仪表，或完全不显示车况数据。
+enum TelemetryDisplayMode: Int, CaseIterable {
+    case panels = 0
+    case dashboard = 1
+    case off = 2
+
+    var title: String {
+        switch self {
+        case .panels: return CWL("遥测面板")
+        case .dashboard: return CWL("虚拟仪表")
+        case .off: return CWL("关闭")
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .panels: return CWL("在地图上叠加可拖拽的车速、倾角、G 值、BMS 电量小卡片，位置可在手机端自定义。")
+        case .dashboard: return CWL("全屏自绘一套仪表，盖住地图重新画，可在下方选择皮肤风格。")
+        case .off: return CWL("不在仪表画面上显示任何车况数据，仅保留原始地图。")
+        }
+    }
+}
+
+/// 虚拟仪表皮肤；具体配色与绘制在 DashboardSkinRenderer 中集中处理。
+enum DashboardSkin: String, CaseIterable {
+    case neon
+    case race
+    case minimal
+    case track
+
+    var title: String {
+        switch self {
+        case .neon: return CWL("霓虹 HUD")
+        case .race: return CWL("赛车圆盘")
+        case .minimal: return CWL("极简方块")
+        case .track: return CWL("暗黑赛道")
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .neon: return CWL("科技感发光，深色夜间")
+        case .race: return CWL("红黑赛道，指针圆盘")
+        case .minimal: return CWL("浅色白天，清晰易读")
+        case .track: return CWL("橙红暖色，氛围感强")
+        }
+    }
+
+    var badge: String {
+        switch self {
+        case .neon: return CWL("青色发光")
+        case .race: return CWL("红色运动")
+        case .minimal: return CWL("高对比")
+        case .track: return CWL("橙红暖色")
+        }
+    }
+}
+
 /// Type-safe settings for one vehicle. A running CarPlay session takes a frozen copy so
 /// editing preferences (even on the same vehicle) cannot change its reconnect target.
 final class VehicleOutputSettings {
@@ -14,6 +72,8 @@ final class VehicleOutputSettings {
         static let dashboardOutput = "ridedeck.settings.dashboardOutput"
         static let cfmotoScreen = "ridedeck.settings.cfmotoScreen"
         static let largeReadout = "ridedeck.settings.largeReadout"
+        static let telemetryDisplay = "ridedeck.settings.telemetryDisplay"
+        static let dashboardSkin = "ridedeck.settings.dashboardSkin"
     }
 
     private let vehicle: Vehicle
@@ -135,9 +195,27 @@ final class VehicleOutputSettings {
         }
     }
 
+    /// 旧版只保存「显示遥测面板」开关；没有新键时按开关值迁移为面板 / 关闭。
+    var telemetryDisplayMode: TelemetryDisplayMode {
+        get {
+            if let raw = object(forKey: Key.telemetryDisplay) as? Int,
+               let mode = TelemetryDisplayMode(rawValue: raw) {
+                return mode
+            }
+            return bool(forKey: Key.largeReadout) ? .panels : .off
+        }
+        set { set(newValue.rawValue, Key.telemetryDisplay) }
+    }
+
+    var dashboardSkin: DashboardSkin {
+        get { DashboardSkin(rawValue: string(forKey: Key.dashboardSkin) ?? "") ?? .neon }
+        set { set(newValue.rawValue, Key.dashboardSkin) }
+    }
+
+    /// 兼容旧开关 API：开启即叠加遥测面板，关闭即不显示。
     var largeReadoutEnabled: Bool {
-        get { supportsLargeReadout && bool(forKey: Key.largeReadout) }
-        set { set(newValue, Key.largeReadout) }
+        get { supportsLargeReadout && telemetryDisplayMode != .off }
+        set { telemetryDisplayMode = newValue ? .panels : .off }
     }
 
     func outputTitle(for mode: DashboardOutput) -> String {

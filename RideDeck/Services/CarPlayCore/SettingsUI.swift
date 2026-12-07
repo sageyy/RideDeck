@@ -368,3 +368,251 @@ final class SettingsPageController: UITableViewController {
         return configuration
     }
 }
+
+/// 设置页顶部的三段式选择：灰色底槽 + 白色滑块，对应仪表显示方式的截图样式。
+final class SettingsSegmentedControl: UIControl {
+    private let container = UIView()
+    private let indicator = UIView()
+    private var buttons: [UIButton] = []
+    var selectedSegmentIndex = 0 {
+        didSet {
+            guard selectedSegmentIndex != oldValue else { return }
+            updateSelection(animated: true)
+        }
+    }
+
+    init(items: [String]) {
+        super.init(frame: .zero)
+        container.backgroundColor = .tertiarySystemFill
+        container.isUserInteractionEnabled = false
+        addSubview(container)
+
+        indicator.backgroundColor = .systemBackground
+        indicator.layer.cornerRadius = 10
+        indicator.layer.shadowColor = UIColor.black.cgColor
+        indicator.layer.shadowOpacity = 0.10
+        indicator.layer.shadowRadius = 4
+        indicator.layer.shadowOffset = CGSize(width: 0, height: 1)
+        addSubview(indicator)
+
+        for (index, title) in items.enumerated() {
+            let button = UIButton(type: .system)
+            button.setTitle(title, for: .normal)
+            button.tag = index
+            button.addTarget(self, action: #selector(tapped(_:)), for: .touchUpInside)
+            addSubview(button)
+            buttons.append(button)
+        }
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: 44).isActive = true
+        updateSelection(animated: false)
+        accessibilityLabel = CWL("仪表显示")
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        container.frame = bounds
+        container.layer.cornerRadius = 12
+        let width = bounds.width / CGFloat(max(1, buttons.count))
+        for (index, button) in buttons.enumerated() {
+            button.frame = CGRect(x: width * CGFloat(index), y: 0, width: width, height: bounds.height)
+        }
+        indicator.layer.cornerRadius = max(0, (bounds.height - 8) / 2)
+        if !isAnimatingSelection { indicator.frame = selectedFrame }
+    }
+
+    private var isAnimatingSelection = false
+
+    private var selectedFrame: CGRect {
+        guard bounds.width > 0, !buttons.isEmpty else { return .zero }
+        let width = bounds.width / CGFloat(buttons.count)
+        return CGRect(x: width * CGFloat(selectedSegmentIndex) + 3, y: 4,
+                      width: max(0, width - 6), height: max(0, bounds.height - 8))
+    }
+
+    private func updateSelection(animated: Bool) {
+        for (index, button) in buttons.enumerated() {
+            let selected = index == selectedSegmentIndex
+            button.setTitleColor(selected ? .label : .secondaryLabel, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 15, weight: selected ? .semibold : .regular)
+        }
+        guard animated, selectedFrame.width > 1 else { indicator.frame = selectedFrame; return }
+        isAnimatingSelection = true
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
+            self.indicator.frame = self.selectedFrame
+        } completion: { _ in
+            self.isAnimatingSelection = false
+        }
+    }
+
+    @objc private func tapped(_ sender: UIButton) {
+        guard sender.tag != selectedSegmentIndex else { return }
+        selectedSegmentIndex = sender.tag
+        sendActions(for: .valueChanged)
+    }
+}
+
+/// 皮肤卡片上的小胶囊标签（如「青色发光」），带内边距。
+final class SettingsBadgeLabel: UILabel {
+    private let insets = UIEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
+
+    override func drawText(in rect: CGRect) {
+        super.drawText(in: rect.inset(by: insets))
+    }
+
+    override var intrinsicContentSize: CGSize {
+        let size = super.intrinsicContentSize
+        return CGSize(width: size.width + insets.left + insets.right,
+                      height: size.height + insets.top + insets.bottom)
+    }
+}
+
+/// 单个虚拟仪表皮肤卡片：预览图 + 名称 + 说明，选中时描边。
+final class DashboardSkinTile: UIControl {
+    let skin: DashboardSkin
+    private let imageView = UIImageView()
+    private let titleLabel = UILabel()
+    private let subtitleLabel = UILabel()
+    private let badge = SettingsBadgeLabel()
+    private let badgeTint: UIColor
+
+    var isChosen = false {
+        didSet {
+            layer.borderWidth = isChosen ? 2 : 0
+            layer.borderColor = UIColor.systemTeal.cgColor
+        }
+    }
+
+    init(skin: DashboardSkin) {
+        self.skin = skin
+        self.badgeTint = DashboardSkinTile.tint(for: skin)
+        super.init(frame: .zero)
+        backgroundColor = .secondarySystemGroupedBackground
+        layer.cornerRadius = 12
+        layer.masksToBounds = true
+
+        imageView.contentMode = .scaleAspectFill
+        imageView.clipsToBounds = true
+        imageView.backgroundColor = .black
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(imageView)
+
+        titleLabel.text = skin.title
+        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.textColor = .label
+        subtitleLabel.text = skin.subtitle
+        subtitleLabel.font = .systemFont(ofSize: 12)
+        subtitleLabel.textColor = .secondaryLabel
+        subtitleLabel.numberOfLines = 2
+        let textStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
+        textStack.axis = .vertical
+        textStack.spacing = 2
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(textStack)
+
+        badge.text = skin.badge
+        badge.font = .systemFont(ofSize: 11, weight: .semibold)
+        badge.textColor = DashboardSkinTile.badgeText(for: skin)
+        badge.backgroundColor = badgeTint
+        badge.layer.cornerRadius = 8
+        badge.layer.masksToBounds = true
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(badge)
+
+        NSLayoutConstraint.activate([
+            imageView.topAnchor.constraint(equalTo: topAnchor),
+            imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: 9.0 / 16.0),
+            textStack.topAnchor.constraint(equalTo: imageView.bottomAnchor, constant: 8),
+            textStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            textStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            textStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            badge.trailingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: -8),
+            badge.bottomAnchor.constraint(equalTo: imageView.bottomAnchor, constant: -8)
+        ])
+        isAccessibilityElement = true
+        accessibilityLabel = skin.title
+        accessibilityValue = skin.subtitle
+        accessibilityTraits = .button
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func setPreview(_ image: UIImage?) {
+        imageView.image = image
+    }
+
+    private static func tint(for skin: DashboardSkin) -> UIColor {
+        switch skin {
+        case .neon: return UIColor(red: 0.05, green: 0.32, blue: 0.36, alpha: 0.92)
+        case .race: return UIColor(red: 0.42, green: 0.06, blue: 0.08, alpha: 0.92)
+        case .minimal: return UIColor(red: 0.87, green: 0.89, blue: 0.92, alpha: 0.95)
+        case .track: return UIColor(red: 0.48, green: 0.20, blue: 0.02, alpha: 0.95)
+        }
+    }
+
+    private static func badgeText(for skin: DashboardSkin) -> UIColor {
+        switch skin {
+        case .minimal: return UIColor(red: 0.16, green: 0.18, blue: 0.22, alpha: 1)
+        case .track: return UIColor(red: 1, green: 0.90, blue: 0.75, alpha: 1)
+        default: return UIColor(red: 0.92, green: 0.98, blue: 1, alpha: 1)
+        }
+    }
+}
+
+/// 2×2 皮肤选择网格；预览用固定示例读数渲染，不读取实时骑行。
+final class DashboardSkinPickerView: UIView {
+    var onSelect: ((DashboardSkin) -> Void)?
+    var units: RideUnitSystem = .metric {
+        didSet { if units != oldValue { refreshPreviews() } }
+    }
+    var selectedSkin: DashboardSkin = .neon {
+        didSet { tiles.forEach { $0.isChosen = $0.skin == selectedSkin } }
+    }
+    private var tiles: [DashboardSkinTile] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        let rows = stride(from: 0, to: DashboardSkin.allCases.count, by: 2).map { start -> UIStackView in
+            let pair = DashboardSkin.allCases[start..<min(start + 2, DashboardSkin.allCases.count)].map { skin -> DashboardSkinTile in
+                let tile = DashboardSkinTile(skin: skin)
+                tile.addTarget(self, action: #selector(tileTapped(_:)), for: .touchUpInside)
+                tiles.append(tile)
+                return tile
+            }
+            let row = UIStackView(arrangedSubviews: pair)
+            row.axis = .horizontal
+            row.distribution = .fillEqually
+            row.spacing = 12
+            return row
+        }
+        let grid = UIStackView(arrangedSubviews: rows)
+        grid.axis = .vertical
+        grid.spacing = 12
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(grid)
+        NSLayoutConstraint.activate([
+            grid.topAnchor.constraint(equalTo: topAnchor),
+            grid.leadingAnchor.constraint(equalTo: leadingAnchor),
+            grid.trailingAnchor.constraint(equalTo: trailingAnchor),
+            grid.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+        refreshPreviews()
+        selectedSkin = .neon
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    private func refreshPreviews() {
+        let size = CGSize(width: 360, height: 203)
+        for tile in tiles {
+            tile.setPreview(DashboardSkinRenderer.previewImage(skin: tile.skin, size: size, units: units))
+        }
+    }
+
+    @objc private func tileTapped(_ sender: DashboardSkinTile) {
+        guard sender.skin != selectedSkin else { return }
+        selectedSkin = sender.skin
+        onSelect?(sender.skin)
+    }
+}

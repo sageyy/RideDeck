@@ -21,7 +21,7 @@ import Foundation
 enum BrowserReceiverPage {
     /// Sent with hello/format. An open page from an older app build reloads itself,
     /// because its in-page reconnect would otherwise keep running the old script.
-    static var version: String { "1.0.6-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
+    static var version: String { "1.0.7-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
     static var html: Data {
         if CarWithinLanguage.isEnglish,
            let url = Bundle.main.url(forResource: "Receiver.en", withExtension: "html"),
@@ -87,6 +87,42 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 .tpanel .socval{font:800 calc(var(--u) * .34)/1 ui-monospace,Menlo,monospace;color:#fff}
 .tpanel.warn .socval,.tpanel.danger .socval{color:var(--accent)}
 .tpanel .bmeta{display:flex;justify-content:space-between;gap:calc(var(--u) * .05);margin-top:calc(var(--u) * .05);font-size:calc(var(--u) * .085);color:#aeb5c0;white-space:nowrap}
+#telemetry .dash{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--u) * .02);background:#05070b;color:#e8feff;text-shadow:none;overflow:hidden}
+#telemetry .dash::before{content:'';position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,rgba(34,211,238,.16),transparent 62%);pointer-events:none}
+#telemetry .dspeed{position:relative;display:flex;align-items:baseline;gap:calc(var(--u) * .015);font:800 calc(var(--u) * .40)/1 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
+#telemetry .dunit{font-size:calc(var(--u) * .07);font-weight:600;opacity:.85}
+#telemetry .dbar{position:relative;width:60%;height:calc(var(--u) * .018);border-radius:999px;overflow:hidden}
+#telemetry .dbar i{display:block;height:100%;border-radius:999px}
+#telemetry .dbar i.danger{background:#ef4444!important}
+#telemetry .dstats{position:relative;display:flex;gap:calc(var(--u) * .09);margin-top:calc(var(--u) * .02)}
+#telemetry .dstats>div{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u) * .006)}
+#telemetry .dstats span{font-size:calc(var(--u) * .042);opacity:.75}
+#telemetry .dstats b{font-size:calc(var(--u) * .068);font-weight:700}
+#telemetry .dpeak{position:relative;font-size:calc(var(--u) * .042);opacity:.72}
+#telemetry .dash.neon{background:#04070b;color:#eafdff}
+#telemetry .dash.neon .dspeed{color:#eafdff;text-shadow:0 0 calc(var(--u) * .05) rgba(34,211,238,.9)}
+#telemetry .dash.neon .dunit,#telemetry .dash.neon .dstats span{color:#7fa6b2}
+#telemetry .dash.neon .dbar{background:rgba(255,255,255,.12)}
+#telemetry .dash.neon .dbar i{background:#22d3ee}
+#telemetry .dash.minimal{background:#f3f5f8;color:#111827}
+#telemetry .dash.minimal .dspeed{color:#111827}
+#telemetry .dash.minimal .dunit,#telemetry .dash.minimal .dstats span{color:#6b7280}
+#telemetry .dash.minimal .dbar{background:rgba(17,24,39,.12)}
+#telemetry .dash.minimal .dbar i{background:#111827}
+#telemetry .dash.track{background:#0b0603;color:#fff6e6}
+#telemetry .dash.track .dspeed{color:#fff6e6;text-shadow:0 0 calc(var(--u) * .05) rgba(245,158,11,.85)}
+#telemetry .dash.track .dunit,#telemetry .dash.track .dstats span{color:#b89a6f}
+#telemetry .dash.track .dbar{background:rgba(255,255,255,.12)}
+#telemetry .dash.track .dbar i{background:#f59e0b}
+#telemetry .dash.race{background:#0b0507;color:#fff}
+#telemetry .dash.race .dspeed{color:#fff;font-size:calc(var(--u) * .30)}
+#telemetry .dash.race .dunit,#telemetry .dash.race .dstats span{color:#c39a9a}
+#telemetry .dash.race .ddial{position:relative;width:calc(var(--u) * .56);height:calc(var(--u) * .56);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:conic-gradient(#ef4444 0 var(--p),rgba(255,255,255,.12) var(--p) 100%)}
+#telemetry .dash.race .ddial::before{content:'';position:absolute;inset:calc(var(--u) * .05);border-radius:50%;background:#0b0507}
+#telemetry .dash.minimal::before{background:none}
+#telemetry .dash.race::before{background:radial-gradient(circle at 50% 50%,rgba(239,68,68,.16),transparent 62%)}
+#telemetry .dash.track::before{background:radial-gradient(circle at 50% 50%,rgba(245,158,11,.18),transparent 62%)}
+#telemetry .dash.race .ddial>*{position:relative}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -374,15 +410,15 @@ function alignReadout(el){
  el.style.left=((window.innerWidth-cw)/2)+'px';el.style.top=((window.innerHeight-ch)/2)+'px';
  el.style.width=cw+'px';el.style.height=ch+'px';
 }
-let lastPanelSig='';
+let lastPanelSig='',lastDashboardSig='';
 function applyReadout(m){
  const el=document.getElementById('telemetry');if(!el)return;
  if(fmt&&fmt.width&&fmt.height)alignReadout(el);
- if(!largeReadout||!m||!m.panels){el.innerHTML='';el.hidden=true;lastPanelSig='';return}
+ if(!largeReadout||!m||!m.panels){el.innerHTML='';el.hidden=true;lastPanelSig='';lastDashboardSig='';return}
  const H=parseFloat(el.style.height)||window.innerHeight||1;
  const sig=JSON.stringify(m.panels)+'|'+Math.round(H);
  if(sig===lastPanelSig){el.hidden=false;return}
- lastPanelSig=sig;
+ lastPanelSig=sig;lastDashboardSig='';
  el.innerHTML=m.panels.filter(p=>p.visible).map(function(p){
   const cls=p.accent==='warn'?' warn':p.accent==='danger'?' danger':'';
   const u=Math.max(8,p.h*H);
@@ -425,8 +461,38 @@ function applyReadout(m){
  }).join('');
  el.hidden=false;
 }
+function applyDashboard(m){
+ const el=document.getElementById('telemetry');if(!el)return;
+ if(fmt&&fmt.width&&fmt.height)alignReadout(el);
+ if(!largeReadout||!m||m.type!=='dashboard'){el.innerHTML='';el.hidden=true;lastPanelSig='';lastDashboardSig='';return}
+ const H=parseFloat(el.style.height)||window.innerHeight||1;
+ const sig=JSON.stringify(m)+'|'+Math.round(H);
+ if(sig===lastDashboardSig){el.hidden=false;return}
+ lastDashboardSig=sig;lastPanelSig='';
+ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const skin=['neon','race','minimal','track'].indexOf(m.skin)>=0?m.skin:'neon';
+ const stats='<div class="dstats">'
+  +'<div><span>'+esc(m.leanLabel)+'</span><b>'+esc(m.lean)+'</b></div>'
+  +'<div><span>'+esc(m.lateralLabel)+'</span><b>'+esc(m.lateral)+'</b></div>'
+  +'<div><span>'+esc(m.socLabel)+'</span><b>'+esc(m.hasSoc?m.soc+'%':'—')+'</b></div></div>';
+ const speed='<div class="dspeed">'+esc(m.speed)+'<span class="dunit">'+esc(m.unit)+'</span></div>';
+ const style='--u:'+H.toFixed(1)+'px';
+ let body;
+ if(skin==='race'){
+  const deg=(Math.max(0,Math.min(1,m.ratio||0))*270).toFixed(1);
+  body='<div class="dash race" style="'+style+';--p:'+deg+'deg"><div class="ddial">'+speed+'</div>'
+   +'<div class="dpeak">'+esc(m.peakLabel)+' '+esc(m.peak)+' '+esc(m.unit)+'</div>'+stats+'</div>';
+ }else{
+  body='<div class="dash '+skin+'" style="'+style+'">'+speed
+   +'<div class="dbar"><i class="'+(m.danger?'danger':'')+'" style="width:'+(Math.max(0,Math.min(1,m.ratio||0))*100).toFixed(1)+'%"></i></div>'
+   +stats+'</div>';
+ }
+ el.innerHTML=body;
+ el.hidden=false;
+}
 function onText(m){
  if(m.type==='readout'){applyReadout(m);return}
+ if(m.type==='dashboard'){applyDashboard(m);return}
  if(m.type==='hello'){
   if(m.page!==PAGE_VERSION){location.reload();return}
   if(PERF[m.perf]){perfMode=m.perf;P=PERF[m.perf]}

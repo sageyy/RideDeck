@@ -316,7 +316,8 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     private let portField = UITextField()
     private let httpsSwitch = UISwitch()
     private let touchesSwitch = UISwitch()
-    private let largeReadoutSwitch = UISwitch()
+    private let telemetryModeControl = SettingsSegmentedControl(items: TelemetryDisplayMode.allCases.map(\.title))
+    private let skinPicker = DashboardSkinPickerView()
     private let airPlayPicker = AVRoutePickerView()
     private var service: CarPlayService { .shared }
 
@@ -340,8 +341,14 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         portField.keyboardType = .numberPad
         addressField.addTarget(self, action: #selector(saveAddress), for: .editingDidEnd)
         portField.addTarget(self, action: #selector(savePort), for: .editingDidEnd)
-        for toggle in [httpsSwitch, touchesSwitch, largeReadoutSwitch, followScreenSwitch, audioSwitch, rightHandDriveSwitch] {
+        for toggle in [httpsSwitch, touchesSwitch, followScreenSwitch, audioSwitch, rightHandDriveSwitch] {
             toggle.addTarget(self, action: #selector(switchChanged(_:)), for: .valueChanged)
+        }
+        telemetryModeControl.addTarget(self, action: #selector(telemetryModeChanged(_:)), for: .valueChanged)
+        skinPicker.onSelect = { [weak self] skin in
+            guard let self else { return }
+            self.store.dashboardSkin = skin
+            self.reloadPage()
         }
         airPlayPicker.prioritizesVideoDevices = true
         airPlayPicker.tintColor = .systemBlue
@@ -416,18 +423,29 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
             sections.append(SettingsSection("投屏画面", [.info("方向与比例", "由该车型仪表决定")]))
         }
         if store.supportsLargeReadout {
-            var rows: [SettingsRow] = [
-                .control("显示遥测面板", icon: ("speedometer", .systemOrange), largeReadoutSwitch)
-            ]
-            if store.largeReadoutEnabled {
-                rows.append(.action("仪表布局",
-                                    icon: ("rectangle.3.group", .systemTeal),
-                                    detail: { "拖拽面板、调整位置与显示内容" }) { [weak self] in
-                    self?.openTelemetryLayout()
-                })
+            let displayMode = store.telemetryDisplayMode
+            telemetryModeControl.selectedSegmentIndex = displayMode.rawValue
+            sections.append(SettingsSection("仪表显示", footer: displayMode.explanation,
+                                            [.view(telemetryModeControl)]))
+            switch displayMode {
+            case .panels:
+                sections.append(SettingsSection("遥测面板", [
+                    .action("仪表布局",
+                            icon: ("square.grid.2x2.fill", .systemOrange),
+                            detail: { "拖拽面板、调整位置与显示内容" }) { [weak self] in
+                        self?.openTelemetryLayout()
+                    }
+                ]))
+            case .dashboard:
+                skinPicker.units = SettingsStore.shared.unitSystem
+                skinPicker.selectedSkin = store.dashboardSkin
+                sections.append(SettingsSection("虚拟仪表皮肤", [.view(skinPicker)]))
+            case .off:
+                break
             }
-            rows.append(.info("生效范围", detail: { mode == .browser ? "浏览器接收页" : "当前车型仪表画面" }))
-            sections.append(SettingsSection("遥测面板", footer: "开启后在浏览器或支持的仪表画面上叠加车速、倾角、G 值和 BMS 电量。只读已有骑行快照与 ANT BMS 数据，不增加采样或降低分辨率。", rows))
+            sections.append(SettingsSection("生效范围", footer: "开启后在浏览器或支持的仪表画面上叠加车速、倾角、G 值和 BMS 电量。只读已有骑行快照与 ANT BMS 数据，不增加采样或降低分辨率。选择「关闭」立即隐藏；从关闭切回显示需重新连接投屏。", [
+                .info("生效范围", detail: { mode == .browser ? "浏览器接收页" : "当前车型仪表画面" })
+            ]))
         }
         sections.append(SettingsSection("外观与音频", [
             .control("CarPlay 图标大小", iconMenu),
@@ -496,7 +514,8 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         portField.text = String(store.browserPort)
         httpsSwitch.isOn = store.browserHTTPS
         touchesSwitch.isOn = store.showTouches
-        largeReadoutSwitch.isOn = store.largeReadoutEnabled
+        telemetryModeControl.selectedSegmentIndex = store.telemetryDisplayMode.rawValue
+        skinPicker.selectedSkin = store.dashboardSkin
     }
 
     @objc private func selectionChanged(_ sender: ChoiceMenu) {
@@ -545,13 +564,16 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         }
         portField.text = String(store.browserPort)
     }
+    @objc private func telemetryModeChanged(_ sender: SettingsSegmentedControl) {
+        guard let mode = TelemetryDisplayMode(rawValue: sender.selectedSegmentIndex) else { return }
+        store.telemetryDisplayMode = mode
+        syncFields()
+        reloadPage()
+    }
+
     @objc private func switchChanged(_ sender: UISwitch) {
         if sender === httpsSwitch { store.browserHTTPS = sender.isOn }
         else if sender === touchesSwitch { store.showTouches = sender.isOn }
-        else if sender === largeReadoutSwitch {
-            store.largeReadoutEnabled = sender.isOn
-            reloadPage()
-        }
         else if sender === followScreenSwitch { store.followDashboardScreen = sender.isOn }
         else if sender === audioSwitch { store.carPlayAudioEnabled = sender.isOn }
         else if sender === rightHandDriveSwitch { store.rightHandDrive = sender.isOn }

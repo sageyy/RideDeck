@@ -739,6 +739,23 @@ enum TelemetryPanelRenderer {
 // MARK: - 浏览器数据
 
 extension TelemetryReadout {
+    /// 虚拟仪表占满整块画面，浏览器只需一套字段，皮肤样式在页面内用 CSS 区分。
+    func browserDashboard(skin: DashboardSkin) -> [String: Any] {
+        [
+            "type": "dashboard",
+            "skin": skin.rawValue,
+            "speed": speedText, "unit": speedUnit,
+            "peak": peakText, "peakLabel": peakLabel,
+            "ratio": speedRatio, "danger": speedBarDanger,
+            "lean": signedLeanText, "direction": leanDirectionText,
+            "lateral": lateralText, "longitudinal": longitudinalText,
+            "soc": socText, "hasSoc": soc != nil,
+            "leanLabel": CWL("倾角"), "lateralLabel": CWL("横向 G"), "socLabel": CWL("电量"),
+            "voltage": voltage.map { String(format: "%.1f", $0) } ?? "—",
+            "current": current.map { String(format: "%.1f", $0) } ?? "—"
+        ]
+    }
+
     /// 浏览器没有视频合成能力，按同一坐标模型生成 DOM 面板数据。
     func browserPanels(layout: TelemetryLayout) -> [[String: Any]] {
         TelemetryPanel.allCases.map { panel in
