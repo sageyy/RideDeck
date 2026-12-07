@@ -2,7 +2,7 @@ import UIKit
 
 /// 主页（爱车 Tab）：顶部连接胶囊 + 车型卡片 + 实时四宫格 + 投屏卡片 + 最近骑行。
 /// 页面整体使用 Auto Layout，所有配色在 applyTheme() 中从 Theme.shared 重新读取。
-final class HomeViewController: UIViewController, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+final class HomeViewController: UIViewController {
 
     // MARK: - 顶部栏
 
@@ -563,9 +563,6 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
 
     private func setupInteractions() {
         switchButton.addTarget(self, action: #selector(switchVehicle), for: .touchUpInside)
-        bikeStage.isUserInteractionEnabled = true
-        bikeStage.addGestureRecognizer(UITapGestureRecognizer(target: self,
-                                                              action: #selector(changeVehiclePhoto)))
         recentCard.isUserInteractionEnabled = true
         recentCard.addGestureRecognizer(UITapGestureRecognizer(target: self,
                                                                action: #selector(showRecentRide)))
@@ -883,32 +880,6 @@ final class HomeViewController: UIViewController, UIImagePickerControllerDelegat
               !recentMoreButton.bounds.contains(gesture.location(in: recentMoreButton)) else { return }
         guard let latestRide else { showRecords(); return }
         navigationController?.pushViewController(RideDetailViewController(record: latestRide), animated: true)
-    }
-
-    // MARK: - 相册换图
-
-    @objc private func changeVehiclePhoto() {
-        guard UIImagePickerController.isSourceTypeAvailable(.photoLibrary) else { return }
-        let picker = UIImagePickerController()
-        picker.sourceType = .photoLibrary
-        picker.delegate = self
-        picker.allowsEditing = false
-        present(picker, animated: true)
-    }
-
-    func imagePickerController(_ picker: UIImagePickerController,
-                               didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-        defer { picker.dismiss(animated: true) }
-        guard let image = info[.originalImage] as? UIImage else { return }
-        var vehicle = VehicleStore.shared.selectedVehicle
-        guard let fileName = RideStore.shared.storeImage(image, for: vehicle.id) else { return }
-        vehicle.imageFileName = fileName
-        VehicleStore.shared.update(vehicle)
-        refreshVehicle()
-    }
-
-    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-        picker.dismiss(animated: true)
     }
 
     // MARK: - 主题

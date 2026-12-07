@@ -1,5 +1,36 @@
 import UIKit
 import MapKit
+import LinkPresentation
+
+/// 裸 UIImage 交给分享面板时，系统预览偶尔只显示空白占位；补上链接元数据，
+/// 让顶部预览稳定显示缩略图与标题。实际分享内容仍是原图。
+final class RideShareImageItem: NSObject, UIActivityItemSource {
+    private let image: UIImage
+    private let title: String
+
+    init(image: UIImage, title: String) {
+        self.image = image
+        self.title = title
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        image
+    }
+
+    func activityViewController(_ activityViewController: UIActivityViewController,
+                                itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {
+        image
+    }
+
+    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.title = title
+        let provider = NSItemProvider(object: image)
+        metadata.imageProvider = provider
+        metadata.iconProvider = provider
+        return metadata
+    }
+}
 
 @MainActor
 enum RideSharing {
@@ -93,7 +124,11 @@ enum RideSharing {
     }
 
     static func share(_ items: [Any], from host: UIViewController, anchor: UIView, cleanup: URL? = nil) {
-        let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let prepared = items.map { item -> Any in
+            guard let image = item as? UIImage else { return item }
+            return RideShareImageItem(image: image, title: "RideDeck 骑行线路")
+        }
+        let activity = UIActivityViewController(activityItems: prepared, applicationActivities: nil)
         if let cleanup {
             activity.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: cleanup) }
         }
