@@ -17,43 +17,8 @@ enum TelemetryDisplayMode: Int, CaseIterable {
     var explanation: String {
         switch self {
         case .panels: return CWL("在地图上叠加可拖拽的车速、倾角、G 值、BMS 电量小卡片，位置可在手机端自定义。")
-        case .dashboard: return CWL("全屏自绘一套仪表，盖住地图重新画，可在下方选择皮肤风格。")
+        case .dashboard: return CWL("选择仪表皮肤并自定义读数；「红蓝导航」会在中间保留 CarPlay 画面。")
         case .off: return CWL("不在仪表画面上显示任何车况数据，仅保留原始地图。")
-        }
-    }
-}
-
-/// 虚拟仪表皮肤；具体配色与绘制在 DashboardSkinRenderer 中集中处理。
-enum DashboardSkin: String, CaseIterable {
-    case neon
-    case race
-    case minimal
-    case track
-
-    var title: String {
-        switch self {
-        case .neon: return CWL("霓虹 HUD")
-        case .race: return CWL("赛车圆盘")
-        case .minimal: return CWL("极简方块")
-        case .track: return CWL("暗黑赛道")
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .neon: return CWL("科技感发光，深色夜间")
-        case .race: return CWL("红黑赛道，指针圆盘")
-        case .minimal: return CWL("浅色白天，清晰易读")
-        case .track: return CWL("橙红暖色，氛围感强")
-        }
-    }
-
-    var badge: String {
-        switch self {
-        case .neon: return CWL("青色发光")
-        case .race: return CWL("红色运动")
-        case .minimal: return CWL("高对比")
-        case .track: return CWL("橙红暖色")
         }
     }
 }
@@ -210,6 +175,15 @@ final class VehicleOutputSettings {
     var dashboardSkin: DashboardSkin {
         get { DashboardSkin(rawValue: string(forKey: Key.dashboardSkin) ?? "") ?? .neon }
         set { set(newValue.rawValue, Key.dashboardSkin) }
+    }
+
+    func dashboardConfiguration(for skin: DashboardSkin) -> DashboardSkinConfiguration {
+        DashboardSkinConfiguration(skin: skin, stored: object(forKey: skin.configurationKey) as? [String: String])
+    }
+
+    func setDashboardConfiguration(_ configuration: DashboardSkinConfiguration) {
+        let overrides = configuration.overrides
+        set(overrides.isEmpty ? nil : overrides, configuration.skin.configurationKey)
     }
 
     /// 兼容旧开关 API：开启即叠加遥测面板，关闭即不显示。

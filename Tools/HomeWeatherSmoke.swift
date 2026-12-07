@@ -33,6 +33,11 @@ struct HomeWeatherSmoke {
         precondition(cache.age(near: away, now: now) == nil, "换城市不能显示旧天气")
         precondition(cache.age(near: position, now: now.addingTimeInterval(3600)) == nil)
         defaults.set(try JSONEncoder().encode(cache), forKey: HomeWeatherCache.key)
+        var dashboard = DashboardWeatherCacheReader()
+        precondition(dashboard.read(near: nil, now: now, defaults: defaults) == nil)
+        precondition(dashboard.read(near: fix, now: now, defaults: defaults) == rain)
+        precondition(dashboard.read(near: away, now: now, defaults: defaults) == nil)
+        precondition(dashboard.read(near: fix, now: now.addingTimeInterval(3600), defaults: defaults) == nil)
         let service = HomeWeatherService(defaults: defaults)
         service.update(location: nil, denied: false, now: now)
         precondition(service.state == .locating, "还未确认地区时不展示缓存")
@@ -52,6 +57,7 @@ struct HomeWeatherSmoke {
         precondition(service.state == .current(rain, cached: false), "重新开启后仍能读取此前的缓存")
         service.update(location: fix, denied: true, now: now)
         precondition(service.state == .denied && defaults.data(forKey: HomeWeatherCache.key) == nil)
+        precondition(dashboard.read(near: fix, now: now, defaults: defaults) == nil, "清除缓存后仪表不能继续显示")
         print("首页天气解析、区域缓存、关闭天气与定位权限测试通过")
     }
 }

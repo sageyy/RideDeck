@@ -31,6 +31,7 @@ final class VideoOutputServer {
         var mode: Mode = .request
         var buffer = Data()
         var browserReady = false
+        var readoutVisible = true
         var viewerID: UUID?
         var browserOrder: UInt64 = 0
         var awaitingDisplay = true
@@ -207,13 +208,6 @@ final class VideoOutputServer {
         stopOnQueue()
         self.browserAudio = browserAudio
         self.largeReadoutEnabled = largeReadoutEnabled
-        if largeReadoutEnabled {
-            let timer = DispatchSource.makeTimerSource(queue: queue)
-            timer.schedule(deadline: .now() + 0.25, repeating: 0.25, leeway: .milliseconds(20))
-            timer.setEventHandler { [weak self] in self?.broadcastLargeReadout() }
-            timer.resume()
-            largeReadoutTimer = timer
-        }
         if let airPlayStreamID, let airPlayAddress {
             hls = CarPlayHLS(id: airPlayStreamID, origin: "http://\(airPlayAddress):\(port)")
             // A static CarPlay screen may stop emitting frames. Requests must not depend
@@ -463,6 +457,7 @@ final class VideoOutputServer {
             if !client.browserReady, let id = object["viewer"] as? String { client.viewerID = UUID(uuidString: id) }
             client.browserReady = true; client.waitingForIDR = true; client.streamStarted = false; client.skippingToIDR = false
             client.keyframeWaitAttempts = 0
+            client.readoutVisible = object["readoutVisible"] as? Bool ?? true
             let webCodecs = object["decoder"] as? String == "webcodecs"
             if webCodecs != client.webCodecs || !client.streamStarted {
                 onLog?(CWL("{1} 使用{2}解码", [String(describing: client.peer), String(describing: webCodecs ? CWL(" WebCodecs 低延迟") : CWL(" MSE 兼容"))]))
@@ -470,8 +465,14 @@ final class VideoOutputServer {
             client.webCodecs = webCodecs
             client.usesAudioClock = browserAudio && object["audioClock"] as? Bool == true
             sendJSON(["type": "status", "text": CWL("已连接 RideDeck，正在等待关键帧")], to: client)
-            if largeReadoutEnabled { sendJSON(LargeReadoutOverlay.current().browserMessage, to: client) }
+            updateLargeReadoutTimer()
+            sendReadout(to: client)
             replayGOP(to: client)
+        case "readoutVisibility":
+            guard client.browserReady, let visible = object["visible"] as? Bool else { return }
+            client.readoutVisible = visible
+            updateLargeReadoutTimer()
+            if visible { sendReadout(to: client) }
         case "audio":
             client.wantsAudio = client.usesAudioClock && object["enabled"] as? Bool == true
         case "keyframe":
@@ -789,7 +790,10 @@ final class VideoOutputServer {
 
     private func remove(_ client: Client, reason: String?) {
         guard clients.removeValue(forKey: client.id) != nil else { return }
-        if client.mode == .webSocket { updatePrimaryDisplay() }
+        if client.mode == .webSocket {
+            updatePrimaryDisplay()
+            updateLargeReadoutTimer()
+        }
         if client.touching { onTouches?(client.id.uuidString, []); client.touching = false }
         if let reason { report(reason) }
         else if client.mode != .request { report(CWL("{1} 已断开（剩余 {2} 台）", [String(describing: client.peer), String(describing: viewerCount)])) }
@@ -823,13 +827,30 @@ final class VideoOutputServer {
         parameters = VideoParameterSets(codec: .h264); format = nil; decoderRecord = nil; gop.removeAll(); gopBytes = 0
     }
 
-    /// 大字读数走已有文本 WebSocket，不转码、不改视频分辨率或帧率。
-    private func broadcastLargeReadout() {
-        guard largeReadoutEnabled else { return }
-        let message = LargeReadoutOverlay.current().browserMessage
-        for client in clients.values where client.mode == .webSocket && client.browserReady {
-            sendJSON(message, to: client)
+    /// Text only, on the existing WebSocket, and only with a visible receiver.
+    private func updateLargeReadoutTimer() {
+        let hasViewer = largeReadoutEnabled && clients.values.contains { $0.mode == .webSocket && $0.browserReady && $0.readoutVisible }
+        guard hasViewer else {
+            largeReadoutTimer?.cancel(); largeReadoutTimer = nil
+            return
         }
+        guard largeReadoutTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 0.25, repeating: 0.25, leeway: .milliseconds(20))
+        timer.setEventHandler { [weak self] in self?.broadcastLargeReadout() }
+        timer.resume()
+        largeReadoutTimer = timer
+    }
+
+    private func sendReadout(to client: Client) {
+        guard largeReadoutEnabled, client.readoutVisible, let message = LargeReadoutOverlay.browserMessage() else { return }
+        sendJSON(message, to: client)
+    }
+
+    private func broadcastLargeReadout() {
+        let viewers = clients.values.filter { $0.mode == .webSocket && $0.browserReady && $0.readoutVisible }
+        guard largeReadoutEnabled, !viewers.isEmpty, let message = LargeReadoutOverlay.browserMessage() else { return }
+        for client in viewers { sendJSON(message, to: client) }
     }
 
     /// Push a status line to browser viewers that have not started decoding yet.

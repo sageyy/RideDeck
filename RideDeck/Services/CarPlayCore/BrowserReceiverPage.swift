@@ -21,7 +21,7 @@ import Foundation
 enum BrowserReceiverPage {
     /// Sent with hello/format. An open page from an older app build reloads itself,
     /// because its in-page reconnect would otherwise keep running the old script.
-    static var version: String { "1.0.7-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
+    static var version: String { "1.0.8-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
     static var html: Data {
         if CarWithinLanguage.isEnglish,
            let url = Bundle.main.url(forResource: "Receiver.en", withExtension: "html"),
@@ -40,6 +40,7 @@ enum BrowserReceiverPage {
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#05070b;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
 main{position:relative;width:100%;height:100%}video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;pointer-events:none}
+#picture{position:absolute;inset:0;overflow:hidden}
 #touch{position:absolute;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #startPlayback{position:fixed;z-index:5;top:50%;left:50%;transform:translate(-50%,-50%);background:#0a84ff;font-size:17px;padding:12px 20px}
 #top{position:fixed;z-index:3;left:16px;right:16px;top:14px;left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:flex-start;gap:10px;pointer-events:none}
@@ -124,9 +125,36 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 #telemetry .dash.track::before{background:radial-gradient(circle at 50% 50%,rgba(245,158,11,.18),transparent 62%)}
 #telemetry .dash.race .ddial>*{position:relative}
 [hidden]{display:none!important}
+/* Red/blue instrument frame, with a transparent window over the existing player. */
+#telemetry .dash.navigation{display:block;background:transparent;color:#fff}
+#telemetry .dash.navigation::before{content:none}
+.navigation-on #top,.navigation-on #stats{z-index:5}
+#telemetry .dmap{position:absolute;box-shadow:0 0 0 1px #304259;border-radius:3px}
+#telemetry .dnavtitle{position:absolute;top:4%;left:24.5%;width:51%;color:#a3bad3;text-align:center;font-size:calc(var(--u) * .034);letter-spacing:.06em}
+#telemetry .dwing{position:absolute;top:11.5%;width:17.4%;height:71.5%;--wing:#50a9ff}
+#telemetry .dwing.left{left:5.1%}#telemetry .dwing.right{right:5.1%;--wing:#ff3d50}
+#telemetry .dwing.danger{--wing:#ff3d50}
+#telemetry .dwing svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;color:var(--wing)}
+#telemetry .dwing.right svg{transform:scaleX(-1)}
+#telemetry .dwing .dvalue{position:absolute;top:32%;left:24%;width:74%;height:24%;display:grid;place-items:center;line-height:1;font-size:calc(var(--u) * .16);white-space:nowrap;font-weight:800}
+#telemetry .dwing.right .dvalue{left:2%;font-size:calc(var(--u) * .106)}
+#telemetry .dwing .dlabel{position:absolute;top:59%;left:24%;width:74%;text-align:center;font-size:calc(var(--u) * .037);color:var(--wing)}
+#telemetry .dwing.right .dlabel{left:2%}
+#telemetry .dwing .dvalue.long{font-size:calc(var(--u) * .077)}
+#telemetry .dwing .dtick{position:absolute;transform:translate(-100%,-50%);margin-left:-4px;color:var(--wing);font-size:calc(var(--u) * .031);white-space:nowrap}
+#telemetry .dash.navigation .dstats{position:absolute;left:5.5%;width:89%;top:86.4%;height:10.9%;margin:0;gap:5px}
+#telemetry .dash.navigation .dstats>div{flex:1;min-width:0;justify-content:center;background:#111e30;clip-path:polygon(7% 0,100% 0,93% 100%,0 100%)}
+#telemetry .dash.navigation .dstats>div:last-child{background:#241322}
+#telemetry .dash.navigation .dstats span{font-size:calc(var(--u) * .031);color:#a3bad3}
+#telemetry .dash.navigation .dstats b{max-width:94%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:calc(var(--u) * .056);line-height:1.04}
+#telemetry .dash.navigation.compact .dwing{top:7%;height:23%;width:43%}
+#telemetry .dash.navigation.compact .dwing.left{left:4.5%}#telemetry .dash.navigation.compact .dwing.right{right:4.5%}
+#telemetry .dash.navigation.compact .dvalue{top:10%;height:55%}
+#telemetry .dash.navigation.compact .dlabel{top:69%}
+#telemetry .dash.navigation.compact .dnavtitle{top:1%}
 </style>
 </head>
-<body><main><video id="video" muted autoplay playsinline disablepictureinpicture disableremoteplayback></video><canvas id="view" hidden></canvas><canvas id="hold" hidden></canvas><div id="touch"></div></main>
+<body><main><div id="picture"><video id="video" muted autoplay playsinline disablepictureinpicture disableremoteplayback></video><canvas id="view" hidden></canvas><canvas id="hold" hidden></canvas></div><div id="touch"></div></main>
 <div id="top"><div id="status" class="badge"><span class="dot"></span><span>正在连接 RideDeck…</span></div><div class="toolbar"><a href="https://github.com/sageyy/RideDeck" target="_blank" rel="noopener" class="badge" title="源代码">源码</a>
   <div class="actions"><a id="fast" class="chip" hidden>配置 HTTPS</a><button id="statsButton">统计</button><button id="full">全屏</button></div>
   <button id="enableAudio" hidden>开启声音</button>
@@ -396,7 +424,7 @@ function connect(){
   ping();
   const ready=()=>{
    receiverReady=true;setStatus('已连接，正在等待画面');
-   send({type:'ready',decoder:useWebCodecs?'webcodecs':'mse',viewer:viewerID,audioClock:!!AudioContextClass});sendDisplay();requestAudio();armKeyframeTimer()
+   send({type:'ready',decoder:useWebCodecs?'webcodecs':'mse',viewer:viewerID,audioClock:!!AudioContextClass,readoutVisible:!document.hidden});sendDisplay();requestAudio();armKeyframeTimer()
   };
   if(useWebCodecs){ready();return}
   setStatus('已连接，正在启动播放器…');bootMSE(ready)
@@ -404,17 +432,38 @@ function connect(){
  ws.onmessage=e=>{if(typeof e.data==='string')onText(JSON.parse(e.data));else{const u=new Uint8Array(e.data);if(u[0]===3){onAudioPacket(u);return}received++;useWebCodecs?onPacketWC(u):onBinaryMSE(u)}};
  ws.onclose=()=>restart('连接已断开',false);ws.onerror=()=>{};
 }
-// 面板坐标相对视频实际显示区域（object-fit:contain），有黑边时也不会偏离画面。
+// Align telemetry to the full CarPlay canvas. In navigation mode only the existing player
+// moves into the center viewport; its decoded size, frame rate and aspect-fit stay unchanged.
+let readoutWindow=null,picturePlacement='',lastReadout=null,lastPanelSig='',lastDashboardSig='';
 function alignReadout(el){
- const s=Math.min(window.innerWidth/fmt.width,window.innerHeight/fmt.height),cw=fmt.width*s,ch=fmt.height*s;
- el.style.left=((window.innerWidth-cw)/2)+'px';el.style.top=((window.innerHeight-ch)/2)+'px';
- el.style.width=cw+'px';el.style.height=ch+'px';
+ const vw=fmt&&fmt.width||window.innerWidth,vh=fmt&&fmt.height||window.innerHeight;
+ const s=Math.min(window.innerWidth/vw,window.innerHeight/vh),w=vw*s,h=vh*s;
+ const x=(window.innerWidth-w)/2,y=(window.innerHeight-h)/2;
+ Object.assign(el.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+ return {x,y,w,h};
 }
-let lastPanelSig='',lastDashboardSig='';
+function placeReadoutPicture(map,bounds){
+ const placement=map?[bounds.x+map[0]*bounds.w,bounds.y+map[1]*bounds.h,map[2]*bounds.w,map[3]*bounds.h]:null;
+ const key=placement?placement.join(','):'';
+ if(picturePlacement===key)return;
+ clearFingers();picturePlacement=key;readoutWindow=map;
+ const layer=$('#picture');
+ if(placement){
+  const [x,y,w,h]=placement;
+  Object.assign(layer.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+ }else layer.removeAttribute('style');
+ document.body.classList.toggle('navigation-on',!!map);
+}
+function receiveReadout(message){lastReadout=message;refreshReadout()}
+function refreshReadout(){
+ if(document.hidden)return;
+ if(lastReadout&&lastReadout.type==='dashboard')applyDashboard(lastReadout);
+ else applyReadout(lastReadout);
+}
 function applyReadout(m){
- const el=document.getElementById('telemetry');if(!el)return;
- if(fmt&&fmt.width&&fmt.height)alignReadout(el);
- if(!largeReadout||!m||!m.panels){el.innerHTML='';el.hidden=true;lastPanelSig='';lastDashboardSig='';return}
+ const el=$('#telemetry'),bounds=alignReadout(el);
+ placeReadoutPicture(null,bounds);
+ if(!largeReadout||!m||!m.panels||!m.panels.length){el.innerHTML='';el.hidden=true;lastPanelSig='';lastDashboardSig='';return}
  const H=parseFloat(el.style.height)||window.innerHeight||1;
  const sig=JSON.stringify(m.panels)+'|'+Math.round(H);
  if(sig===lastPanelSig){el.hidden=false;return}
@@ -462,41 +511,71 @@ function applyReadout(m){
  el.hidden=false;
 }
 function applyDashboard(m){
- const el=document.getElementById('telemetry');if(!el)return;
- if(fmt&&fmt.width&&fmt.height)alignReadout(el);
- if(!largeReadout||!m||m.type!=='dashboard'){el.innerHTML='';el.hidden=true;lastPanelSig='';lastDashboardSig='';return}
- const H=parseFloat(el.style.height)||window.innerHeight||1;
- const sig=JSON.stringify(m)+'|'+Math.round(H);
+ const el=$('#telemetry'),bounds=alignReadout(el);
+ const skin=['neon','race','minimal','track','navigation'].includes(m.skin)?m.skin:'neon';
+ if(!largeReadout){applyReadout(null);return}
+ const mapSpec=skin==='navigation'&&m.map;
+ const compact=!!mapSpec&&bounds.w<bounds.h*mapSpec.minAspect;
+ const map=mapSpec&&(compact?mapSpec.compact:mapSpec.wide);
+ const mapIsValid=Array.isArray(map)&&map.length===4&&map.every(n=>Number.isFinite(n)&&n>=0&&n<=1)
+   &&map[2]>0&&map[3]>0&&map[0]+map[2]<=1&&map[1]+map[3]<=1;
+ placeReadoutPicture(mapIsValid?map:null,bounds);
+ const H=compact?Math.min(bounds.h,bounds.w*.85):bounds.h;
+ const sig=JSON.stringify(m)+'|'+Math.round(H)+'|'+compact;
  if(sig===lastDashboardSig){el.hidden=false;return}
  lastDashboardSig=sig;lastPanelSig='';
  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
- const skin=['neon','race','minimal','track'].indexOf(m.skin)>=0?m.skin:'neon';
- const stats='<div class="dstats">'
-  +'<div><span>'+esc(m.leanLabel)+'</span><b>'+esc(m.lean)+'</b></div>'
-  +'<div><span>'+esc(m.lateralLabel)+'</span><b>'+esc(m.lateral)+'</b></div>'
-  +'<div><span>'+esc(m.socLabel)+'</span><b>'+esc(m.hasSoc?m.soc+'%':'—')+'</b></div></div>';
+ const stats='<div class="dstats">'+(m.stats||[]).map(p=>p?'<div><span>'+esc(p.label)+'</span><b>'+esc(p.value)+'</b></div>':'<div></div>').join('')+'</div>';
  const speed='<div class="dspeed">'+esc(m.speed)+'<span class="dunit">'+esc(m.unit)+'</span></div>';
  const style='--u:'+H.toFixed(1)+'px';
+ const ratio=n=>Math.max(0,Math.min(1,Number(n)||0));
  let body;
- if(skin==='race'){
-  const deg=(Math.max(0,Math.min(1,m.ratio||0))*270).toFixed(1);
+ if(skin==='navigation'&&mapIsValid){
+  const windowStyle=['left','top','width','height'].map((k,i)=>k+':'+map[i]*100+'%').join(';');
+  const wing=(side,value,level,ticks,danger)=>{
+   const edge='M100 100H47L5 50L49 0H100';
+   let marks='';
+   if(!compact){
+    for(let i=0;i<=8;i++){
+     const y=i*12.5,x=5+(y<50?44:42)*Math.abs(y-50)/50;
+     marks+='<path d="M'+x+' '+y+'h8" stroke="currentColor" stroke-width=".6" opacity=".62"/>';
+    }
+   }
+   const gauge='<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'
+    +'<path d="'+edge+'Z" fill="currentColor" opacity=".07"/>'
+    +'<path d="'+edge+'" fill="none" stroke="currentColor" stroke-width="2.1" opacity=".25" stroke-linejoin="round"/>'
+    +'<path d="'+edge+'" fill="none" stroke="currentColor" stroke-width=".85" opacity=".86" stroke-linejoin="round"/>'
+    +(ratio(level)>0?'<path d="'+edge+'" fill="none" pathLength="1" stroke="currentColor" stroke-width="1.6" stroke-dasharray="'+ratio(level)+' 1" stroke-linejoin="round"/>':'')
+    +marks+'</svg>';
+   const numbers=compact?'':(ticks||[]).slice(0,5).map((t,i)=>{
+    const y=100-i*25,x=5+(y<50?44:42)*Math.abs(y-50)/50;
+    return '<span class="dtick" style="left:'+x+'%;top:'+y+'%">'+esc(t)+'</span>';
+   }).join('');
+   const label=value?'<div class="dvalue'+(String(value.value).length>6?' long':'')+'">'+esc(value.value)+'</div><div class="dlabel">'+esc(value.label)+'</div>':'';
+   return '<div class="dwing '+side+(danger?' danger':'')+'">'+gauge+numbers+label+'</div>';
+  };
+  body='<div class="dash navigation'+(compact?' compact':'')+'" style="'+style+'"><div class="dmap" style="'+windowStyle+'"></div>'
+   +'<div class="dnavtitle">'+esc(m.navigationLabel)+'</div>'
+   +wing('left',{label:m.unit,value:m.speed},m.ratio,m.ticks,m.danger)
+   +wing('right',m.secondary,m.secondaryLevel,[],false)+stats+'</div>';
+ }else if(skin==='race'){
+  const deg=(ratio(m.ratio)*270).toFixed(1);
   body='<div class="dash race" style="'+style+';--p:'+deg+'deg"><div class="ddial">'+speed+'</div>'
-   +'<div class="dpeak">'+esc(m.peakLabel)+' '+esc(m.peak)+' '+esc(m.unit)+'</div>'+stats+'</div>';
+   +(m.secondary?'<div class="dpeak">'+esc(m.secondary.label)+' '+esc(m.secondary.value)+'</div>':'')+stats+'</div>';
  }else{
-  body='<div class="dash '+skin+'" style="'+style+'">'+speed
-   +'<div class="dbar"><i class="'+(m.danger?'danger':'')+'" style="width:'+(Math.max(0,Math.min(1,m.ratio||0))*100).toFixed(1)+'%"></i></div>'
+  body='<div class="dash '+(skin==='navigation'?'neon':skin)+'" style="'+style+'">'+speed
+   +'<div class="dbar"><i class="'+(m.danger?'danger':'')+'" style="width:'+(ratio(m.ratio)*100).toFixed(1)+'%"></i></div>'
    +stats+'</div>';
  }
  el.innerHTML=body;
  el.hidden=false;
 }
 function onText(m){
- if(m.type==='readout'){applyReadout(m);return}
- if(m.type==='dashboard'){applyDashboard(m);return}
+ if(m.type==='readout'||m.type==='dashboard'){receiveReadout(m);return}
  if(m.type==='hello'){
   if(m.page!==PAGE_VERSION){location.reload();return}
   if(PERF[m.perf]){perfMode=m.perf;P=PERF[m.perf]}
-  showTouches=!!m.showTouches;largeReadout=!!m.largeReadout;if(!largeReadout)applyReadout(null);audioOffered=!!m.audio;ensureAudioPlayback();
+  showTouches=!!m.showTouches;largeReadout=!!m.largeReadout;if(!largeReadout)receiveReadout(null);audioOffered=!!m.audio;ensureAudioPlayback();
   // Plain HTTP cannot run WebCodecs; offer the HTTPS page when RideDeck serves one.
   if(!canWebCodecs&&location.protocol==='http:'&&m.securePort>0){fastLink.href='/https-setup';fastLink.hidden=false}
   return}
@@ -510,6 +589,7 @@ function onText(m){
  if(m.page!==PAGE_VERSION){location.reload();return}
  clearTimeout(keyframeTimer);keyframeWaits=0;
  fmt=m;
+ refreshReadout();
  if(m.decoder==='webcodecs')configureWC(m);else formatMSE(m);
 }
 function ping(){if(ws&&ws.readyState===1)send({type:'ping',t0:nowUs()})}
@@ -778,6 +858,10 @@ function picture(){
  const vw=(useWebCodecs?view.width:video.videoWidth)||16,vh=(useWebCodecs?view.height:video.videoHeight)||9;
  const s=Math.min(r.width/vw,r.height/vh),w=vw*s,h=vh*s;return{x0:r.left+(r.width-w)/2,y0:r.top+(r.height-h)/2,w,h}
 }
+function clearFingers(){
+ if(!fingers.size)return;
+ fingers.forEach(f=>{if(f.dot)f.dot.remove()});fingers.clear();send({type:'touches',points:[]});
+}
 function sendFingers(){
  const p=picture(),points=[];
  for(const f of fingers.values())points.push({id:f.id,x:Math.max(0,Math.min(1,(f.cx-p.x0)/p.w)),y:Math.max(0,Math.min(1,(f.cy-p.y0)/p.h))});
@@ -785,6 +869,10 @@ function sendFingers(){
 }
 touchLayer.addEventListener('pointerdown',e=>{
  if(fingers.size>=10)return;
+ if(readoutWindow){
+  const r=picture();
+  if(!shown||!r.w||!r.h||e.clientX<r.x0||e.clientX>r.x0+r.w||e.clientY<r.y0||e.clientY>r.y0+r.h)return;
+ }
  try{touchLayer.setPointerCapture(e.pointerId)}catch(_){}
  const f={id:nextFingerId,cx:e.clientX,cy:e.clientY,dot:null};nextFingerId=(nextFingerId+1)&255;
  if(showTouches){f.dot=document.createElement('div');f.dot.className='tp';document.body.appendChild(f.dot);moveDot(f)}
@@ -800,7 +888,8 @@ document.addEventListener('mousemove',wake);
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)clearAudio();
  ensureAudioPlayback();
- if(document.hidden&&fingers.size){fingers.forEach(f=>{if(f.dot)f.dot.remove()});fingers.clear();send({type:'touches',points:[]})}
+ if(document.hidden)clearFingers();
+ if(largeReadout)send({type:'readoutVisibility',visible:!document.hidden});
  if(!document.hidden&&useWebCodecs&&decoder){wcWaiting=true;askKey('页面回到前台')}
 });
 $('#full').onclick=()=>{const d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen||(()=>{})).call(d)};
@@ -836,7 +925,7 @@ function sendDisplay(){
 }
 probeH265().then(v=>{h265Ok=v;sendDisplay()});
 measureRefresh();
-window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(sendDisplay,1500)});
+window.addEventListener('resize',()=>{if(lastReadout)refreshReadout();clearTimeout(resizeTimer);resizeTimer=setTimeout(sendDisplay,1500)});
 boot();
 </script></body></html>
 """#.utf8)

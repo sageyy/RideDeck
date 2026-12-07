@@ -1,0 +1,179 @@
+import Foundation
+
+/// 虚拟仪表皮肤；具体配色与绘制在 DashboardSkinRenderer 中集中处理。
+enum DashboardSkin: String, CaseIterable {
+    case neon
+    case race
+    case minimal
+    case track
+    case navigation
+
+    var title: String {
+        switch self {
+        case .neon: return CWL("霓虹 HUD")
+        case .race: return CWL("赛车圆盘")
+        case .minimal: return CWL("极简方块")
+        case .track: return CWL("暗黑赛道")
+        case .navigation: return CWL("红蓝导航")
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .neon: return CWL("科技感发光，深色夜间")
+        case .race: return CWL("红黑赛道，指针圆盘")
+        case .minimal: return CWL("浅色白天，清晰易读")
+        case .track: return CWL("橙红暖色，氛围感强")
+        case .navigation: return CWL("红蓝双翼仪表，中间显示 CarPlay 地图")
+        }
+    }
+
+    var badge: String {
+        switch self {
+        case .neon: return CWL("青色发光")
+        case .race: return CWL("红色运动")
+        case .minimal: return CWL("高对比")
+        case .track: return CWL("橙红暖色")
+        case .navigation: return CWL("实时地图")
+        }
+    }
+}
+
+enum DashboardField: String, CaseIterable {
+    case lean, altitude, gForce, lateralG, longitudinalG, weather, battery, peakSpeed, hidden
+
+    var title: String {
+        switch self {
+        case .lean: return CWL("倾角")
+        case .altitude: return CWL("海拔")
+        case .gForce: return CWL("G 值")
+        case .lateralG: return CWL("横向 G")
+        case .longitudinalG: return CWL("纵向 G")
+        case .weather: return CWL("天气")
+        case .battery: return CWL("BMS 电量")
+        case .peakSpeed: return CWL("最高车速")
+        case .hidden: return CWL("隐藏")
+        }
+    }
+}
+
+enum DashboardSlot: String, CaseIterable {
+    case secondary, left, center, right
+
+    var title: String {
+        switch self {
+        case .secondary: return CWL("右侧主读数")
+        case .left: return CWL("底栏左侧")
+        case .center: return CWL("底栏中间")
+        case .right: return CWL("底栏右侧")
+        }
+    }
+
+    static let footer: [Self] = [.left, .center, .right]
+}
+
+extension DashboardSkin {
+    var configurationKey: String { "ridedeck.dashboardFields.v1.\(rawValue)" }
+    var slots: [DashboardSlot] {
+        (self == .navigation || self == .race) ? [.secondary] + DashboardSlot.footer : DashboardSlot.footer
+    }
+
+    func slotTitle(_ slot: DashboardSlot) -> String {
+        self == .race && slot == .secondary ? CWL("顶部读数") : slot.title
+    }
+
+    func defaultField(for slot: DashboardSlot) -> DashboardField {
+        switch (self, slot) {
+        case (.navigation, .secondary): return .lean
+        case (.navigation, .left): return .altitude
+        case (.navigation, .center): return .gForce
+        case (.navigation, .right): return .weather
+        case (.race, .secondary): return .peakSpeed
+        case (_, .secondary): return .hidden
+        case (_, .left): return .lean
+        case (_, .center): return .lateralG
+        case (_, .right): return .battery
+        }
+    }
+}
+
+/// Only known slots and values are retained. Old installations keep their original skin/fields.
+struct DashboardSkinConfiguration: Equatable {
+    let skin: DashboardSkin
+    private(set) var overrides: [String: String] = [:]
+
+    init(skin: DashboardSkin, stored: [String: String]? = nil) {
+        self.skin = skin
+        for slot in skin.slots {
+            if let raw = stored?[slot.rawValue], let field = DashboardField(rawValue: raw) { self[slot] = field }
+        }
+    }
+
+    subscript(slot: DashboardSlot) -> DashboardField {
+        get { overrides[slot.rawValue].flatMap(DashboardField.init(rawValue:)) ?? skin.defaultField(for: slot) }
+        set {
+            guard skin.slots.contains(slot) else { return }
+            overrides[slot.rawValue] = newValue == skin.defaultField(for: slot) ? nil : newValue.rawValue
+        }
+    }
+
+    func displays(_ field: DashboardField) -> Bool { skin.slots.contains { self[$0] == field } }
+}
+
+/// Shared top-left viewport for the renderer, Core Image and browser. Fit the whole frame so
+/// CarPlay's maneuver banner and buttons remain visible; never stretch or crop the stream.
+enum DashboardMapLayout {
+    static let minimumWideAspect = 1.25
+    static let wide = CGRect(x: 0.225, y: 0.14, width: 0.55, height: 0.68)
+    static let compact = CGRect(x: 0.045, y: 0.32, width: 0.91, height: 0.50)
+
+    static func isCompact(_ size: CGSize) -> Bool {
+        size.width < size.height * CGFloat(minimumWideAspect)
+    }
+
+    static func viewport(in bounds: CGRect) -> CGRect {
+        let rect = isCompact(bounds.size) ? compact : wide
+        return CGRect(x: bounds.minX + rect.minX * bounds.width, y: bounds.minY + rect.minY * bounds.height,
+                      width: rect.width * bounds.width, height: rect.height * bounds.height)
+    }
+
+    static func coreImageViewport(in bounds: CGRect) -> CGRect {
+        let rect = viewport(in: bounds)
+        return CGRect(x: rect.minX, y: bounds.maxY - (rect.maxY - bounds.minY), width: rect.width, height: rect.height)
+    }
+
+    static func aspectFit(_ size: CGSize, in bounds: CGRect) -> CGRect {
+        guard size.width > 0, size.height > 0, !bounds.isEmpty else { return .zero }
+        let scale = min(bounds.width / size.width, bounds.height / size.height)
+        let width = size.width * scale, height = size.height * scale
+        return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
+    }
+}
+
+/// Guarded by the overlay's lock. Work is pulled by a consumer, not by a background timer,
+/// and a pending snapshot from an ended session cannot repopulate the cache.
+struct DashboardRefreshGate {
+    private(set) var active = false
+    private(set) var epoch: UInt64 = 0
+    private var pending = false
+    private var next = 0.0
+
+    mutating func reset(active: Bool) {
+        self.active = active
+        epoch &+= 1
+        pending = false; next = 0
+    }
+
+    mutating func request(at now: TimeInterval) -> UInt64? {
+        guard active, !pending, now >= next else { return nil }
+        pending = true
+        next = now + 0.25
+        return epoch
+    }
+
+    mutating func complete(_ epoch: UInt64) -> Bool {
+        guard active, pending, self.epoch == epoch else { return false }
+        pending = false
+        return true
+    }
+}

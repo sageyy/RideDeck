@@ -468,151 +468,133 @@ final class SettingsBadgeLabel: UILabel {
     }
 }
 
-/// 单个虚拟仪表皮肤卡片：预览图 + 名称 + 说明，选中时描边。
-final class DashboardSkinTile: UIControl {
+/// A skin card has independent selection, preview and editing actions.
+final class DashboardSkinTile: UIView {
     let skin: DashboardSkin
     private let imageView = UIImageView()
-    private let titleLabel = UILabel()
-    private let subtitleLabel = UILabel()
-    private let badge = SettingsBadgeLabel()
-    private let badgeTint: UIColor
+    private let chooseButton = UIButton(type: .system)
+    private var lastConfiguration: DashboardSkinConfiguration?
+    private var lastUnits: RideUnitSystem?
 
     var isChosen = false {
         didSet {
             layer.borderWidth = isChosen ? 2 : 0
-            layer.borderColor = UIColor.systemTeal.cgColor
+            chooseButton.setImage(UIImage(systemName: isChosen ? "checkmark.circle.fill" : "circle"), for: .normal)
+            chooseButton.accessibilityTraits = isChosen ? [.button, .selected] : .button
         }
     }
 
-    init(skin: DashboardSkin) {
+    init(skin: DashboardSkin, onSelect: @escaping () -> Void, onPreview: @escaping () -> Void,
+         onEdit: @escaping () -> Void) {
         self.skin = skin
-        self.badgeTint = DashboardSkinTile.tint(for: skin)
         super.init(frame: .zero)
         backgroundColor = .secondarySystemGroupedBackground
         layer.cornerRadius = 12
         layer.masksToBounds = true
-
-        imageView.contentMode = .scaleAspectFill
-        imageView.clipsToBounds = true
+        layer.borderColor = UIColor.systemTeal.cgColor
+        imageView.contentMode = .scaleAspectFit
         imageView.backgroundColor = .black
         imageView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(imageView)
-
-        titleLabel.text = skin.title
-        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
-        titleLabel.textColor = .label
-        subtitleLabel.text = skin.subtitle
-        subtitleLabel.font = .systemFont(ofSize: 12)
-        subtitleLabel.textColor = .secondaryLabel
-        subtitleLabel.numberOfLines = 2
-        let textStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
-        textStack.axis = .vertical
-        textStack.spacing = 2
-        textStack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(textStack)
-
+        let badge = SettingsBadgeLabel()
         badge.text = skin.badge
-        badge.font = .systemFont(ofSize: 11, weight: .semibold)
-        badge.textColor = DashboardSkinTile.badgeText(for: skin)
-        badge.backgroundColor = badgeTint
-        badge.layer.cornerRadius = 8
-        badge.layer.masksToBounds = true
+        badge.font = .systemFont(ofSize: 9, weight: .semibold)
+        badge.backgroundColor = UIColor.black.withAlphaComponent(0.72)
+        badge.textColor = .white
+        badge.layer.cornerRadius = 7; badge.clipsToBounds = true
         badge.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(badge)
 
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = skin.title
+        configuration.imagePadding = 5
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+        chooseButton.configuration = configuration
+        chooseButton.titleLabel?.adjustsFontSizeToFitWidth = true
+        chooseButton.titleLabel?.minimumScaleFactor = 0.70
+        chooseButton.contentHorizontalAlignment = .leading
+        chooseButton.tintColor = .label
+        chooseButton.accessibilityHint = CWL("使用这款皮肤")
+        chooseButton.addAction(UIAction { _ in onSelect() }, for: .touchUpInside)
+        chooseButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        let actions = UIStackView(arrangedSubviews: [
+            Self.action(CWL("预览"), skin: skin, run: onPreview),
+            Self.action(CWL("设置"), skin: skin, run: onEdit),
+        ])
+        actions.distribution = .fillEqually; actions.spacing = 6
+        let controls = UIStackView(arrangedSubviews: [chooseButton, actions])
+        controls.axis = .vertical
+        controls.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(imageView); addSubview(badge); addSubview(controls)
         NSLayoutConstraint.activate([
             imageView.topAnchor.constraint(equalTo: topAnchor),
             imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
             imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: 9.0 / 16.0),
-            textStack.topAnchor.constraint(equalTo: imageView.bottomAnchor, constant: 8),
-            textStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            textStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            textStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
-            badge.trailingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: -8),
-            badge.bottomAnchor.constraint(equalTo: imageView.bottomAnchor, constant: -8)
+            imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: skin == .navigation ? 0.42 : 9.0 / 16),
+            badge.trailingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: -6),
+            badge.topAnchor.constraint(equalTo: imageView.topAnchor, constant: 6),
+            controls.topAnchor.constraint(equalTo: imageView.bottomAnchor),
+            controls.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            controls.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
         ])
-        isAccessibilityElement = true
-        accessibilityLabel = skin.title
-        accessibilityValue = skin.subtitle
-        accessibilityTraits = .button
+        isChosen = false
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    func setPreview(_ image: UIImage?) {
-        imageView.image = image
+    func updatePreview(_ configuration: DashboardSkinConfiguration, units: RideUnitSystem) {
+        guard configuration != lastConfiguration || units != lastUnits else { return }
+        lastConfiguration = configuration; lastUnits = units
+        let size = skin == .navigation ? CGSize(width: 720, height: 302) : CGSize(width: 360, height: 203)
+        imageView.image = DashboardSkinRenderer.previewImage(configuration: configuration, size: size, units: units)
     }
 
-    private static func tint(for skin: DashboardSkin) -> UIColor {
-        switch skin {
-        case .neon: return UIColor(red: 0.05, green: 0.32, blue: 0.36, alpha: 0.92)
-        case .race: return UIColor(red: 0.42, green: 0.06, blue: 0.08, alpha: 0.92)
-        case .minimal: return UIColor(red: 0.87, green: 0.89, blue: 0.92, alpha: 0.95)
-        case .track: return UIColor(red: 0.48, green: 0.20, blue: 0.02, alpha: 0.95)
-        }
-    }
-
-    private static func badgeText(for skin: DashboardSkin) -> UIColor {
-        switch skin {
-        case .minimal: return UIColor(red: 0.16, green: 0.18, blue: 0.22, alpha: 1)
-        case .track: return UIColor(red: 1, green: 0.90, blue: 0.75, alpha: 1)
-        default: return UIColor(red: 0.92, green: 0.98, blue: 1, alpha: 1)
-        }
+    private static func action(_ title: String, skin: DashboardSkin, run: @escaping () -> Void) -> UIButton {
+        let button = UIButton(type: .system)
+        var style = UIButton.Configuration.tinted()
+        style.title = title
+        style.contentInsets = NSDirectionalEdgeInsets(top: 1, leading: 2, bottom: 1, trailing: 2)
+        style.baseForegroundColor = .systemTeal
+        button.configuration = style
+        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.accessibilityLabel = "\(skin.title) · \(title)"
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        button.addAction(UIAction { _ in run() }, for: .touchUpInside)
+        return button
     }
 }
 
-/// 2×2 皮肤选择网格；预览用固定示例读数渲染，不读取实时骑行。
+/// Only renders thumbnails when the section is shown or that skin's preferences change.
 final class DashboardSkinPickerView: UIView {
     var onSelect: ((DashboardSkin) -> Void)?
-    var units: RideUnitSystem = .metric {
-        didSet { if units != oldValue { refreshPreviews() } }
-    }
-    var selectedSkin: DashboardSkin = .neon {
-        didSet { tiles.forEach { $0.isChosen = $0.skin == selectedSkin } }
-    }
+    var onPreview: ((DashboardSkin) -> Void)?
+    var onEdit: ((DashboardSkin) -> Void)?
     private var tiles: [DashboardSkinTile] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        let rows = stride(from: 0, to: DashboardSkin.allCases.count, by: 2).map { start -> UIStackView in
-            let pair = DashboardSkin.allCases[start..<min(start + 2, DashboardSkin.allCases.count)].map { skin -> DashboardSkinTile in
-                let tile = DashboardSkinTile(skin: skin)
-                tile.addTarget(self, action: #selector(tileTapped(_:)), for: .touchUpInside)
-                tiles.append(tile)
-                return tile
-            }
-            let row = UIStackView(arrangedSubviews: pair)
-            row.axis = .horizontal
-            row.distribution = .fillEqually
-            row.spacing = 12
+        for skin in DashboardSkin.allCases {
+            tiles.append(DashboardSkinTile(skin: skin,
+                onSelect: { [weak self] in self?.onSelect?(skin) },
+                onPreview: { [weak self] in self?.onPreview?(skin) },
+                onEdit: { [weak self] in self?.onEdit?(skin) }))
+        }
+        let rows = tiles.filter { $0.skin == .navigation }.map { $0 as UIView }
+        let other = tiles.filter { $0.skin != .navigation }
+        let pairs = stride(from: 0, to: other.count, by: 2).map { start -> UIView in
+            let row = UIStackView(arrangedSubviews: Array(other[start..<min(start + 2, other.count)]))
+            row.distribution = .fillEqually; row.spacing = 12
             return row
         }
-        let grid = UIStackView(arrangedSubviews: rows)
-        grid.axis = .vertical
-        grid.spacing = 12
-        grid.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(grid)
-        NSLayoutConstraint.activate([
-            grid.topAnchor.constraint(equalTo: topAnchor),
-            grid.leadingAnchor.constraint(equalTo: leadingAnchor),
-            grid.trailingAnchor.constraint(equalTo: trailingAnchor),
-            grid.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-        refreshPreviews()
-        selectedSkin = .neon
+        let grid = UIStackView(arrangedSubviews: rows + pairs)
+        grid.axis = .vertical; grid.spacing = 12
+        rd_fill(with: grid)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    private func refreshPreviews() {
-        let size = CGSize(width: 360, height: 203)
+    func update(settings: VehicleOutputSettings, units: RideUnitSystem) {
+        let selected = settings.dashboardSkin
         for tile in tiles {
-            tile.setPreview(DashboardSkinRenderer.previewImage(skin: tile.skin, size: size, units: units))
+            tile.isChosen = tile.skin == selected
+            tile.updatePreview(settings.dashboardConfiguration(for: tile.skin), units: units)
         }
-    }
-
-    @objc private func tileTapped(_ sender: DashboardSkinTile) {
-        guard sender.skin != selectedSkin else { return }
-        selectedSkin = sender.skin
-        onSelect?(sender.skin)
     }
 }

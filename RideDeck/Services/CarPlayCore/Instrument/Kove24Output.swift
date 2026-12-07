@@ -255,17 +255,12 @@ final class KoveOutput {
             guard status == kCVReturnSuccess, let buffer else {
                 throw ConfigurationError("凯越 800X 画面缓冲区创建失败（\(status)）")
             }
-            let source = CIImage(cvPixelBuffer: image)
-            let layout = profile.contentLayout(sourceWidth: CVPixelBufferGetWidth(image), sourceHeight: CVPixelBufferGetHeight(image))
-            let scaled = source.transformed(by: CGAffineTransform(scaleX: CGFloat(layout.scale), y: CGFloat(layout.scale)))
-            let positioned = scaled.transformed(by: CGAffineTransform(translationX: CGFloat(layout.x), y: CGFloat(layout.y)))
             let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-            var canvas = positioned.composited(over: CIImage(color: .black))
-            if largeReadoutEnabled, let readout = LargeReadoutOverlay.ciImage(in: bounds) {
-                canvas = readout.composited(over: canvas)
-            }
-            compositor.render(canvas.cropped(to: bounds),
-                              to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
+            let videoBounds = CGRect(x: 0, y: profile.bottomPadding, width: width,
+                                     height: height - profile.topPadding - profile.bottomPadding)
+            let canvas = LargeReadoutOverlay.compose(CIImage(cvPixelBuffer: image), in: bounds,
+                                                     videoBounds: videoBounds, enabled: largeReadoutEnabled).image
+            compositor.render(canvas, to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
             return buffer
         }
 

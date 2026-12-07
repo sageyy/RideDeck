@@ -41,6 +41,13 @@ jobs:
             RideDeck/Services/CarPlayCore/Instrument/CfmotoProfile.swift Tools/RidePreferencesSmoke.swift -o /tmp/ridedeck-preferences-smoke
           /tmp/ridedeck-preferences-smoke
 
+      - name: 测试虚拟仪表皮肤、导航窗口与浏览器输入
+        run: |
+          xcrun swiftc RideDeck/Services/DashboardSkinConfiguration.swift RideDeck/Services/VehicleOutputPreferenceStore.swift \
+            RideDeck/Services/CarPlayCore/Core/Localization.swift Tools/DashboardSkinSmoke.swift -o /tmp/ridedeck-dashboard-smoke
+          /tmp/ridedeck-dashboard-smoke
+          node Tools/DashboardBrowserSmoke.js
+
       - name: 测试骑行 G 值滤波和峰值验证
         run: |
           xcrun swiftc RideDeck/Services/LeanCalibration.swift RideDeck/Services/RideGFilter.swift \

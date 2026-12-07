@@ -1,0 +1,368 @@
+import UIKit
+
+/// Live output and settings previews share the same vector renderer.
+enum DashboardSkinRenderer {
+    static func draw(_ readout: DashboardReadout, in rect: CGRect, context: CGContext, preview: Bool = false) {
+        guard rect.width > 8, rect.height > 8 else { return }
+        UIGraphicsPushContext(context)
+        defer { UIGraphicsPopContext() }
+        switch readout.skin {
+        case .neon: drawNeon(readout, in: rect, context: context)
+        case .race: drawRace(readout, in: rect, context: context)
+        case .minimal: drawMinimal(readout, in: rect, context: context)
+        case .track: drawTrack(readout, in: rect, context: context)
+        case .navigation: drawNavigation(readout, in: rect, context: context, preview: preview)
+        }
+    }
+
+    /// Sample telemetry and a schematic, offline map; never attach to a live CarPlay session.
+    static func previewImage(configuration: DashboardSkinConfiguration, size: CGSize, units: RideUnitSystem) -> UIImage {
+        let telemetry = TelemetryReadout(speed: 68, peakSpeed: 92, lean: 12.4, signedLean: 12.4, gForce: 0.31,
+                                         lateralG: 0.27, longitudinalG: -0.15, soc: 78, voltage: 48.2, current: 5.1,
+                                         units: units, thresholds: .standard)
+        let readout = DashboardReadout(configuration: configuration, telemetry: telemetry, altitude: 428,
+                                       weather: CurrentRideWeather(temperature: 27, code: 2, isDay: 1))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { output in
+            draw(readout, in: CGRect(origin: .zero, size: size), context: output.cgContext, preview: true)
+        }
+    }
+
+    // MARK: 皮肤
+
+    private static func drawNeon(_ readout: DashboardReadout, in rect: CGRect, context: CGContext) {
+        let accent = UIColor(red: 0.13, green: 0.83, blue: 0.93, alpha: 1)
+        fill(UIColor(red: 0.016, green: 0.027, blue: 0.043, alpha: 1), in: rect)
+        glow(center: CGPoint(x: rect.midX, y: rect.midY * 0.96), radius: rect.height * 0.72,
+             color: accent, alpha: 0.18, context: context)
+        speedBlock(readout, in: rect, accent: accent, text: UIColor(white: 0.97, alpha: 1),
+                   dim: UIColor(red: 0.52, green: 0.68, blue: 0.73, alpha: 1),
+                   glowColor: accent, barFill: accent)
+    }
+
+    private static func drawTrack(_ readout: DashboardReadout, in rect: CGRect, context: CGContext) {
+        let accent = UIColor(red: 0.96, green: 0.62, blue: 0.09, alpha: 1)
+        fill(UIColor(red: 0.043, green: 0.024, blue: 0.012, alpha: 1), in: rect)
+        glow(center: CGPoint(x: rect.midX, y: rect.midY * 0.96), radius: rect.height * 0.66,
+             color: accent, alpha: 0.20, context: context)
+        speedBlock(readout, in: rect, accent: accent, text: UIColor(red: 1, green: 0.96, blue: 0.90, alpha: 1),
+                   dim: UIColor(red: 0.72, green: 0.58, blue: 0.38, alpha: 1),
+                   glowColor: accent, barFill: accent)
+    }
+
+    private static func drawMinimal(_ readout: DashboardReadout, in rect: CGRect, context: CGContext) {
+        let accent = UIColor(red: 0.07, green: 0.09, blue: 0.13, alpha: 1)
+        fill(UIColor(red: 0.95, green: 0.96, blue: 0.98, alpha: 1), in: rect)
+        speedBlock(readout, in: rect, accent: accent, text: accent,
+                   dim: UIColor(red: 0.42, green: 0.45, blue: 0.50, alpha: 1),
+                   glowColor: nil,
+                   barFill: accent,
+                   barTrack: UIColor(red: 0.07, green: 0.09, blue: 0.13, alpha: 0.12))
+    }
+
+    private static func drawRace(_ readout: DashboardReadout, in rect: CGRect, context: CGContext) {
+        let accent = UIColor(red: 0.94, green: 0.27, blue: 0.27, alpha: 1)
+        fill(UIColor(red: 0.043, green: 0.02, blue: 0.025, alpha: 1), in: rect)
+        glow(center: CGPoint(x: rect.midX, y: rect.height * 0.52), radius: rect.height * 0.62,
+             color: accent, alpha: 0.20, context: context)
+        let center = CGPoint(x: rect.midX, y: rect.height * 0.55)
+        let radius = min(rect.height * 0.34, rect.width * 0.29)
+        gauge(center: center, radius: radius, ratio: readout.speedRatio,
+              track: UIColor.white.withAlphaComponent(0.12), accent: accent, context: context)
+        text(readout.speedText,
+             in: CGRect(x: center.x - radius * 0.9, y: center.y - radius * 0.26,
+                        width: radius * 1.8, height: radius * 0.52),
+             size: radius * 0.48, weight: .heavy, color: UIColor(white: 0.98, alpha: 1))
+        text(readout.speedUnit,
+             in: CGRect(x: center.x - radius * 0.9, y: center.y + radius * 0.22,
+                        width: radius * 1.8, height: radius * 0.20),
+             size: max(7, radius * 0.16), weight: .semibold,
+             color: UIColor(red: 0.79, green: 0.62, blue: 0.62, alpha: 1))
+        if let metric = readout.secondary {
+            text("\(metric.label)  \(metric.value)",
+                 in: CGRect(x: rect.midX - rect.width * 0.4, y: rect.height * 0.08,
+                            width: rect.width * 0.8, height: rect.height * 0.07),
+                 size: max(7, rect.height * 0.04), weight: .medium,
+                 color: UIColor(red: 0.79, green: 0.62, blue: 0.62, alpha: 1))
+        }
+        statRow(readout, in: rect,
+                valueColor: UIColor(red: 0.95, green: 0.90, blue: 0.90, alpha: 1),
+                labelColor: UIColor(red: 0.66, green: 0.47, blue: 0.47, alpha: 1),
+                top: rect.height * 0.86)
+    }
+
+    private static func drawNavigation(_ readout: DashboardReadout, in rect: CGRect,
+                                       context: CGContext, preview: Bool) {
+        let blue = UIColor(red: 0.31, green: 0.66, blue: 1, alpha: 1)
+        let red = UIColor(red: 1, green: 0.24, blue: 0.31, alpha: 1)
+        let dark = UIColor(red: 0.025, green: 0.039, blue: 0.065, alpha: 1)
+        let dim = UIColor(red: 0.64, green: 0.73, blue: 0.83, alpha: 1)
+        fill(dark, in: rect)
+        let compact = DashboardMapLayout.isCompact(rect.size)
+        let unit = min(rect.height, rect.width * (compact ? 0.85 : 1))
+        let map = DashboardMapLayout.viewport(in: rect)
+        let left = compact ? CGRect(x: 0.045, y: 0.07, width: 0.43, height: 0.23)
+                           : CGRect(x: 0.051, y: 0.115, width: 0.174, height: 0.715)
+        let right = CGRect(x: 1 - left.maxX, y: left.minY, width: left.width, height: left.height)
+        let speed = DashboardMetric(label: readout.speedUnit, value: readout.speedText, level: readout.speedRatio)
+        navigationWing(speed, ticks: readout.speedTicks, frame: denormalize(left, in: rect), mirrored: false,
+                       compact: compact, accent: readout.speedBarDanger ? red : blue, unit: unit, context: context)
+        navigationWing(readout.secondary, ticks: [], frame: denormalize(right, in: rect), mirrored: true,
+                       compact: compact, accent: red, unit: unit, context: context)
+
+        let cap = denormalize(CGRect(x: 0.245, y: compact ? 0.01 : 0.04, width: 0.51, height: 0.06), in: rect)
+        text(CWL("CarPlay 导航"), in: cap, size: unit * 0.034, weight: .medium, color: dim)
+        let footer = denormalize(CGRect(x: 0.055, y: 0.864, width: 0.89, height: 0.109), in: rect)
+        let columns = CGFloat(readout.footer.count)
+        for (index, metric) in readout.footer.enumerated() {
+            let w = footer.width / columns
+            let x = footer.minX + CGFloat(index) * w
+            let item = CGRect(x: x + 3, y: footer.minY, width: w - 6, height: footer.height)
+            let tint = index == 0 ? blue : (index == 2 ? red : UIColor(red: 0.33, green: 0.54, blue: 0.74, alpha: 1))
+            let slant = min(item.width * 0.07, item.height * 0.28)
+            let chip = UIBezierPath()
+            chip.move(to: CGPoint(x: item.minX + slant, y: item.minY)); chip.addLine(to: CGPoint(x: item.maxX, y: item.minY))
+            chip.addLine(to: CGPoint(x: item.maxX - slant, y: item.maxY)); chip.addLine(to: CGPoint(x: item.minX, y: item.maxY))
+            chip.close()
+            tint.withAlphaComponent(0.14).setFill(); chip.fill()
+            guard let metric else { continue }
+            let name = CGRect(x: item.minX + 6, y: item.minY, width: item.width - 12, height: item.height * 0.41)
+            let value = CGRect(x: name.minX, y: name.maxY, width: name.width, height: item.height * 0.59)
+            text(metric.label, in: name, size: min(unit * 0.033, name.height * 0.83), weight: .medium, color: dim)
+            text(metric.value, in: value, size: min(unit * 0.06, value.height * 0.90), weight: .bold, color: .white)
+        }
+        let bezel = UIBezierPath(roundedRect: map.insetBy(dx: -1, dy: -1), cornerRadius: unit * 0.012)
+        UIColor(red: 0.12, green: 0.19, blue: 0.27, alpha: 1).setStroke()
+        bezel.lineWidth = max(1, unit * 0.004); bezel.stroke()
+        if preview { sampleMap(in: map, context: context) }
+        else { context.clear(map) }  // Reveal the live frame fitted behind this window.
+    }
+
+    private static func navigationWing(_ metric: DashboardMetric?, ticks: [String], frame: CGRect,
+                                       mirrored: Bool, compact: Bool, accent: UIColor, unit: CGFloat,
+                                       context: CGContext) {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: frame.minX + (mirrored ? 1 - x : x) * frame.width, y: frame.minY + y * frame.height)
+        }
+        let points = [point(1, 1), point(0.47, 1), point(0.05, 0.50), point(0.49, 0), point(1, 0)]
+        let edge = UIBezierPath(); edge.move(to: points[0]); points.dropFirst().forEach { edge.addLine(to: $0) }
+        let wing = UIBezierPath(cgPath: edge.cgPath)
+        wing.close()
+        accent.withAlphaComponent(0.07).setFill(); wing.fill()
+        glow(center: point(0.52, 0.61), radius: frame.width * 0.68, color: accent, alpha: 0.13, context: context)
+        edge.lineJoinStyle = .round; edge.lineCapStyle = .round
+        edge.lineWidth = max(2, unit * 0.015)
+        accent.withAlphaComponent(0.24).setStroke(); edge.stroke()
+        edge.lineWidth = max(1, unit * 0.006)
+        accent.withAlphaComponent(0.86).setStroke(); edge.stroke()
+        let length = zip(points, points.dropFirst()).reduce(CGFloat.zero) { sum, pair in
+            sum + hypot(pair.1.x - pair.0.x, pair.1.y - pair.0.y)
+        }
+        if let level = metric?.level, level > 0 {
+            var remaining = length * CGFloat(level)
+            let progress = UIBezierPath(); progress.move(to: points[0])
+            for (a, b) in zip(points, points.dropFirst()) {
+                let segment = hypot(b.x - a.x, b.y - a.y)
+                let ratio = min(remaining / segment, 1)
+                progress.addLine(to: CGPoint(x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio))
+                remaining -= segment
+                if remaining <= 0 { break }
+            }
+            progress.lineJoinStyle = .round; progress.lineCapStyle = .round
+            progress.lineWidth = max(2, unit * 0.012); accent.setStroke(); progress.stroke()
+        }
+        if !compact {
+            let count = 8
+            for i in 0...count {
+                let y = CGFloat(i) / CGFloat(count)
+                let edgeX = 0.05 + (y < 0.5 ? 0.44 : 0.42) * abs(y - 0.5) * 2
+                let mark = UIBezierPath(); mark.move(to: point(edgeX, y)); mark.addLine(to: point(edgeX + 0.08, y))
+                accent.withAlphaComponent(0.62).setStroke(); mark.lineWidth = max(1, unit * 0.003); mark.stroke()
+                if i.isMultiple(of: 2), ticks.indices.contains(count / 2 - i / 2) {
+                    let p = point(edgeX, y)
+                    let box = CGRect(x: p.x - frame.width * 0.31 - 3, y: p.y - unit * 0.023,
+                                     width: frame.width * 0.31, height: unit * 0.046)
+                    text(ticks[count / 2 - i / 2], in: box, size: unit * 0.031, weight: .semibold,
+                         color: accent.withAlphaComponent(0.9), alignment: .right)
+                }
+            }
+        }
+        guard let metric else { return }
+        let digits = CGRect(x: frame.minX + frame.width * (mirrored ? 0.02 : 0.24),
+                            y: frame.minY + frame.height * (compact ? 0.10 : 0.32),
+                            width: frame.width * 0.74, height: frame.height * (compact ? 0.55 : 0.24))
+        text(metric.value, in: digits, size: min(digits.height * 0.85, unit * (mirrored ? 0.105 : 0.17)),
+             weight: .heavy, color: .white)
+        let caption = CGRect(x: digits.minX, y: digits.maxY, width: digits.width, height: frame.height * 0.22)
+        text(metric.label, in: caption, size: unit * 0.037, weight: .semibold, color: accent)
+    }
+
+    private static func denormalize(_ frame: CGRect, in rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX + frame.minX * rect.width, y: rect.minY + frame.minY * rect.height,
+               width: frame.width * rect.width, height: frame.height * rect.height)
+    }
+
+    private static func sampleMap(in rect: CGRect, context: CGContext) {
+        context.saveGState(); context.clip(to: rect)
+        defer { context.restoreGState() }
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height) }
+        func stroke(_ points: [CGPoint], color: UIColor, width: CGFloat) {
+            guard let first = points.first else { return }
+            let street = UIBezierPath(); street.move(to: first); points.dropFirst().forEach { street.addLine(to: $0) }
+            street.lineCapStyle = .round; street.lineJoinStyle = .round; street.lineWidth = width
+            color.setStroke(); street.stroke()
+        }
+        fill(UIColor(red: 0.045, green: 0.09, blue: 0.14, alpha: 1), in: rect)
+        let water = UIColor(red: 0.04, green: 0.20, blue: 0.25, alpha: 1)
+        let road = UIColor(red: 0.27, green: 0.37, blue: 0.49, alpha: 1)
+        stroke([p(-0.03, 0.18), p(0.36, 0.30), p(0.67, 0.32), p(1.02, 0.55)], color: water, width: rect.height * 0.21)
+        for i in 0..<6 {
+            let x = CGFloat(i) * 0.21
+            stroke([p(x - 0.17, 0.01), p(x - 0.03, 0.32), p(x + 0.095, 0.53), p(x + 0.015, 1.03)],
+                   color: road, width: max(1, rect.height * 0.008))
+        }
+        stroke([p(-0.01, 0.48), p(0.35, 0.58), p(0.66, 0.78), p(1.03, 0.85)], color: road, width: rect.height * 0.036)
+        stroke([p(-0.01, 0.78), p(0.29, 0.71), p(0.54, 0.62), p(0.72, 0.19), p(1.02, 0.12)],
+               color: UIColor(red: 0.22, green: 0.59, blue: 0.97, alpha: 1), width: rect.height * 0.032)
+        let pointer = UIBezierPath(); pointer.move(to: p(0.52, 0.61)); pointer.addLine(to: p(0.60, 0.50))
+        pointer.addLine(to: p(0.58, 0.66)); pointer.addLine(to: p(0.562, 0.61)); pointer.close()
+        UIColor.white.setFill(); pointer.fill()
+        let badge = denormalize(CGRect(x: 0.03, y: 0.06, width: 0.35, height: 0.16), in: rect)
+        fill(UIColor(white: 0.05, alpha: 0.90), in: badge)
+        text(CWL("地图示例"), in: badge, size: rect.height * 0.087, weight: .semibold, color: .white)
+    }
+
+    // MARK: 公共绘制
+
+    private static func speedBlock(_ readout: DashboardReadout, in rect: CGRect,
+                                   accent: UIColor, text textColor: UIColor, dim: UIColor,
+                                   glowColor: UIColor?, barFill: UIColor,
+                                   barTrack: UIColor? = nil) {
+        let speedSize = min(rect.height * 0.40, rect.width * 0.30)
+        let digits = CGRect(x: rect.minX + rect.width * 0.04, y: rect.height * 0.14,
+                            width: rect.width * 0.92, height: rect.height * 0.40)
+        text(readout.speedText, in: digits, size: speedSize, weight: .heavy,
+             color: textColor, glow: glowColor)
+        text(readout.speedUnit,
+             in: CGRect(x: rect.midX - rect.width * 0.2, y: rect.height * 0.55,
+                        width: rect.width * 0.4, height: rect.height * 0.07),
+             size: max(8, rect.height * 0.035), weight: .semibold, color: dim)
+
+        let barRect = CGRect(x: rect.width * 0.16, y: rect.height * 0.64,
+                             width: rect.width * 0.68, height: max(3, rect.height * 0.018))
+        bar(in: barRect, ratio: readout.speedRatio,
+            track: barTrack ?? UIColor.white.withAlphaComponent(0.12),
+            fill: readout.speedBarDanger ? TelemetryAccent.danger.color : barFill,
+            height: barRect.height)
+        statRow(readout, in: rect,
+                valueColor: textColor, labelColor: dim, top: rect.height * 0.76)
+    }
+
+    private static func statRow(_ readout: DashboardReadout, in rect: CGRect,
+                                valueColor: UIColor, labelColor: UIColor,
+                                top: CGFloat) {
+        let height = min(rect.height * 0.16, rect.height - top - rect.height * 0.02)
+        guard height > 6 else { return }
+        let width = rect.width / CGFloat(readout.footer.count)
+        for (index, column) in readout.footer.enumerated() {
+            guard let column else { continue }
+            let frame = CGRect(x: rect.minX + width * CGFloat(index), y: top,
+                               width: width, height: height)
+            text(column.label, in: CGRect(x: frame.minX + 3, y: frame.minY, width: frame.width - 6, height: height * 0.42),
+                 size: max(6, height * 0.32), weight: .medium, color: labelColor)
+            text(column.value, in: CGRect(x: frame.minX + 3, y: frame.midY, width: frame.width - 6, height: height * 0.55),
+                 size: max(8, height * 0.52), weight: .bold, color: valueColor)
+        }
+    }
+
+    private static func gauge(center: CGPoint, radius: CGFloat, ratio: Double,
+                              track: UIColor, accent: UIColor, context: CGContext) {
+        let start = CGFloat.pi * 0.75
+        let sweep = CGFloat.pi * 1.5
+        let clamped = CGFloat(min(1, max(0, ratio)))
+        let lineWidth = max(4, radius * 0.11)
+
+        let base = UIBezierPath(arcCenter: center, radius: radius, startAngle: start,
+                                endAngle: start + sweep, clockwise: true)
+        track.setStroke(); base.lineWidth = lineWidth; base.lineCapStyle = .round; base.stroke()
+
+        if clamped > 0.004 {
+            let progress = UIBezierPath(arcCenter: center, radius: radius, startAngle: start,
+                                        endAngle: start + sweep * clamped, clockwise: true)
+            context.saveGState()
+            context.setShadow(offset: .zero, blur: radius * 0.16, color: accent.withAlphaComponent(0.85).cgColor)
+            accent.setStroke(); progress.lineWidth = lineWidth; progress.lineCapStyle = .round; progress.stroke()
+            context.restoreGState()
+        }
+
+        for index in 0...10 {
+            let angle = start + sweep * CGFloat(index) / 10
+            let outer = CGPoint(x: center.x + cos(angle) * (radius + lineWidth * 0.9),
+                                y: center.y + sin(angle) * (radius + lineWidth * 0.9))
+            let inner = CGPoint(x: center.x + cos(angle) * (radius + lineWidth * 0.2),
+                                y: center.y + sin(angle) * (radius + lineWidth * 0.2))
+            let tick = UIBezierPath()
+            tick.move(to: inner); tick.addLine(to: outer)
+            UIColor.white.withAlphaComponent(index % 5 == 0 ? 0.55 : 0.25).setStroke()
+            tick.lineWidth = max(1, lineWidth * 0.16); tick.lineCapStyle = .round; tick.stroke()
+        }
+
+    }
+
+    private static func bar(in rect: CGRect, ratio: Double, track: UIColor, fill: UIColor, height: CGFloat) {
+        track.setFill()
+        UIBezierPath(roundedRect: CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: height),
+                     cornerRadius: height / 2).fill()
+        let width = rect.width * CGFloat(min(1, max(0, ratio)))
+        guard width > 0.5 else { return }
+        fill.setFill()
+        UIBezierPath(roundedRect: CGRect(x: rect.minX, y: rect.minY, width: width, height: height),
+                     cornerRadius: height / 2).fill()
+    }
+
+    private static func fill(_ color: UIColor, in rect: CGRect) {
+        color.setFill()
+        UIBezierPath(rect: rect).fill()
+    }
+
+    private static func glow(center: CGPoint, radius: CGFloat, color: UIColor,
+                             alpha: CGFloat, context: CGContext) {
+        guard radius > 1 else { return }
+        let colors = [color.withAlphaComponent(alpha).cgColor,
+                      color.withAlphaComponent(0).cgColor] as CFArray
+        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                        colors: colors, locations: [0, 1]) else { return }
+        context.saveGState()
+        context.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
+                                   endCenter: center, endRadius: radius, options: [])
+        context.restoreGState()
+    }
+
+    private static func text(_ string: String, in rect: CGRect, size: CGFloat, weight: UIFont.Weight,
+                             color: UIColor, alignment: NSTextAlignment = .center,
+                             glow: UIColor? = nil) {
+        guard rect.width > 1, rect.height > 1, !string.isEmpty else { return }
+        let minimum = max(6, min(rect.height, rect.width) * 0.08)
+        let base = UIFont.monospacedDigitSystemFont(ofSize: max(minimum, size), weight: weight)
+        let measured = (string as NSString).size(withAttributes: [.font: base]).width
+        let font = measured > rect.width ? base.withSize(max(minimum, size * rect.width / measured)) : base
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = alignment
+        paragraph.lineBreakMode = .byTruncatingTail
+        let drawRect = CGRect(x: rect.minX, y: rect.midY - font.lineHeight / 2,
+                              width: rect.width, height: font.lineHeight)
+        let context = UIGraphicsGetCurrentContext()
+        if let glow {
+            context?.saveGState()
+            context?.setShadow(offset: .zero, blur: max(4, size * 0.09),
+                               color: glow.withAlphaComponent(0.9).cgColor)
+        }
+        (string as NSString).draw(in: drawRect, withAttributes: [
+            .font: font, .foregroundColor: color, .paragraphStyle: paragraph
+        ])
+        if glow != nil { context?.restoreGState() }
+    }
+}

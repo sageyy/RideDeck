@@ -343,19 +343,9 @@ final class CfmotoOutput {
             guard status == kCVReturnSuccess, let buffer else {
                 throw ConfigurationError("无法分配\(profile.label)缩放画面（\(status)）")
             }
-            let source = CIImage(cvPixelBuffer: image)
-            let scale = min(CGFloat(width) / source.extent.width, CGFloat(height) / source.extent.height)
-            let scaled = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-            let positioned = scaled.transformed(by: CGAffineTransform(
-                translationX: (CGFloat(width) - scaled.extent.width) / 2,
-                y: (CGFloat(height) - scaled.extent.height) / 2))
             let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-            var canvas = positioned.composited(over: CIImage(color: .black))
-            if largeReadoutEnabled, let readout = LargeReadoutOverlay.ciImage(in: bounds) {
-                canvas = readout.composited(over: canvas)
-            }
-            compositor.context.render(canvas.cropped(to: bounds),
-                                      to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
+            let canvas = LargeReadoutOverlay.compose(CIImage(cvPixelBuffer: image), in: bounds, enabled: largeReadoutEnabled).image
+            compositor.context.render(canvas, to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
             return buffer
         }
 

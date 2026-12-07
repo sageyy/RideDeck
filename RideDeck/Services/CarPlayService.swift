@@ -299,6 +299,7 @@ final class CarPlayService {
             probe.start(configuration: config, identity: identity, expectsLocalControl: false)
             return
         }
+        LargeReadoutOverlay.setActive(config.largeReadoutEnabled)
         let receiver = NativeReceiver()
         self.receiver = receiver
         bind(receiver, token: token)
@@ -473,6 +474,7 @@ final class CarPlayService {
         adaptationWork?.cancel(); adaptationWork = nil
         probe.stop(); bluetooth.stop(); controlBrowser.stop()
         receiver?.stop(); receiver = nil
+        LargeReadoutOverlay.setActive(false)
         airPlayItem = nil; airPlayRoute = nil; airPlayPlayer?.pause(); airPlayPlayer = nil
         pictureInPicture?.stop(); surface?.reset()
         liveNetwork = nil; candidate = nil; networkLostAt = nil

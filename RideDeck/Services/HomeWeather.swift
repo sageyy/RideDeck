@@ -48,6 +48,25 @@ struct HomeWeatherCache: Codable {
     }
 }
 
+/// The instrument may read the existing home cache without enabling a location or HTTP task.
+struct DashboardWeatherCacheReader {
+    private var data: Data?
+    private var entry: HomeWeatherCache?
+
+    mutating func read(near location: CLLocation?, now: Date, defaults: UserDefaults = .standard) -> CurrentRideWeather? {
+        guard let location, CLLocationCoordinate2DIsValid(location.coordinate),
+              (0...10_000).contains(location.horizontalAccuracy),
+              abs(now.timeIntervalSince(location.timestamp)) <= HomeWeatherCache.expiresAfter else { return nil }
+        let stored = defaults.data(forKey: HomeWeatherCache.key)
+        if stored != data {
+            data = stored
+            entry = stored.flatMap { try? JSONDecoder().decode(HomeWeatherCache.self, from: $0) }
+        }
+        guard let entry, entry.age(near: location, now: now) != nil else { return nil }
+        return entry.weather
+    }
+}
+
 @MainActor
 final class HomeWeatherService {
     enum State: Equatable {

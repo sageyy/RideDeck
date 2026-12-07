@@ -350,6 +350,8 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
             self.store.dashboardSkin = skin
             self.reloadPage()
         }
+        skinPicker.onPreview = { [weak self] skin in self?.openSkin(skin, editing: false) }
+        skinPicker.onEdit = { [weak self] skin in self?.openSkin(skin, editing: true) }
         airPlayPicker.prioritizesVideoDevices = true
         airPlayPicker.tintColor = .systemBlue
         NSLayoutConstraint.activate([airPlayPicker.widthAnchor.constraint(equalToConstant: 40),
@@ -437,9 +439,8 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
                     }
                 ]))
             case .dashboard:
-                skinPicker.units = SettingsStore.shared.unitSystem
-                skinPicker.selectedSkin = store.dashboardSkin
-                sections.append(SettingsSection("虚拟仪表皮肤", [.view(skinPicker)]))
+                skinPicker.update(settings: store, units: SettingsStore.shared.unitSystem)
+                sections.append(SettingsSection("虚拟仪表皮肤", footer: "点皮肤名称使用，或单独预览、设置。每辆车的每种皮肤独立保存。", [.view(skinPicker)]))
             case .off:
                 break
             }
@@ -515,7 +516,6 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         httpsSwitch.isOn = store.browserHTTPS
         touchesSwitch.isOn = store.showTouches
         telemetryModeControl.selectedSegmentIndex = store.telemetryDisplayMode.rawValue
-        skinPicker.selectedSkin = store.dashboardSkin
     }
 
     @objc private func selectionChanged(_ sender: ChoiceMenu) {
@@ -577,6 +577,12 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         else if sender === followScreenSwitch { store.followDashboardScreen = sender.isOn }
         else if sender === audioSwitch { store.carPlayAudioEnabled = sender.isOn }
         else if sender === rightHandDriveSwitch { store.rightHandDrive = sender.isOn }
+    }
+
+    private func openSkin(_ skin: DashboardSkin, editing: Bool) {
+        let page = RDDashboardSkinViewController(skin: skin, settings: store, editing: editing)
+        if let navigationController { navigationController.pushViewController(page, animated: true) }
+        else { present(UINavigationController(rootViewController: page), animated: true) }
     }
 
     /// 布局编辑随时可进入，行驶中也可拖动和缩放（可用「锁定布局」避免误触）。

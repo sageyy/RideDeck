@@ -391,17 +391,10 @@ final class NinebotOutput {
         }
 
         private func fittedCanvas(_ image: CVPixelBuffer, in bounds: CGRect) -> CIImage {
-            let source = CIImage(cvPixelBuffer: image)
-            let scale = min(bounds.width / source.extent.width, bounds.height / source.extent.height)
-            let scaled = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-            let positioned = scaled.transformed(by: CGAffineTransform(
-                translationX: (bounds.width - scaled.extent.width) / 2,
-                y: (bounds.height - scaled.extent.height) / 2))
-            var canvas = positioned.composited(over: CIImage(color: .black)).cropped(to: bounds)
-            if largeReadoutEnabled, let readout = LargeReadoutOverlay.ciImage(in: bounds) {
-                canvas = readout.composited(over: canvas).cropped(to: bounds)
-            }
-            guard let bmsOverlay else { return canvas }
+            let scene = LargeReadoutOverlay.compose(CIImage(cvPixelBuffer: image), in: bounds, enabled: largeReadoutEnabled)
+            let canvas = scene.image
+            // In navigation mode avoid a floating BMS card over turn instructions. Charge remains a selectable readout.
+            guard !scene.hasMapWindow, let bmsOverlay else { return canvas }
             let overlayWidth = bounds.width * CGFloat(bmsConfiguration.size.widthFraction)
             let factor = overlayWidth / bmsOverlay.extent.width
             let scaledOverlay = bmsOverlay.transformed(by: CGAffineTransform(scaleX: factor, y: factor))

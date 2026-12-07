@@ -250,7 +250,7 @@ final class TelemetryLayoutViewController: UIViewController {
     // MARK: - 状态
 
     private func currentReadout() -> TelemetryReadout {
-        LargeReadoutOverlay.current().readout
+        LargeReadoutOverlay.liveReadout(layout: layout)
     }
 
     @objc private func snapshotChanged() {
