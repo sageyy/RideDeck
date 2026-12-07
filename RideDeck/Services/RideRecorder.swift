@@ -231,6 +231,8 @@ final class RideRecorder {
 
     private func acceptMotion(at time: TimeInterval, g: RideGReading?, lean: RideLeanReading?) {
         snapshot.lean = TelemetryService.shared.lean
+        snapshot.signedLean = TelemetryService.shared.signedLean
+        snapshot.hasSignedLean = TelemetryService.shared.hasSignedLean
         snapshot.gForce = g?.value ?? 0
         if snapshot.isRecording, !snapshot.isPaused, time.isFinite {
             let recordsLean = lean.map {
@@ -264,6 +266,8 @@ final class RideRecorder {
         let altitudeValid = location.verticalAccuracy >= 0 && location.altitude.isFinite
         if altitudeValid { snapshot.altitude = location.altitude }
         snapshot.lean = TelemetryService.shared.lean
+        snapshot.signedLean = TelemetryService.shared.signedLean
+        snapshot.hasSignedLean = TelemetryService.shared.hasSignedLean
         guard snapshot.isRecording, !snapshot.isPaused else { publish(); return }
 
         let now = Date()
@@ -329,6 +333,8 @@ final class RideRecorder {
 
     private func publish(immediately: Bool = false) {
         guard readoutCadence.shouldPublish(at: ProcessInfo.processInfo.systemUptime, immediately: immediately) else { return }
+        // 只用于仪表展示：未记录行程时最高车速不会累计，避免面板始终显示 0。
+        snapshot.maxSpeed = max(maxSpeed, snapshot.speed)
         snapshotLock.lock()
         publishedSnapshot = snapshot
         snapshotLock.unlock()

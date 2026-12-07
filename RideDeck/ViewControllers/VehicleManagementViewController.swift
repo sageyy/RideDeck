@@ -163,6 +163,8 @@ final class VehicleEditViewController: RDSettingsPageHost,
     private let photoHintLabel = StatusLabel()
     private let bluetoothHintLabel = StatusLabel()
     private var pendingImage: UIImage?
+    /// 保存时删除的旧图片；选择新图会取消这次恢复默认。
+    private var removingPhotoFileName: String?
     private var awaitingWiFiReturn = false
     private var awaitingBluetoothReturn = false
     private var readingWiFi = false
@@ -234,10 +236,11 @@ final class VehicleEditViewController: RDSettingsPageHost,
     override func buildSections() -> [SettingsSection] {
         let photoDetail: () -> String? = { [weak self] in
             guard let self else { return nil }
+            if self.removingPhotoFileName != nil { return "保存后恢复默认" }
             if self.pendingImage != nil { return "已选择新图片" }
             return self.draft.imageFileName == nil ? "未设置" : "已设置"
         }
-        let rows: [SettingsRow] = [
+        var rows: [SettingsRow] = [
             .control("品牌", icon: ("tag.fill", .systemIndigo), brandMenu),
             .control("型号", icon: ("car.fill", .systemTeal), modelMenu),
             .field("名称", nameField, placeholder: isNew ? "默认使用所选型号，可修改" : "请输入车辆名称"),
@@ -249,6 +252,13 @@ final class VehicleEditViewController: RDSettingsPageHost,
             },
             .note(photoHintLabel)
         ]
+        if removingPhotoFileName != nil {
+            rows.append(.info("车辆图片", "保存后恢复默认图片"))
+        } else if draft.imageFileName != nil || pendingImage != nil {
+            rows.append(.action("恢复默认图片",
+                                icon: ("arrow.uturn.backward", .systemGray),
+                                destructive: true) { [weak self] in self?.confirmResetPhoto() })
+        }
         let connectionRows: [SettingsRow] = [
             .action("绑定 Wi-Fi",
                     icon: ("wifi", .systemBlue),
@@ -734,6 +744,10 @@ final class VehicleEditViewController: RDSettingsPageHost,
         log("[车辆] 保存 \(draft.name)：Wi-Fi \(draft.wifiSSID ?? "无")，蓝牙 \(draft.bluetoothName ?? "无")，品牌 \(draft.brand?.displayName ?? "未选")")
         if isNew { VehicleStore.shared.add(draft) } else { VehicleStore.shared.update(draft) }
         if makeCurrent { VehicleStore.shared.select(draft) }
+        if let removed = removingPhotoFileName {
+            RideStore.shared.removeImage(fileName: removed)
+            removingPhotoFileName = nil
+        }
         navigationController?.popViewController(animated: true)
     }
 
@@ -785,6 +799,22 @@ final class VehicleEditViewController: RDSettingsPageHost,
 
     // MARK: - 相册选图
 
+    private func confirmResetPhoto() {
+        let alert = UIAlertController(title: "恢复默认车辆图片？",
+                                      message: "保存后会删除当前自定义图片，主页改回按车型显示的默认图。",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "恢复默认", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            self.removingPhotoFileName = self.draft.imageFileName
+            self.pendingImage = nil
+            self.draft.imageFileName = nil
+            self.photoHintLabel.text = "保存后恢复默认图片。"
+            self.reloadPage()
+        })
+        present(alert, animated: true)
+    }
+
     private func pickPhoto() {
         guard UIImagePickerController.isSourceTypeAvailable(.photoLibrary) else {
             showAlert("相册不可用", "当前设备无法访问相册。")
@@ -802,6 +832,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
         defer { picker.dismiss(animated: true) }
         guard let image = info[.originalImage] as? UIImage else { return }
         pendingImage = image
+        removingPhotoFileName = nil
         // StatusLabel.text 变化会通知 SettingsPageController 重新测量这一行。
         photoHintLabel.text = "已选择新图片，保存后生效。"
         refreshPageDetails()

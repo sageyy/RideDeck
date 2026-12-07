@@ -47,7 +47,7 @@ final class SettingsStore {
 
     static let homeWeatherKey = "ridedeck.settings.homeWeather"
     static let liveTrackKey = "ridedeck.settings.liveTrack"
-    static let leanThresholdOptions: [Double] = [0, 5, 10, 15, 20, 30, 45, 60]
+    static let leanThresholdOptions: [Double] = [0, 5, 10, 15, 20, 30, 45]
 
     static func leanThresholdTitle(_ value: Double) -> String {
         value <= 0 ? "全部记录" : "大于 \(Int(value))°"

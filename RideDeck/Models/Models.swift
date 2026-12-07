@@ -372,7 +372,11 @@ struct RideRecord: Identifiable, Codable, Equatable {
 /// UI 层订阅的实时快照；暂停期间仍可显示传感器读数，但不累计里程/时长/轨迹。
 struct RideSnapshot {
     var speed: Double = 0
+    var maxSpeed: Double = 0
     var lean: Double = 0
+    /// 有符号倾角只用于界面显示左右方向；未标定时 hasSignedLean 为 false。
+    var signedLean: Double = 0
+    var hasSignedLean = false
     var gForce: Double = 0
     var altitude: Double = 0
     var distance: Double = 0

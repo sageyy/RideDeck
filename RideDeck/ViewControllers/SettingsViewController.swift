@@ -416,10 +416,18 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
             sections.append(SettingsSection("投屏画面", [.info("方向与比例", "由该车型仪表决定")]))
         }
         if store.supportsLargeReadout {
-            sections.append(SettingsSection("大字仪表读数", footer: "开启后在浏览器或支持的仪表画面上叠加速度、倾角、G 值和 BMS 电量。只读已有骑行快照与 ANT BMS 数据，不增加采样或降低分辨率。", [
-                .control("显示大字读数", icon: ("speedometer", .systemOrange), largeReadoutSwitch),
-                .info("生效范围", detail: { mode == .browser ? "浏览器接收页" : "当前车型仪表画面" })
-            ]))
+            var rows: [SettingsRow] = [
+                .control("显示遥测面板", icon: ("speedometer", .systemOrange), largeReadoutSwitch)
+            ]
+            if store.largeReadoutEnabled {
+                rows.append(.action("仪表布局",
+                                    icon: ("rectangle.3.group", .systemTeal),
+                                    detail: { "拖拽面板、调整位置与显示内容" }) { [weak self] in
+                    self?.openTelemetryLayout()
+                })
+            }
+            rows.append(.info("生效范围", detail: { mode == .browser ? "浏览器接收页" : "当前车型仪表画面" }))
+            sections.append(SettingsSection("遥测面板", footer: "开启后在浏览器或支持的仪表画面上叠加车速、倾角、G 值和 BMS 电量。只读已有骑行快照与 ANT BMS 数据，不增加采样或降低分辨率。", rows))
         }
         sections.append(SettingsSection("外观与音频", [
             .control("CarPlay 图标大小", iconMenu),
@@ -540,10 +548,31 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     @objc private func switchChanged(_ sender: UISwitch) {
         if sender === httpsSwitch { store.browserHTTPS = sender.isOn }
         else if sender === touchesSwitch { store.showTouches = sender.isOn }
-        else if sender === largeReadoutSwitch { store.largeReadoutEnabled = sender.isOn }
+        else if sender === largeReadoutSwitch {
+            store.largeReadoutEnabled = sender.isOn
+            reloadPage()
+        }
         else if sender === followScreenSwitch { store.followDashboardScreen = sender.isOn }
         else if sender === audioSwitch { store.carPlayAudioEnabled = sender.isOn }
         else if sender === rightHandDriveSwitch { store.rightHandDrive = sender.isOn }
+    }
+
+    /// 只有停车时才能进入布局编辑；进入后由编辑页继续监测车速。
+    private func openTelemetryLayout() {
+        guard RideRecorder.shared.snapshot.speed < 0.5 else {
+            let alert = UIAlertController(title: "请先停车",
+                                          message: "行驶中不能调整仪表布局，车速降到 0 后再试。",
+                                          preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .cancel))
+            present(alert, animated: true)
+            return
+        }
+        let editor = TelemetryLayoutViewController(vehicleID: VehicleStore.shared.selectedVehicle.id)
+        if let navigationController {
+            navigationController.pushViewController(editor, animated: true)
+        } else {
+            present(UINavigationController(rootViewController: editor), animated: true)
+        }
     }
     @objc private func statusChanged() { refreshPageDetails() }
 }
