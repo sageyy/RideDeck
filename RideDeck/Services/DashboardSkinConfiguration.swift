@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// 虚拟仪表皮肤；具体配色与绘制在 DashboardSkinRenderer 中集中处理。
