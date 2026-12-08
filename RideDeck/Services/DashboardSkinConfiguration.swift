@@ -234,7 +234,7 @@ enum DashboardMapMatte {
     private static let vignette = gradient(stops: Layout.vignetteStops, opacity: Layout.vignetteOpacity)
 
     private static func color(alpha: CGFloat) -> CGColor {
-        CGColor(colorSpace: space, components: [6/255, 10/255, 17/255, alpha])!
+        CGColor(colorSpace: space, components: [6.0 / 255, 10.0 / 255, 17.0 / 255, alpha])!
     }
 
     private static func gradient(stops: [CGFloat], opacity: [CGFloat]) -> CGGradient? {
