@@ -16,7 +16,7 @@ const nav = {
     stats: [{label: 'Altitude', value: '428 m'}, null, {label: 'Weather', value: 'Cloudy 27°C'}],
     map: {wide: [0.09, 0.062, 0.82, 0.778], compact: [0.045, 0.32, 0.91, 0.52], minAspect: 1.25,
           wideWing: [0.051, 0.046, 0.174, 0.784], compactWing: [0.045, 0.046, 0.43, 0.254], railReach: 0.215,
-          sidebarPercent: 10, sidebarOnRight: false, sideFeather: 0.145, verticalFeather: 0.09},
+          sidebarPercent: 10, sidebarOnRight: false, sideCover: 0.036, sideFeather: 0.145, verticalFeather: 0.09},
 };
 
 for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', 'RideDeck/Resources/Localization/Receiver.en.html']) {
@@ -69,7 +69,9 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.match(body.innerHTML, /Cloudy 27°C/);
     assert.equal(telemetry.hidden, false);
     assert.doesNotMatch(body.innerHTML, /dnavtitle|CarPlay Navigation/);
-    assert.match(body.innerHTML, /--sx:14\.5%;--sy:9%/);
+    assert.match(body.innerHTML, /--sx:14\.5%;--sy:9%;--side-cover:3\.6%/);
+    assert.match(html, /--h-edge:#060a11 var\(--side-cover\),/);
+    assert.match(html, /linear-gradient\(to right,var\(--h-edge\)\),linear-gradient\(to left,var\(--h-edge\)\)/);
     assert.match(html, /radial-gradient\(ellipse 66% 80% at center,rgba\(6,10,17,\.14\) 64%/);
     assert.match(html, /#telemetry \.drail\.top\{top:var\(--wing-top\)\}/);
     assert.match(body.innerHTML, /--wing-top:4\.6%;--wing-width:17\.4%;--wing-height:78\.4%/);
@@ -103,6 +105,7 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     approx(call('readoutWindow.clip.w'), 800 * 0.778);
     sidebar.onclick();
     call('receiveReadout({...nav,map:{...nav.map,sidebarOnRight:true}})');
+    assert.match(body.innerHTML, /--side-cover:3\.6%/);
     approx(parseFloat(viewport.style['--frame-left']), 0);
     const right = call('readoutWindow.clip');
     tap(right.x0 + right.w * 0.5, right.y0 + right.h * 0.25);

@@ -101,6 +101,7 @@ struct DashboardReadout: Equatable {
                               "railReach": Double(DashboardMapLayout.railReach),
                               "minAspect": DashboardMapLayout.minimumWideAspect,
                               "sidebarPercent": mapFraming.sidebarPercent, "sidebarOnRight": sidebarOnRight,
+                              "sideCover": Double(DashboardMapLayout.sideCover),
                               "sideFeather": Double(DashboardMapLayout.sideFeather),
                               "verticalFeather": Double(DashboardMapLayout.verticalFeather)] as [String: Any]
             message["ticks"] = speedTicks

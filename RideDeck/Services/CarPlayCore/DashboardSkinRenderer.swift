@@ -68,11 +68,9 @@ enum DashboardSkinRenderer {
                               width: source.width * scale, height: source.height * scale)
             let normal = DashboardMapLayout.sourceWindow(in: source, framing: .standard, sidebarOnRight: readout.sidebarOnRight)
             let dock = (source.width - normal.width) * scale
-            draw(readout, in: canvas, context: context, mapPicture: map.picture) { clip in
-                context.saveGState(); context.clip(to: clip)
+            draw(readout, in: canvas, context: context, mapPicture: map.picture) { _ in
                 sampleMap(in: full, dock: dock, sidebarOnRight: readout.sidebarOnRight,
                           example: navigation?.example ?? .browse, context: context)
-                context.restoreGState()
             }
         }
     }
@@ -140,7 +138,7 @@ enum DashboardSkinRenderer {
                 top: rect.height * 0.86)
     }
 
-    private static let navigationBackground = UIColor(red: 6/255, green: 10/255, blue: 17/255, alpha: 1)
+    private static let navigationBackground = UIColor(cgColor: DashboardMapMatte.background)
 
     private static func drawNavigation(_ readout: DashboardReadout, in rect: CGRect, context: CGContext,
                                        mapPicture: CGRect?, drawExample: ((CGRect) -> Void)?) {
@@ -152,9 +150,7 @@ enum DashboardSkinRenderer {
         let compact = DashboardMapLayout.isCompact(rect.size)
         let unit = min(rect.height, rect.width * (compact ? 0.85 : 1))
         if let map = mapPicture {
-            if let drawExample { drawExample(map) }
-            else { context.clear(map) }
-            featherMap(in: map, context: context)
+            DashboardMapMatte.draw(in: map, context: context, sample: drawExample)
         }
         let left = compact ? DashboardMapLayout.compactWing : DashboardMapLayout.wideWing
         let right = CGRect(x: 1 - left.maxX, y: left.minY, width: left.width, height: left.height)
@@ -193,41 +189,6 @@ enum DashboardSkinRenderer {
             text(metric.label, in: name, size: min(unit * 0.033, name.height * 0.83), weight: .medium, color: dim)
             text(metric.value, in: value, size: min(unit * 0.06, value.height * 0.90), weight: .bold, color: .white)
         }
-    }
-
-    private static func mapGradient(stops: [CGFloat], opacity: [CGFloat]) -> CGGradient? {
-        let colors = opacity.map { navigationBackground.withAlphaComponent($0).cgColor }
-        return CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: stops)
-    }
-    private static let mapEdge = mapGradient(stops: DashboardMapLayout.edgeStops, opacity: DashboardMapLayout.edgeOpacity)
-    private static let mapVignette = mapGradient(stops: DashboardMapLayout.vignetteStops, opacity: DashboardMapLayout.vignetteOpacity)
-
-    /// A shallow centre tint leaves route guidance legible. The broad elliptical falloff
-    /// rounds off bright corners, while the narrower edge bands seal the actual video edge.
-    /// Both are part of the existing cached artwork, not a filter on each decoded frame.
-    private static func featherMap(in map: CGRect, context: CGContext) {
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.clip(to: map)
-        if let mapVignette {
-            context.saveGState()
-            context.translateBy(x: map.midX, y: map.midY)
-            context.scaleBy(x: map.width * DashboardMapLayout.vignetteRadii.width,
-                            y: map.height * DashboardMapLayout.vignetteRadii.height)
-            context.drawRadialGradient(mapVignette, startCenter: .zero, startRadius: 0,
-                                       endCenter: .zero, endRadius: 1, options: [.drawsAfterEndLocation])
-            context.restoreGState()
-        }
-        guard let mapEdge else { return }
-        let dx = map.width * DashboardMapLayout.sideFeather
-        let dy = map.height * DashboardMapLayout.verticalFeather
-        let bands: [(CGPoint, CGPoint)] = [
-            (CGPoint(x: map.minX, y: map.midY), CGPoint(x: map.minX + dx, y: map.midY)),
-            (CGPoint(x: map.maxX, y: map.midY), CGPoint(x: map.maxX - dx, y: map.midY)),
-            (CGPoint(x: map.midX, y: map.minY), CGPoint(x: map.midX, y: map.minY + dy)),
-            (CGPoint(x: map.midX, y: map.maxY), CGPoint(x: map.midX, y: map.maxY - dy)),
-        ]
-        for (start, end) in bands { context.drawLinearGradient(mapEdge, start: start, end: end, options: []) }
     }
 
     private static func navigationRail(from start: CGFloat, to end: CGFloat, y: CGFloat, unit: CGFloat,

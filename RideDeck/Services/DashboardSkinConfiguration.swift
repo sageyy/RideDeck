@@ -172,7 +172,10 @@ enum DashboardMapLayout {
     // header. The map stays below the upper HUD rail even when its source fills the aperture.
     static let wide = CGRect(x: 0.09, y: 0.062, width: 0.82, height: 0.778)
     static let compact = CGRect(x: 0.045, y: 0.32, width: 0.91, height: 0.52)
+    static let sideCover: CGFloat = 0.036 // opaque rim measured from the actual fitted video, not the nominal viewport
     static let sideFeather: CGFloat = 0.145
+    static let sideStops: [CGFloat] = [0, 0.09, 0.26, 0.55, 0.84, 1]
+    static let sideOpacity: [CGFloat] = [1, 0.96, 0.68, 0.28, 0.065, 0]
     static let verticalFeather: CGFloat = 0.09
     static let edgeStops: [CGFloat] = [0, 0.15, 0.45, 0.75, 1]
     static let edgeOpacity: [CGFloat] = [1, 0.8, 0.35, 0.075, 0]
@@ -217,6 +220,65 @@ enum DashboardMapLayout {
         let scale = min(bounds.width / size.width, bounds.height / size.height)
         let width = size.width * scale, height = size.height * scale
         return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
+    }
+}
+
+/// Part of the cached HUD bitmap, not a filter or a second pass on every decoded frame.
+/// Called after filling the HUD background, with the exact fitted video rectangle.
+enum DashboardMapMatte {
+    private typealias Layout = DashboardMapLayout
+    private static let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    static let background = color(alpha: 1)
+    private static let side = gradient(stops: Layout.sideStops, opacity: Layout.sideOpacity)
+    private static let vertical = gradient(stops: Layout.edgeStops, opacity: Layout.edgeOpacity)
+    private static let vignette = gradient(stops: Layout.vignetteStops, opacity: Layout.vignetteOpacity)
+
+    private static func color(alpha: CGFloat) -> CGColor {
+        CGColor(colorSpace: space, components: [6/255, 10/255, 17/255, alpha])!
+    }
+
+    private static func gradient(stops: [CGFloat], opacity: [CGFloat]) -> CGGradient? {
+        CGGradient(colorsSpace: space, colors: opacity.map { color(alpha: $0) } as CFArray, locations: stops)
+    }
+
+    static func draw(in map: CGRect, context: CGContext, sample: ((CGRect) -> Void)? = nil) {
+        guard !map.isEmpty else { return }
+        let opening = map.insetBy(dx: map.width * Layout.sideCover, dy: 0)
+        // Never clear the side strips. Even a very bright source or fractional-pixel scaling
+        // cannot show the raster's actual two vertical edges through this opaque rim.
+        if let sample {
+            context.saveGState(); context.clip(to: opening)
+            sample(opening)
+            context.restoreGState()
+        } else {
+            context.clear(opening)
+        }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: map)
+        if let vignette {
+            context.saveGState()
+            context.translateBy(x: map.midX, y: map.midY)
+            context.scaleBy(x: map.width * Layout.vignetteRadii.width, y: map.height * Layout.vignetteRadii.height)
+            context.drawRadialGradient(vignette, startCenter: .zero, startRadius: 0,
+                                       endCenter: .zero, endRadius: 1, options: [.drawsAfterEndLocation])
+            context.restoreGState()
+        }
+        if let side {
+            let dx = map.width * Layout.sideFeather
+            // Extend solid color across the rim so interpolation at the clear boundary cannot leave a seam.
+            context.drawLinearGradient(side, start: CGPoint(x: opening.minX, y: map.midY),
+                                       end: CGPoint(x: map.minX + dx, y: map.midY), options: [.drawsBeforeStartLocation])
+            context.drawLinearGradient(side, start: CGPoint(x: opening.maxX, y: map.midY),
+                                       end: CGPoint(x: map.maxX - dx, y: map.midY), options: [.drawsBeforeStartLocation])
+        }
+        if let vertical {
+            let dy = map.height * Layout.verticalFeather
+            context.drawLinearGradient(vertical, start: CGPoint(x: map.midX, y: map.minY),
+                                       end: CGPoint(x: map.midX, y: map.minY + dy), options: [])
+            context.drawLinearGradient(vertical, start: CGPoint(x: map.midX, y: map.maxY),
+                                       end: CGPoint(x: map.midX, y: map.maxY - dy), options: [])
+        }
     }
 }
 

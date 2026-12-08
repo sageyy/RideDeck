@@ -87,14 +87,20 @@ struct DashboardSkinSmoke {
             let radial = hypot((x - 0.5) / DashboardMapLayout.vignetteRadii.width,
                                (y - 0.5) / DashboardMapLayout.vignetteRadii.height)
             let centre = 1 - ramp(radial, DashboardMapLayout.vignetteStops, DashboardMapLayout.vignetteOpacity)
-            let side = 1 - ramp(min(x, 1 - x) / DashboardMapLayout.sideFeather, DashboardMapLayout.edgeStops, DashboardMapLayout.edgeOpacity)
+            let rim = DashboardMapLayout.sideCover
+            let distance = min(x, 1 - x)
+            let side = 1 - ramp((distance - rim) / (DashboardMapLayout.sideFeather - rim),
+                                DashboardMapLayout.sideStops, DashboardMapLayout.sideOpacity)
             let vertical = 1 - ramp(min(y, 1 - y) / DashboardMapLayout.verticalFeather, DashboardMapLayout.edgeStops, DashboardMapLayout.edgeOpacity)
             return centre * side * vertical
         }
         precondition(transmission(0.5, 0.5) > 0.8 && transmission(0.17, 0.14) > 0.7 && transmission(0.17, 0.88) > 0.7,
                      "地图中心和常见转向/到达卡片区域不应被遮黑")
-        precondition(transmission(0.03, 0.04) < transmission(0.03, 0.50) && transmission(0, 0.5) == 0,
-                     "淡化四角，接缝处与仪表底色完全衔接")
+        precondition(transmission(0.07, 0.04) < transmission(0.07, 0.50), "保留四角渐隐")
+        for x in [0.0, 0.03, 0.97, 1.0] as [CGFloat] {
+            precondition(transmission(x, 0.5) == 0, "两侧遮边完全不透出地图")
+        }
+        verifyMapMatte()
         let wideFrame = CGRect(x: 5, y: 8, width: 800, height: 386)
         let left = DashboardMapLayout.sourceWindow(in: wideFrame, framing: .hide10, sidebarOnRight: false)
         let right = DashboardMapLayout.sourceWindow(in: wideFrame, framing: .hide10, sidebarOnRight: true)
@@ -137,6 +143,59 @@ struct DashboardSkinSmoke {
         navigation.mapFraming = .hide14
         precondition(gate.select(.skin(navigation)), "在线修改地图窗口也清除旧采样")
         precondition(gate.request(at: 30) != nil)
-        print("虚拟仪表设置隔离、地图窗口、在线切换与按需刷新测试通过")
+        print("虚拟仪表设置隔离、地图窗口与遮边、在线切换与按需刷新测试通过")
+    }
+
+    /// A fractional fitted window over a very bright source must not leak light at either side.
+    private static func verifyMapMatte() {
+        let width = 200, height = 80
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        let map = CGRect(x: 25.375, y: 9.25, width: 149.25, height: 61.5)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let rgba = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        func makeBitmap() -> CGContext {
+            CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                      bytesPerRow: width * 4, space: space, bitmapInfo: rgba)!
+        }
+        func paintBrightSource(in context: CGContext) {
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fill(map)
+        }
+        for preview in [false, true] {
+            let hud = makeBitmap()
+            hud.setFillColor(DashboardMapMatte.background)
+            hud.fill(bounds)
+            let output: CGContext
+            if preview {
+                DashboardMapMatte.draw(in: map, context: hud) { _ in paintBrightSource(in: hud) }
+                output = hud
+            } else {
+                DashboardMapMatte.draw(in: map, context: hud)
+                output = makeBitmap()
+                paintBrightSource(in: output)
+                output.draw(hud.makeImage()!, in: bounds)
+            }
+            let pixels = output.data!.assumingMemoryBound(to: UInt8.self)
+            func pixel(at column: Int) -> [UInt8] {
+                let offset = height / 2 * output.bytesPerRow + column * 4
+                return Array(UnsafeBufferPointer(start: pixels + offset, count: 4))
+            }
+            func red(at fraction: CGFloat) -> UInt8 {
+                pixel(at: Int(map.minX + map.width * fraction))[0]
+            }
+            let outside = pixel(at: Int(map.minX) - 2)
+            for fraction in [0, 0.025, 0.975, 1] as [CGFloat] {
+                let x = Int(map.minX + map.width * fraction)
+                precondition(pixel(at: x) == outside && outside[3] == 255,
+                             "分数像素边缘与遮边必须和仪表底色一致")
+            }
+            let center = red(at: 0.5)
+            precondition(center > 210, "中心画面保持可读")
+            for (near, far) in [(0.07, 0.115), (0.93, 0.885)] as [(CGFloat, CGFloat)] {
+                let dim = red(at: near), bright = red(at: far)
+                precondition(dim > outside[0] && dim < bright && bright < center,
+                             "遮边向地图内部逐渐淡出")
+            }
+        }
     }
 }
