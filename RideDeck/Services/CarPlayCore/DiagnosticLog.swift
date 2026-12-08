@@ -166,11 +166,11 @@ final class DiagnosticLogStore {
             String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
         }
         #if canImport(UIKit)
-        let system = "iOS=\(UIDevice.current.systemVersion)"
+        let platform = "iOS=\(UIDevice.current.systemVersion)"
         #else
-        let system = "OS=\(ProcessInfo.processInfo.operatingSystemVersionString)"
+        let platform = "OS=\(ProcessInfo.processInfo.operatingSystemVersionString)"
         #endif
-        return "[CarWithin] version=\(version) build=\(build) device=\(model) \(system) time=\(timestamp())"
+        return "[CarWithin] version=\(version) build=\(build) device=\(model) \(platform) time=\(timestamp())"
     }
 
     func currentLogText(limit: Int = 0) -> String {
