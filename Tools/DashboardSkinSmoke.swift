@@ -192,8 +192,12 @@ struct DashboardSkinSmoke {
             for fraction in [0, 0.025, 0.975, 1] as [CGFloat] {
                 let x = Int(map.minX + map.width * fraction)
                 let value = pixel(at: x)
-                if value != outside {
-                    problems.append("\(label) 边缘 f=\(fraction) 第 \(x) 列 \(value) 与基准 \(outside) 不同")
+                // The matte paints the same background color twice through 8-bit premultiplied
+                // buffers, so one channel may round by a single unit. Alpha must stay fully
+                // opaque and nothing may drift towards the bright source behind it.
+                let drift = zip(value, outside).map { abs(Int($0) - Int($1)) }.max() ?? 255
+                if drift > 1 || value[3] != 255 {
+                    problems.append("\(label) 边缘 f=\(fraction) 第 \(x) 列 \(value) 与基准 \(outside) 相差 \(drift)")
                 }
             }
             let center = red(at: 0.5)
