@@ -31,8 +31,18 @@ jobs:
 
       - name: 测试诊断日志暂存、恢复与大小上限
         run: |
-          xcrun swiftc RideDeck/Services/CarPlayCore/DiagnosticLog.swift Tools/DiagnosticLogSmoke.swift -o /tmp/ridedeck-log-smoke
-          /tmp/ridedeck-log-smoke
+          log=$(mktemp)
+          if ! xcrun swiftc RideDeck/Services/CarPlayCore/DiagnosticLog.swift Tools/DiagnosticLogSmoke.swift \
+            -o /tmp/ridedeck-log-smoke 2>"$log"; then
+            tail -n 25 "$log"
+            echo "::error::$(tail -n 3 "$log" | tr '\n' '|' | sed 's/::/:/g')"
+            exit 1
+          fi
+          if ! /tmp/ridedeck-log-smoke 2>"$log"; then
+            tail -n 25 "$log"
+            echo "::error::$(tail -n 3 "$log" | tr '\n' '|' | sed 's/::/:/g')"
+            exit 1
+          fi
 
       - name: 测试 CarPlay 网络、仪表状态与重试策略
         run: |
