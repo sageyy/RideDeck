@@ -51,6 +51,10 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     const call = code => vm.runInContext(code, context);
     const approx = (x, y) => assert.ok(Math.abs(x - y) < 0.001, `${x} ≠ ${y}`);
     context.nav = nav;
+    // The handshake advertises capability even if the instrument starts off.
+    call("receiveReadout({type:'readout',panels:[]})");
+    assert.equal(telemetry.hidden, true);
+    assert.equal(call('readoutWindow'), null);
     call('receiveReadout(nav)');
     assert.match(telemetry.innerHTML, /dash navigation/);
     assert.match(telemetry.innerHTML, /428 m/);
@@ -111,9 +115,12 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.deepEqual(messages.at(-1), {type: 'readoutVisibility', visible: false});
     call('receiveReadout({...nav,speed:72})');
     assert.equal(telemetry.innerHTML, previous, 'hidden tab must not redraw');
+    call("receiveReadout({type:'readout',panels:[]})");
     document.hidden = false;
     events.get('visibilitychange')();
     assert.deepEqual(messages.at(-1), {type: 'readoutVisibility', visible: true});
+    assert.equal(telemetry.hidden, true, 'turning off must clear a hidden viewer after it returns');
+    assert.equal(call('readoutWindow'), null);
     call('receiveReadout({...nav,speed:76})');
     assert.match(telemetry.innerHTML, />76<\/div>/);
     console.log(`${path}: navigation feather, dock trim/restore, touch routing and visibility OK`);

@@ -120,8 +120,10 @@ final class NativeReceiver {
         queue.async { [weak self] in self?.ninebot.setBMSOverlay(image, configuration: configuration) }
     }
 
+    func refreshBrowserReadout() { videoOutput.refreshReadout() }
+
     func start(configuration: ReceiverConfiguration, identity: AccessoryIdentity, advertise: Bool = true,
-               preferredViewer: UUID? = nil) {
+               preferredViewer: UUID? = nil, readoutOverlay: LargeReadoutOverlay? = nil) {
         let listening = onListening
         queue.async { [weak self] in
             guard let self else { return }
@@ -192,7 +194,7 @@ final class NativeReceiver {
                                  guard let self else { return }
                                  DispatchQueue.main.async { self.onRawProtocolFrame?(text) }
                              },
-                             largeReadoutEnabled: configuration.largeReadoutEnabled)
+                             readoutOverlay: readoutOverlay)
             }
             let transportGeneration = self.generation
             let onTransportLink: (Bool) -> Void = { [weak self] connected in
@@ -224,7 +226,7 @@ final class NativeReceiver {
                             profile: Kove800XProfile(topPadding: 110), onState: transportState, onLog: transportLog,
                             onControl: { [weak self] in self?.press($0) }, requestKeyframe: keyframe,
                             onLink: onTransportLink, onFailure: onTransportFailure,
-                            largeReadoutEnabled: configuration.largeReadoutEnabled)
+                            readoutOverlay: readoutOverlay)
                     }
                 case .easyConn: break // Routed by the existing PXC output above.
                 case .erya, .kove450RRH264, .shouqu, .yunmo, .thinkerRide:
@@ -246,7 +248,7 @@ final class NativeReceiver {
                     onState: { [weak self] in self?.onNinebotState?($0) }, onLink: instrumentLink,
                     onLog: { [weak self] in self?.log($0) },
                     requestKeyframe: { [weak self] in self?.requestKeyFrame(reason: CWL("九号解码恢复")) },
-                    largeReadoutEnabled: configuration.largeReadoutEnabled)
+                    readoutOverlay: readoutOverlay)
             }
             if let target = configuration.tailingAddress {
                 self.tailing.onLink = instrumentLink
@@ -258,7 +260,7 @@ final class NativeReceiver {
                     model: "iPhone", systemVersion: ProcessInfo.processInfo.operatingSystemVersionString,
                     width: configuration.width, height: configuration.height, rotation: 1)
                 self.tailing.start(localAddress: configuration.address, targetAddress: target, phone: phone,
-                                   largeReadoutEnabled: configuration.largeReadoutEnabled)
+                                   readoutOverlay: readoutOverlay)
             }
             if configuration.carLifeEnabled {
                 self.carLife.onLog = { [weak self] in self?.log($0) }
@@ -285,7 +287,7 @@ final class NativeReceiver {
                                        performance: configuration.browserPerformance, showTouches: configuration.showTouches,
                                        preferredViewer: preferredViewer, browserAudio: configuration.browserAudio,
                                        airPlayStreamID: configuration.airPlayStreamID, airPlayAddress: configuration.address,
-                                       largeReadoutEnabled: configuration.largeReadoutEnabled)
+                                       readoutOverlay: readoutOverlay)
             }
             do { self.airPlayIdentity = advertise ? try AirPlayCredentials() : nil }
             catch { self.fail(CWL("AirPlay 身份创建失败：{1}", [String(describing: error.localizedDescription)])); return }

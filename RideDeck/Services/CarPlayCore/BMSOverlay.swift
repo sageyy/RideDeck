@@ -127,11 +127,20 @@ struct LargeReadout {
     static let emptyMessage: [String: Any] = ["type": "readout", "panels": []]
 }
 
-enum LargeReadoutOverlay {
-    private struct Snapshot {
+/// One overlay per receiver attempt, even when it starts with the display turned off.
+final class LargeReadoutOverlay: @unchecked Sendable {
+    struct Snapshot {
         let epoch: UInt64
         let time: TimeInterval
         let model: LargeReadout?
+        let presentation: DashboardPresentation
+    }
+
+    struct Scene {
+        let image: CIImage
+        let hasMapWindow: Bool
+        let presentation: DashboardPresentation
+        let picture: CGRect?
     }
     private struct BitmapKey: Equatable {
         let size: CGSize
@@ -139,63 +148,76 @@ enum LargeReadoutOverlay {
         let signature: LargeReadout.Signature
     }
 
-    private static let lock = NSLock()
-    private static var refresh = DashboardRefreshGate()
-    private static var latest: Snapshot?
-    private static var bitmap: (key: BitmapKey, image: CIImage)?
+    let vehicleID: UUID
+    private let sidebarOnRight: Bool
+    private let lock = NSLock()
+    private var refresh = DashboardRefreshGate()
+    private var latest: Snapshot?
+    private var bitmap: (key: BitmapKey, image: CIImage)?
     // Accessed only while taking a snapshot on the main queue. No weather task is started.
-    private static var weatherCache = DashboardWeatherCacheReader()
-    private static var sidebarOnRight = false // Frozen to the actual session's handedness; main queue only.
+    private var weatherCache = DashboardWeatherCacheReader()
 
-    /// Called on the main queue at the start/end of each receiver attempt.
-    static func setActive(_ active: Bool, sidebarOnRight: Bool = false) {
+    init(vehicleID: UUID, presentation: DashboardPresentation, sidebarOnRight: Bool) {
+        self.vehicleID = vehicleID
         self.sidebarOnRight = sidebarOnRight
-        lock.withLock {
-            refresh.reset(active: active)
-            latest = nil
-            bitmap = nil
-        }
-        weatherCache = DashboardWeatherCacheReader()
+        refresh.select(presentation)
     }
 
-    static func browserMessage() -> [String: Any]? {
+    var isEnabled: Bool { lock.withLock { refresh.active } }
+
+    // Called from the main queue; no telemetry work until an output requests its next frame.
+    @discardableResult
+    func select(_ presentation: DashboardPresentation) -> Bool {
+        lock.withLock {
+            guard refresh.select(presentation) else { return false }
+            // A skin-to-skin switch may show the last valid frame until the first new sample.
+            // Turning everything off releases the sample and bitmap immediately.
+            if !presentation.isEnabled {
+                latest = nil
+                bitmap = nil
+            }
+            return true
+        }
+    }
+
+    func browserMessage() -> [String: Any]? {
         guard let sample = snapshot() else { return nil }
         return sample.model?.browserMessage ?? LargeReadout.emptyMessage
     }
 
-    private static func snapshot() -> Snapshot? {
+    func snapshot() -> Snapshot? {
         let now = ProcessInfo.processInfo.systemUptime
         let result = lock.withLock {
             (latest.flatMap { now - $0.time < 0.75 ? $0 : nil }, refresh.request(at: now))
         }
         if let epoch = result.1 {
-            DispatchQueue.main.async {
-                guard lock.withLock({ refresh.active && refresh.epoch == epoch }) else { return }
-                let model = collect()
-                lock.withLock {
-                    guard refresh.complete(epoch) else { return }
-                    latest = Snapshot(epoch: epoch, time: ProcessInfo.processInfo.systemUptime, model: model)
-                    if model == nil { bitmap = nil }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let presentation = self.lock.withLock({
+                    self.refresh.active && self.refresh.epoch == epoch ? self.refresh.presentation : nil
+                }) else { return }
+                let model = self.collect(presentation)
+                self.lock.withLock {
+                    guard self.refresh.complete(epoch) else { return }
+                    self.latest = Snapshot(epoch: epoch, time: ProcessInfo.processInfo.systemUptime,
+                                           model: model, presentation: presentation)
+                    if model == nil { self.bitmap = nil }
                 }
             }
         }
         return result.0
     }
 
-    private static func collect() -> LargeReadout? {
-        let vehicle = VehicleStore.shared.selectedVehicle
-        let settings = VehicleOutputSettings(vehicle: vehicle)
-        let mode = settings.telemetryDisplayMode
-        guard mode != .off else { return nil }
+    private func collect(_ presentation: DashboardPresentation) -> LargeReadout? {
+        guard presentation.isEnabled else { return nil }
         let store = TelemetryLayoutStore.shared
-        let layout = store.layout(for: vehicle.id)
-        guard mode != .panels || layout.hasVisiblePanel else { return nil }
-        let readout = liveReadout(layout: layout)
-        if mode == .panels {
+        let layout = store.layout(for: vehicleID)
+        guard presentation != .panels || layout.hasVisiblePanel else { return nil }
+        let readout = Self.liveReadout(layout: layout)
+        if presentation == .panels {
             return LargeReadout(readout: readout, layout: layout,
                                 signature: .panels(generation: store.generation, values: readout.cacheKey))
         }
-        let configuration = settings.dashboardConfiguration(for: settings.dashboardSkin)
+        guard case .skin(let configuration) = presentation else { return nil }
         let now = Date()
         var altitude: Double?
         if configuration.displays(.altitude), let fix = LocationService.shared.lastLocation,
@@ -228,10 +250,9 @@ enum LargeReadoutOverlay {
 
     /// Layout only the existing video. The output pixel size, frame rate and encoder stay unchanged.
     static func compose(_ source: CIImage, in bounds: CGRect, videoBounds: CGRect? = nil,
-                        enabled: Bool) -> (image: CIImage, hasMapWindow: Bool) {
-        let clip = videoBounds ?? bounds
-        let sample = enabled && bounds.width > 8 && bounds.height > 8 ? snapshot() : nil
-        let model = sample?.model
+                        overlay: LargeReadoutOverlay?, sample: Snapshot?) -> Scene {
+        let clip = (videoBounds ?? bounds).intersection(bounds)
+        let model = bounds.width > 8 && bounds.height > 8 ? sample?.model : nil
         var map: (source: CGRect, picture: CGRect)?
         if let navigation = model?.navigation {
             let region = DashboardMapLayout.sourceWindow(in: source.extent, framing: navigation.mapFraming,
@@ -240,8 +261,8 @@ enum LargeReadoutOverlay {
             let fit = DashboardMapLayout.aspectFit(region.size, in: aperture)
             if !fit.isEmpty { map = (region, fit) }
         }
-        let overlay = model.flatMap { graphic(for: $0, bounds: bounds, mapPicture: map?.picture, epoch: sample?.epoch ?? 0) }
-        let visibleMap = overlay == nil ? nil : map
+        let graphic = model.flatMap { overlay?.graphic(for: $0, bounds: bounds, mapPicture: map?.picture, epoch: sample?.epoch ?? 0) }
+        let visibleMap = graphic == nil ? nil : map
         let region = visibleMap?.source ?? source.extent
         let fit = visibleMap?.picture ?? DashboardMapLayout.aspectFit(region.size, in: clip)
         var canvas = CIImage(color: .black).cropped(to: bounds)
@@ -253,11 +274,14 @@ enum LargeReadoutOverlay {
                                                    y: fit.minY - region.minY * scale))
             canvas = positioned.composited(over: canvas)
         }
-        if let overlay { canvas = overlay.composited(over: canvas) }
-        return (canvas.cropped(to: bounds), visibleMap != nil)
+        if let graphic { canvas = graphic.composited(over: canvas) }
+        let presentation: DashboardPresentation = graphic == nil ? .off : (sample?.presentation ?? .off)
+        let picture: CGRect? = graphic == nil || presentation == .panels ? fit : visibleMap?.picture
+        return Scene(image: canvas.cropped(to: bounds), hasMapWindow: visibleMap != nil,
+                     presentation: presentation, picture: picture)
     }
 
-    private static func graphic(for model: LargeReadout, bounds: CGRect, mapPicture: CGRect?, epoch: UInt64) -> CIImage? {
+    private func graphic(for model: LargeReadout, bounds: CGRect, mapPicture: CGRect?, epoch: UInt64) -> CIImage? {
         // One bitmap, capped at 2M pixels. Draw into a private graphics context on the output queue.
         let scale = min(1, sqrt(2_000_000 / (bounds.width * bounds.height)))
         let size = CGSize(width: max(8, (bounds.width * scale).rounded(.down)),

@@ -21,7 +21,7 @@ import Foundation
 enum BrowserReceiverPage {
     /// Sent with hello/format. An open page from an older app build reloads itself,
     /// because its in-page reconnect would otherwise keep running the old script.
-    static var version: String { "1.0.9-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
+    static var version: String { "1.0.10-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
     static var html: Data {
         if CarWithinLanguage.isEnglish,
            let url = Bundle.main.url(forResource: "Receiver.en", withExtension: "html"),
@@ -932,6 +932,7 @@ document.addEventListener('visibilitychange',()=>{
  if(document.hidden)clearAudio();
  ensureAudioPlayback();
  if(document.hidden)clearFingers();
+ else refreshReadout();
  if(largeReadout)send({type:'readoutVisibility',visible:!document.hidden});
  if(!document.hidden&&useWebCodecs&&decoder){wcWaiting=true;askKey('页面回到前台')}
 });

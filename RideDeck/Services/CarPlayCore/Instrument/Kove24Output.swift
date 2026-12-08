@@ -13,11 +13,11 @@ final class KoveOutput {
                onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
                onControl: @escaping (CarPlayControl) -> Void, requestKeyframe: @escaping () -> Void,
                onLink: @escaping (Bool) -> Void, onFailure: @escaping () -> Void,
-               largeReadoutEnabled: Bool = false) {
+               readoutOverlay: LargeReadoutOverlay? = nil) {
         stop()
         let next = Session(queue: queue, localAddress: localAddress, dashboardAddress: dashboardAddress, device: device, profile: profile,
                            onState: onState, onLog: onLog, onControl: onControl, requestKeyframe: requestKeyframe,
-                           onLink: onLink, onFailure: onFailure, largeReadoutEnabled: largeReadoutEnabled)
+                           onLink: onLink, onFailure: onFailure, readoutOverlay: readoutOverlay)
         session = next
         next.start()
     }
@@ -37,7 +37,7 @@ final class KoveOutput {
     private final class Session: @unchecked Sendable {
         let queue: DispatchQueue
         let profile: Kove800XProfile
-        let largeReadoutEnabled: Bool
+        let readoutOverlay: LargeReadoutOverlay?
         let onState: (String) -> Void
         let onLink: (Bool) -> Void
         let onFailure: () -> Void
@@ -64,10 +64,10 @@ final class KoveOutput {
         init(queue: DispatchQueue, localAddress: String, dashboardAddress: String, device: UUID, profile: Kove800XProfile,
              onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
              onControl: @escaping (CarPlayControl) -> Void, requestKeyframe: @escaping () -> Void,
-             onLink: @escaping (Bool) -> Void, onFailure: @escaping () -> Void, largeReadoutEnabled: Bool) {
+             onLink: @escaping (Bool) -> Void, onFailure: @escaping () -> Void, readoutOverlay: LargeReadoutOverlay?) {
             self.queue = queue
             self.profile = profile
-            self.largeReadoutEnabled = largeReadoutEnabled
+            self.readoutOverlay = readoutOverlay
             self.onState = onState
             self.onLink = onLink
             self.onFailure = onFailure
@@ -247,7 +247,8 @@ final class KoveOutput {
 
         private func fittedImage(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
             let width = profile.width, height = profile.height
-            if !largeReadoutEnabled, profile.topPadding == 0, profile.bottomPadding == 0,
+            let sample = readoutOverlay?.snapshot()
+            if sample?.model == nil, profile.topPadding == 0, profile.bottomPadding == 0,
                CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
             var buffer: CVPixelBuffer?
             let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
@@ -259,7 +260,7 @@ final class KoveOutput {
             let videoBounds = CGRect(x: 0, y: profile.bottomPadding, width: width,
                                      height: height - profile.topPadding - profile.bottomPadding)
             let canvas = LargeReadoutOverlay.compose(CIImage(cvPixelBuffer: image), in: bounds,
-                                                     videoBounds: videoBounds, enabled: largeReadoutEnabled).image
+                                                     videoBounds: videoBounds, overlay: readoutOverlay, sample: sample).image
             compositor.render(canvas, to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
             return buffer
         }

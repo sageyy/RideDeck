@@ -346,9 +346,9 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         }
         telemetryModeControl.addTarget(self, action: #selector(telemetryModeChanged(_:)), for: .valueChanged)
         skinPicker.onSelect = { [weak self] skin in
-            guard let self else { return }
+            guard let self, self.store.dashboardSkin != skin else { return }
             self.store.dashboardSkin = skin
-            self.reloadPage()
+            self.skinPicker.markSelected(skin)
         }
         skinPicker.onPreview = { [weak self] skin in self?.openSkin(skin, editing: false) }
         skinPicker.onEdit = { [weak self] skin in self?.openSkin(skin, editing: true) }
@@ -440,11 +440,11 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
                 ]))
             case .dashboard:
                 skinPicker.update(settings: store, units: SettingsStore.shared.unitSystem)
-                sections.append(SettingsSection("虚拟仪表皮肤", footer: "点皮肤名称使用，或单独预览、设置。每辆车的每种皮肤独立保存。", [.view(skinPicker)]))
+                sections.append(SettingsSection("虚拟仪表皮肤", footer: "点缩略图或名称直接选用。预览和设置不会切换皮肤；每辆车的每种皮肤独立保存。", [.view(skinPicker)]))
             case .off:
                 break
             }
-            sections.append(SettingsSection("生效范围", footer: "开启后在浏览器或支持的仪表画面上叠加车速、倾角、G 值和 BMS 电量。只读已有骑行快照与 ANT BMS 数据，不增加采样或降低分辨率。选择「关闭」立即隐藏；从关闭切回显示需重新连接投屏。", [
+            sections.append(SettingsSection("生效范围", footer: "开启后在浏览器或支持的仪表画面上叠加车速、倾角、G 值和 BMS 电量。只读已有骑行快照与 ANT BMS 数据，不增加采样或降低分辨率。切换显示方式或皮肤会应用到当前车辆的投屏，无需重新连接。", [
                 .info("生效范围", detail: { mode == .browser ? "浏览器接收页" : "当前车型仪表画面" })
             ]))
         }

@@ -196,18 +196,39 @@ enum DashboardMapLayout {
     }
 }
 
+/// Display-only settings that may change without renegotiating CarPlay.
+enum DashboardPresentation: Equatable {
+    case off, panels, skin(DashboardSkinConfiguration)
+
+    var isEnabled: Bool { self != .off }
+
+    var logTitle: String {
+        switch self {
+        case .off: return "原始 CarPlay"
+        case .panels: return "遥测面板"
+        case .skin(let configuration):
+            let title = configuration.skin.title
+            return configuration.skin == .navigation ? "\(title) · \(configuration.mapFraming.title)" : title
+        }
+    }
+}
+
 /// Guarded by the overlay's lock. Work is pulled by a consumer, not by a background timer,
-/// and a pending snapshot from an ended session cannot repopulate the cache.
+/// and a pending snapshot from a previous presentation cannot repopulate the cache.
 struct DashboardRefreshGate {
-    private(set) var active = false
+    private(set) var presentation: DashboardPresentation = .off
+    var active: Bool { presentation.isEnabled }
     private(set) var epoch: UInt64 = 0
     private var pending = false
     private var next = 0.0
 
-    mutating func reset(active: Bool) {
-        self.active = active
+    @discardableResult
+    mutating func select(_ presentation: DashboardPresentation) -> Bool {
+        guard presentation != self.presentation else { return false }
+        self.presentation = presentation
         epoch &+= 1
         pending = false; next = 0
+        return true
     }
 
     mutating func request(at now: TimeInterval) -> UInt64? {

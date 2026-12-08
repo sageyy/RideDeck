@@ -14,10 +14,10 @@ final class TailingOutput {
     private var session: TailingOutputSession?
 
     // Called only on NativeReceiver.queue.
-    func start(localAddress: String, targetAddress: String, phone: TailingPhoneInfo, largeReadoutEnabled: Bool = false) {
+    func start(localAddress: String, targetAddress: String, phone: TailingPhoneInfo, readoutOverlay: LargeReadoutOverlay? = nil) {
         stop()
         let run = TailingOutputSession(localAddress: localAddress, targetAddress: targetAddress, phone: phone, log: onLog ?? { _ in },
-                                       largeReadoutEnabled: largeReadoutEnabled)
+                                       readoutOverlay: readoutOverlay)
         session = run
         run.onLog = onLog
         run.onLink = onLink
@@ -47,7 +47,7 @@ final class TailingOutputSession: @unchecked Sendable {
     var onLink: ((Bool) -> Void)?
     var onKeyframeRequest: (() -> Void)?
     private let connection: TailingConnection
-    private let largeReadoutEnabled: Bool
+    private let readoutOverlay: LargeReadoutOverlay?
     private let decodeQueue = DispatchQueue(label: "CarWithin.tailing.decode", qos: .userInitiated)
     private let jpegQueue = DispatchQueue(label: "CarWithin.tailing.jpeg", qos: .userInitiated)
     private let condition = NSCondition()
@@ -76,8 +76,8 @@ final class TailingOutputSession: @unchecked Sendable {
     #endif
 
     init(localAddress: String, targetAddress: String, phone: TailingPhoneInfo, log: @escaping (String) -> Void,
-         largeReadoutEnabled: Bool = false, ports: TailingPorts = .ios, identityProvider: @escaping () throws -> TailingIdentity = TailingIdentity.load) {
-        self.largeReadoutEnabled = largeReadoutEnabled
+         readoutOverlay: LargeReadoutOverlay? = nil, ports: TailingPorts = .ios, identityProvider: @escaping () throws -> TailingIdentity = TailingIdentity.load) {
+        self.readoutOverlay = readoutOverlay
         // TailingConnection invokes log from its own socket workers.
         connection = TailingConnection(localIP: localAddress, targetIP: targetAddress,
             profile: .tailing43, phone: phone, ports: ports, identityProvider: identityProvider, log: log)
@@ -251,7 +251,8 @@ final class TailingOutputSession: @unchecked Sendable {
             autoreleasepool {
                 let source = CIImage(cvPixelBuffer: buffer)
                 let bounds = CGRect(x: 0, y: 0, width: 480, height: 272)
-                let image = LargeReadoutOverlay.compose(source, in: bounds, enabled: largeReadoutEnabled).image
+                let image = LargeReadoutOverlay.compose(source, in: bounds, overlay: readoutOverlay,
+                                                        sample: readoutOverlay?.snapshot()).image
                 do {
                     let encoded = try TailingJPEGEncoder.encode(image, context: context, colorSpace: colorSpace)
                     reportedJPEGError = false

@@ -31,10 +31,10 @@ final class NinebotOutput {
 
     func start(localAddress: String, targetAddress: String, mode: Mode, onState: @escaping (String) -> Void,
                onLink: @escaping (Bool) -> Void, onLog: @escaping (String) -> Void,
-               requestKeyframe: @escaping () -> Void, largeReadoutEnabled: Bool = false) {
+               requestKeyframe: @escaping () -> Void, readoutOverlay: LargeReadoutOverlay? = nil) {
         stop()
         let next = Session(queue: queue, mode: mode, onState: onState, onLink: onLink, onLog: onLog,
-                           requestKeyframe: requestKeyframe, largeReadoutEnabled: largeReadoutEnabled)
+                           requestKeyframe: requestKeyframe, readoutOverlay: readoutOverlay)
         session = next
         let overlay = bmsImage, configuration = bmsConfiguration
         queue.async {
@@ -58,7 +58,7 @@ final class NinebotOutput {
     private final class Session: @unchecked Sendable {
         let queue: DispatchQueue
         let mode: Mode
-        let largeReadoutEnabled: Bool
+        let readoutOverlay: LargeReadoutOverlay?
         var sevenInch: Bool { mode == .sevenInch }
         var usesJPEG: Bool { mode == .fourThreeInch }
         private var kcp: NinebotKCPVideo?
@@ -117,10 +117,10 @@ final class NinebotOutput {
 
         init(queue: DispatchQueue, mode: Mode, onState: @escaping (String) -> Void,
              onLink: @escaping (Bool) -> Void, onLog: @escaping (String) -> Void,
-             requestKeyframe: @escaping () -> Void, largeReadoutEnabled: Bool) {
+             requestKeyframe: @escaping () -> Void, readoutOverlay: LargeReadoutOverlay?) {
             self.queue = queue
             self.mode = mode
-            self.largeReadoutEnabled = largeReadoutEnabled
+            self.readoutOverlay = readoutOverlay
             if mode == .fourThreeInch { counter = .max }
             self.onState = onState
             self.onLink = onLink
@@ -379,19 +379,20 @@ final class NinebotOutput {
         private func fittedImage(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
             let width = sevenInch ? NinebotOutput.sevenInchFormat.width : NinebotOutput.width
             let height = sevenInch ? NinebotOutput.sevenInchFormat.height : NinebotOutput.height
-            if bmsOverlay == nil, !largeReadoutEnabled,
+            let sample = readoutOverlay?.snapshot()
+            if bmsOverlay == nil, sample?.model == nil,
                CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
             var buffer: CVPixelBuffer?
             let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
                                              [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
             guard status == kCVReturnSuccess, let buffer else { throw ConfigurationError(CWL("无法分配九号缩放画面（{1}）", [String(describing: status)])) }
             let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-            compositor.context.render(fittedCanvas(image, in: bounds), to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
+            compositor.context.render(fittedCanvas(image, in: bounds, sample: sample), to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
             return buffer
         }
 
-        private func fittedCanvas(_ image: CVPixelBuffer, in bounds: CGRect) -> CIImage {
-            let scene = LargeReadoutOverlay.compose(CIImage(cvPixelBuffer: image), in: bounds, enabled: largeReadoutEnabled)
+        private func fittedCanvas(_ image: CVPixelBuffer, in bounds: CGRect, sample: LargeReadoutOverlay.Snapshot?) -> CIImage {
+            let scene = LargeReadoutOverlay.compose(CIImage(cvPixelBuffer: image), in: bounds, overlay: readoutOverlay, sample: sample)
             let canvas = scene.image
             // In navigation mode avoid a floating BMS card over turn instructions. Charge remains a selectable readout.
             guard !scene.hasMapWindow, let bmsOverlay else { return canvas }

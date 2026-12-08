@@ -24,14 +24,14 @@ final class CfmotoOutput {
                onConnectionFailed: @escaping () -> Void,
                onKeyEvent: @escaping (HandlebarKeyEvent) -> Void,
                onRawFrame: @escaping (String) -> Void = { _ in },
-               largeReadoutEnabled: Bool = false) {
+               readoutOverlay: LargeReadoutOverlay? = nil) {
         stop()
         let next = Session(queue: queue, localAddress: localAddress, targetAddress: targetAddress,
                            phone: phone, profile: profile,
                            onState: onState, onLog: onLog, requestKeyframe: requestKeyframe,
                            onLink: onLink, onMediaSize: onMediaSize, onConnectionFailed: onConnectionFailed,
                            onKeyEvent: onKeyEvent, onRawFrame: onRawFrame,
-                           largeReadoutEnabled: largeReadoutEnabled)
+                           readoutOverlay: readoutOverlay)
         sessionLock.lock()
         session = next
         sessionLock.unlock()
@@ -56,9 +56,21 @@ final class CfmotoOutput {
     }
 
     private final class Session: @unchecked Sendable {
+        private struct FrameLayout: Equatable {
+            let presentation: DashboardPresentation
+            let source: CGSize
+            let picture: CGRect?
+        }
+
+        private struct EncodedPicture {
+            let frame: H264EncodedFrame
+            let layout: FrameLayout
+            let sourceAge: TimeInterval
+        }
+
         let queue: DispatchQueue
         let profile: CfmotoProfile
-        let largeReadoutEnabled: Bool
+        let readoutOverlay: LargeReadoutOverlay?
         let onState: (String) -> Void
         let onLog: (String) -> Void
         let requestKeyframe: () -> Void
@@ -88,6 +100,7 @@ final class CfmotoOutput {
         private var parameters = VideoParameterSets(codec: .h264)
         private var waitingForIDR = true
         private var latest: CVPixelBuffer?
+        private var latestDecodedAt: TimeInterval = 0
         private lazy var compositor = AdaptiveCompositor()
         private var lastKeyframe = -Double.infinity
         private var lastCodecFailure = -Double.infinity
@@ -100,10 +113,10 @@ final class CfmotoOutput {
              onConnectionFailed: @escaping () -> Void,
              onKeyEvent: @escaping (HandlebarKeyEvent) -> Void,
              onRawFrame: @escaping (String) -> Void,
-             largeReadoutEnabled: Bool) {
+             readoutOverlay: LargeReadoutOverlay?) {
             self.queue = queue
             self.profile = profile
-            self.largeReadoutEnabled = largeReadoutEnabled
+            self.readoutOverlay = readoutOverlay
             self.encodeWidth = profile.pxcWidth
             self.encodeHeight = profile.pxcHeight
             self.bitrate = profile.bitrate
@@ -154,10 +167,14 @@ final class CfmotoOutput {
                     profile.saveNegotiatedDisplaySize(width: size.width, height: size.height)
                     onMediaSize(size.width, size.height)
                     report("仪表已连接，等待 CarPlay 画面…")
-                    var first = true
+                    var deliveredLayout: FrameLayout?
+                    var loggedLayout: FrameLayout?
+                    var lastLayoutLog = -Double.infinity
                     var nextFrame = ProcessInfo.processInfo.systemUptime
                     let emptyReplies = profile.pxcVariant.respondsToEveryPull
-                    let interval = 1 / Double(profile.discoversEasyConn ? min(profile.fps, size.fps) : profile.fps)
+                    let fps = profile.discoversEasyConn ? min(profile.fps, size.fps) : profile.fps
+                    let interval = 1 / Double(fps)
+                    let liveStatus = "正在投屏 · \(size.width)×\(size.height) · H.264"
                     while active {
                         try connection.checkHealth()
                         let ready = queue.sync { latest != nil }
@@ -187,30 +204,38 @@ final class CfmotoOutput {
                         }
                         nextFrame = ProcessInfo.processInfo.systemUptime + interval
                         guard active else { break }
-                        let result = queue.sync { () -> H264EncodedFrame? in
+                        var result = queue.sync { () -> EncodedPicture? in
                             guard active, let image = latest else { return nil }
-                            return encode(image, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: first)
+                            return encode(image, at: ProcessInfo.processInfo.systemUptime, after: deliveredLayout)
                         }
-                        guard let result else {
+                        if result == nil {
                             if emptyReplies { try connection.sendEmptyFrame(); continue }
-                            // 仪表已经拉帧，这里保留请求，等一帧可编码画面用关键帧补上。
-                            var recovered: H264EncodedFrame?
-                            for _ in 0..<20 where active && recovered == nil {
+                            // 仪表已拉帧：保留请求，等一帧可编码画面并用关键帧补上。
+                            for _ in 0..<20 where active && result == nil {
                                 Thread.sleep(forTimeInterval: 0.05)
-                                recovered = queue.sync {
+                                result = queue.sync {
                                     guard let image = latest else { return nil }
-                                    return encode(image, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: true)
+                                    return encode(image, at: ProcessInfo.processInfo.systemUptime,
+                                                  after: deliveredLayout, forceKeyframe: true)
                                 }
                             }
-                            guard let recovered else { throw TailingError.timeout("等待 H.264 编码画面") }
-                            guard try connection.sendH264(recovered.data, keyframe: recovered.isKeyframe) else { continue }
-                            first = false
-                            report("正在投屏 · \(profile.title) · H.264")
-                            continue
                         }
-                        guard try connection.sendH264(result.data, keyframe: result.isKeyframe) else { continue }
-                        first = false
-                        report("正在投屏 · \(profile.title) · H.264")
+                        guard let result else { throw TailingError.timeout("等待 H.264 编码画面") }
+                        guard try connection.sendH264(result.frame.data, keyframe: result.frame.isKeyframe) else { continue }
+                        let now = ProcessInfo.processInfo.systemUptime
+                        if loggedLayout != result.layout, now - lastLayoutLog >= 0.5 {
+                            loggedLayout = result.layout
+                            lastLayoutLog = now
+                            let source = result.layout.source
+                            let picture = result.layout.picture.map { rect in
+                                "\(Int(rect.width.rounded()))×\(Int(rect.height.rounded())) 偏移 \(Int(rect.minX.rounded())),\(Int(rect.minY.rounded()))"
+                            } ?? "无（全屏皮肤）"
+                            onLog("\(profile.label) 已发送 \(result.layout.presentation.logTitle)：" +
+                                  "源 \(Int(source.width))×\(Int(source.height)) → 仪表 \(size.width)×\(size.height)@\(fps)，视频区 \(picture)，" +
+                                  "关键帧=\(result.frame.isKeyframe)，源帧距解码 \(Int(result.sourceAge * 1000))ms")
+                        }
+                        deliveredLayout = result.layout
+                        report(liveStatus)
                     }
                 } catch {
                     if active {
@@ -286,7 +311,10 @@ final class CfmotoOutput {
                     return (decoded, decodeError)
                 }
                 if let error { throw error }
-                if let image { latest = image }
+                if let image {
+                    latest = image
+                    latestDecodedAt = ProcessInfo.processInfo.systemUptime
+                }
             } catch {
                 decoder?.invalidate()
                 decoder = nil
@@ -297,7 +325,8 @@ final class CfmotoOutput {
             }
         }
 
-        private func encode(_ image: CVPixelBuffer, at now: Double, forceKeyframe: Bool) -> H264EncodedFrame? {
+        private func encode(_ image: CVPixelBuffer, at now: Double, after deliveredLayout: FrameLayout?,
+                            forceKeyframe: Bool = false) -> EncodedPicture? {
             autoreleasepool {
                 do {
                     if encoder == nil {
@@ -311,16 +340,18 @@ final class CfmotoOutput {
                     }
                     guard let encoder else { return nil }
                     let stamp = CMTime(seconds: now, preferredTimescale: 1_000_000)
-                    try encoder.encode(try fittedImage(image), presentationTime: stamp,
-                                       forceKeyframe: forceKeyframe || lastKeyframe == -.infinity)
+                    let (buffer, layout) = try fittedImage(image)
+                    // A new presentation is sent with a refresh point, not just deltas of the old layout.
+                    try encoder.encode(buffer, presentationTime: stamp,
+                                       forceKeyframe: forceKeyframe || deliveredLayout != layout || lastKeyframe == -.infinity)
                     encoder.complete()
                     let result = lock.withLock {
                         defer { encoded = nil }
                         return encoded
                     }
-                    let frame = try result?.get()
-                    if frame?.isKeyframe == true { lastKeyframe = now }
-                    return frame
+                    guard let frame = try result?.get() else { return nil }
+                    if frame.isKeyframe { lastKeyframe = now }
+                    return EncodedPicture(frame: frame, layout: layout, sourceAge: max(0, now - latestDecodedAt))
                 } catch H264EncoderError.frameDropped {
                     return nil
                 } catch {
@@ -334,19 +365,24 @@ final class CfmotoOutput {
             }
         }
 
-        private func fittedImage(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
+        private func fittedImage(_ image: CVPixelBuffer) throws -> (CVPixelBuffer, FrameLayout) {
             let width = encodeWidth, height = encodeHeight
-            if !largeReadoutEnabled, CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
+            let sourceWidth = CVPixelBufferGetWidth(image), sourceHeight = CVPixelBufferGetHeight(image)
+            let source = CGSize(width: sourceWidth, height: sourceHeight)
+            let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+            let sample = readoutOverlay?.snapshot()
+            if sample?.model == nil, sourceWidth == width, sourceHeight == height {
+                return (image, FrameLayout(presentation: .off, source: source, picture: bounds))
+            }
             var buffer: CVPixelBuffer?
             let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
                                              [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
             guard status == kCVReturnSuccess, let buffer else {
                 throw ConfigurationError("无法分配\(profile.label)缩放画面（\(status)）")
             }
-            let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-            let canvas = LargeReadoutOverlay.compose(CIImage(cvPixelBuffer: image), in: bounds, enabled: largeReadoutEnabled).image
-            compositor.context.render(canvas, to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
-            return buffer
+            let scene = LargeReadoutOverlay.compose(CIImage(cvPixelBuffer: image), in: bounds, overlay: readoutOverlay, sample: sample)
+            compositor.context.render(scene.image, to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
+            return (buffer, FrameLayout(presentation: scene.presentation, source: source, picture: scene.picture))
         }
 
         private func logCodecFailure(_ stage: String, _ error: Error) {

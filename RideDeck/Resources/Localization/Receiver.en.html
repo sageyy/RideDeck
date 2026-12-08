@@ -899,6 +899,7 @@ document.addEventListener('visibilitychange',()=>{
  if(document.hidden)clearAudio();
  ensureAudioPlayback();
  if(document.hidden)clearFingers();
+ else refreshReadout();
  if(largeReadout)send({type:'readoutVisibility',visible:!document.hidden});
  if(!document.hidden&&useWebCodecs&&decoder){wcWaiting=true;askKey('Page returned to foreground')}
 });

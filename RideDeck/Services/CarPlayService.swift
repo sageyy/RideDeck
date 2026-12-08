@@ -17,6 +17,7 @@ final class CarPlayService {
     private let keepAlive = BackgroundKeepAlive()
     private let pathMonitor = NWPathMonitor(requiredInterfaceType: .wifi)
     private var receiver: NativeReceiver?
+    private var readoutOverlay: LargeReadoutOverlay?
     private var attempt: UUID?
     private var identity: AccessoryIdentity?
     private var configuration: ReceiverConfiguration?
@@ -80,6 +81,13 @@ final class CarPlayService {
             }
         }
         pathMonitor.start(queue: DispatchQueue(label: "RideDeck.CarPlay.wifi"))
+        NotificationCenter.default.addObserver(forName: .rideDeckDashboardPresentationChanged, object: nil, queue: .main) { [weak self] note in
+            guard let self, let overlay = self.readoutOverlay, note.object as? UUID == overlay.vehicleID else { return }
+            let presentation = self.outputSettings.liveDashboardPresentation()
+            guard overlay.select(presentation) else { return }
+            self.log("仪表显示切换：\(presentation.logTitle)（不重连）")
+            if self.mode == .browser { self.receiver?.refreshBrowserReadout() }
+        }
         NotificationCenter.default.addObserver(forName: .rideDeckSettingsChanged, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.isRunning else { return }
             if self.retryCount > 0, !self.settings.autoReconnectCarPlay {
@@ -270,7 +278,6 @@ final class CarPlayService {
             if mode == .cfmoto, outputSettings.projectionModel?.needsCarPlayAudio == true { config.audioEnabled = true }
             config.browserAudio = config.audioEnabled && route == 2 && mode == .browser
             config.sendLegacyWiFiConfiguration = mode == .browser && connectionMode == 0
-            config.largeReadoutEnabled = outputSettings.largeReadoutEnabled && connectionMode != 2
             mode.configure(&config, settings: outputSettings)
             if mode.instrument, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
                 let rotation: Int
@@ -299,7 +306,12 @@ final class CarPlayService {
             probe.start(configuration: config, identity: identity, expectsLocalControl: false)
             return
         }
-        LargeReadoutOverlay.setActive(config.largeReadoutEnabled, sidebarOnRight: config.rightHandDrive)
+        if outputSettings.supportsLargeReadout {
+            let presentation = outputSettings.liveDashboardPresentation()
+            readoutOverlay = LargeReadoutOverlay(vehicleID: outputSettings.vehicleID, presentation: presentation,
+                                                 sidebarOnRight: config.rightHandDrive)
+            log("仪表初始显示：\(presentation.logTitle)")
+        }
         let receiver = NativeReceiver()
         self.receiver = receiver
         bind(receiver, token: token)
@@ -329,7 +341,8 @@ final class CarPlayService {
         }
         if mode.instrument || mode == .carLife || mode == .carLink { setOutput("正在连接\(outputSettings.outputTitle(for: mode))…") }
         if mode == .airPlay { setOutput("正在准备 AirPlay 画面…") }
-        receiver.start(configuration: config, identity: identity, advertise: true, preferredViewer: primaryViewer)
+        receiver.start(configuration: config, identity: identity, advertise: true, preferredViewer: primaryViewer,
+                       readoutOverlay: readoutOverlay)
         if mode == .browser && connectionMode == 0 { browserControlDeadline = now + 12 }
         if skippedLocalVideo && mode != .airPlay { receiver.reduceBackgroundLoad() }
         setNightMode(from: outputSettings.carPlayAppearance)
@@ -473,8 +486,8 @@ final class CarPlayService {
         wifi.setInstrumentNetwork(nil)
         adaptationWork?.cancel(); adaptationWork = nil
         probe.stop(); bluetooth.stop(); controlBrowser.stop()
+        readoutOverlay?.select(.off); readoutOverlay = nil
         receiver?.stop(); receiver = nil
-        LargeReadoutOverlay.setActive(false)
         airPlayItem = nil; airPlayRoute = nil; airPlayPlayer?.pause(); airPlayPlayer = nil
         pictureInPicture?.stop(); surface?.reset()
         liveNetwork = nil; candidate = nil; networkLostAt = nil

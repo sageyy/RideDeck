@@ -472,16 +472,19 @@ final class SettingsBadgeLabel: UILabel {
 final class DashboardSkinTile: UIView {
     let skin: DashboardSkin
     private let imageView = UIImageView()
+    private let thumbnailButton = UIButton(type: .custom)
     private let chooseButton = UIButton(type: .system)
     private var lastConfiguration: DashboardSkinConfiguration?
     private var lastUnits: RideUnitSystem?
 
     var isChosen = false {
-        didSet {
-            layer.borderWidth = isChosen ? 2 : 0
-            chooseButton.setImage(UIImage(systemName: isChosen ? "checkmark.circle.fill" : "circle"), for: .normal)
-            chooseButton.accessibilityTraits = isChosen ? [.button, .selected] : .button
-        }
+        didSet { updateSelection() }
+    }
+
+    private func updateSelection() {
+        layer.borderWidth = isChosen ? 2 : 0
+        chooseButton.setImage(UIImage(systemName: isChosen ? "checkmark.circle.fill" : "circle"), for: .normal)
+        chooseButton.accessibilityTraits = isChosen ? [.button, .selected] : .button
     }
 
     init(skin: DashboardSkin, onSelect: @escaping () -> Void, onPreview: @escaping () -> Void,
@@ -514,6 +517,10 @@ final class DashboardSkinTile: UIView {
         chooseButton.tintColor = .label
         chooseButton.accessibilityHint = CWL("使用这款皮肤")
         chooseButton.addAction(UIAction { _ in onSelect() }, for: .touchUpInside)
+        // Same action as the title; expose just the title action to VoiceOver.
+        thumbnailButton.isAccessibilityElement = false
+        thumbnailButton.translatesAutoresizingMaskIntoConstraints = false
+        thumbnailButton.addAction(UIAction { _ in onSelect() }, for: .touchUpInside)
         chooseButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         let actions = UIStackView(arrangedSubviews: [
             Self.action(CWL("预览"), skin: skin, run: onPreview),
@@ -523,8 +530,12 @@ final class DashboardSkinTile: UIView {
         let controls = UIStackView(arrangedSubviews: [chooseButton, actions])
         controls.axis = .vertical
         controls.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(imageView); addSubview(badge); addSubview(controls)
+        addSubview(imageView); addSubview(badge); addSubview(thumbnailButton); addSubview(controls)
         NSLayoutConstraint.activate([
+            thumbnailButton.topAnchor.constraint(equalTo: imageView.topAnchor),
+            thumbnailButton.leadingAnchor.constraint(equalTo: imageView.leadingAnchor),
+            thumbnailButton.trailingAnchor.constraint(equalTo: imageView.trailingAnchor),
+            thumbnailButton.bottomAnchor.constraint(equalTo: imageView.bottomAnchor),
             imageView.topAnchor.constraint(equalTo: topAnchor),
             imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
             imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -536,7 +547,7 @@ final class DashboardSkinTile: UIView {
             controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             controls.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
         ])
-        isChosen = false
+        updateSelection()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
@@ -590,11 +601,12 @@ final class DashboardSkinPickerView: UIView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    func markSelected(_ skin: DashboardSkin) {
+        for tile in tiles where tile.isChosen != (tile.skin == skin) { tile.isChosen = tile.skin == skin }
+    }
+
     func update(settings: VehicleOutputSettings, units: RideUnitSystem) {
-        let selected = settings.dashboardSkin
-        for tile in tiles {
-            tile.isChosen = tile.skin == selected
-            tile.updatePreview(settings.dashboardConfiguration(for: tile.skin), units: units)
-        }
+        markSelected(settings.dashboardSkin)
+        for tile in tiles { tile.updatePreview(settings.dashboardConfiguration(for: tile.skin), units: units) }
     }
 }

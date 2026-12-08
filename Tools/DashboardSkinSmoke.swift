@@ -65,21 +65,35 @@ struct DashboardSkinSmoke {
         let mapFit = DashboardMapLayout.aspectFit(left.size, in: DashboardMapLayout.coreImageViewport(in: wideFrame))
         precondition(mapFit.height / wideFrame.height > 0.77 && mapFit.width > 550,
                      "宽屏地图应明显大于原来宽 55% 的缩小窗口")
-        // Real work only when a frame/viewer asks; no catch-up queue after a stop or stalled UI.
+        // With the overlay off, even a stale/mismatched source canvas fits wholly inside the negotiated screen.
+        let negotiated = CGRect(x: 0, y: 0, width: 800, height: 386)
+        for size in [CGSize(width: 1024, height: 516), CGSize(width: 1920, height: 540), CGSize(width: 480, height: 720)] {
+            let raw = DashboardMapLayout.aspectFit(size, in: negotiated)
+            precondition(negotiated.insetBy(dx: -0.001, dy: -0.001).contains(raw))
+            precondition(abs(raw.midX - negotiated.midX) < 0.001 && abs(raw.midY - negotiated.midY) < 0.001)
+        }
+        // A session started with the presentation off must never enqueue telemetry work.
         var gate = DashboardRefreshGate()
         precondition(gate.request(at: 0) == nil)
-        gate.reset(active: true)
+        precondition(gate.select(.skin(navigation)))
         let first = gate.request(at: 10)!
         precondition(gate.request(at: 12) == nil, "只允许一个未完成的采样请求")
         precondition(gate.complete(first))
-        let next = gate.request(at: 12)!
-        precondition(gate.complete(next) && gate.request(at: 12.249) == nil)
-        let late = gate.request(at: 12.25)!
-        gate.reset(active: false)
+        let old = gate.request(at: 12)!
+        precondition(gate.select(.panels), "投屏中可切换显示方式")
+        let panels = gate.request(at: 12.1)!
+        precondition(!gate.complete(old), "切换前的采样不能覆盖新显示方式")
+        precondition(!gate.select(.panels), "重复点同一项不重启采样")
+        precondition(gate.complete(panels) && gate.request(at: 12.24) == nil)
+        let late = gate.request(at: 12.36)!
+        precondition(gate.select(.off))
         precondition(!gate.complete(late) && gate.request(at: 30) == nil)
-        gate.reset(active: true)
+        precondition(gate.select(.skin(navigation)), "从关闭重新开启无需创建新会话")
         let fresh = gate.request(at: 30)!
-        precondition(!gate.complete(late) && gate.complete(fresh), "旧会话的采样不能刷新新会话缓存")
-        print("虚拟仪表设置隔离、地图窗口与按需刷新测试通过")
+        precondition(!gate.complete(late) && gate.complete(fresh))
+        navigation.mapFraming = .hide14
+        precondition(gate.select(.skin(navigation)), "在线修改地图窗口也清除旧采样")
+        precondition(gate.request(at: 30) != nil)
+        print("虚拟仪表设置隔离、地图窗口、在线切换与按需刷新测试通过")
     }
 }

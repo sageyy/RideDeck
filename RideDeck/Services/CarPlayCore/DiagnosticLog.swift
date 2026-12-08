@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#endif
 #if canImport(Darwin)
 import Darwin
 #endif
@@ -62,6 +64,11 @@ final class DiagnosticLogStore {
     private let crashesURL: URL
     private var handle: FileHandle?
     private var memoryLogCounter = 0
+    private var pendingLines: [Data] = []
+    private var writeError: String?
+    private var nextOpenAttempt: TimeInterval = 0
+    private static let pendingLineLimit = 32
+    private static let pendingLineBytes = 2 * 1024
     /// Keep the on-disk session log bounded. Export already tail-truncates, so trimming the
     /// oldest bytes loses nothing that would be shown to the user.
     private var writtenBytesSinceTrim = 0
@@ -69,10 +76,10 @@ final class DiagnosticLogStore {
     private static let maxLogBytes = 2 * 1024 * 1024
     private static let keptLogBytes = 1 * 1024 * 1024
 
-    private init() {
+    init(directory: URL? = nil) {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.temporaryDirectory
-        rootURL = base.appendingPathComponent("CarWithin", isDirectory: true)
+        rootURL = directory ?? base.appendingPathComponent("CarWithin", isDirectory: true)
             .appendingPathComponent("Logs", isDirectory: true)
         currentURL = rootURL.appendingPathComponent("current.log")
         previousURL = rootURL.appendingPathComponent("previous.log")
@@ -92,8 +99,7 @@ final class DiagnosticLogStore {
             try? fileManager.removeItem(at: previousURL)
             try? fileManager.moveItem(at: currentURL, to: previousURL)
         }
-        fileManager.createFile(atPath: currentURL.path, contents: nil)
-        handle = try? FileHandle(forWritingTo: currentURL)
+        resetWriteStateLocked()
         writeLocked("[session] \(sessionHeader())")
         writeLocked(String(format: "[log] 单文件上限 %.0f MB，超出后保留最近 %.0f MB；崩溃报告最多 20 份",
                            Double(Self.maxLogBytes) / 1024 / 1024,
@@ -134,6 +140,7 @@ final class DiagnosticLogStore {
 
     func flush() {
         lock.lock()
+        if !pendingLines.isEmpty { persistLocked(Data(), retryNow: true) }
         try? handle?.synchronize()
         lock.unlock()
     }
@@ -158,13 +165,18 @@ final class DiagnosticLogStore {
         let model = withUnsafeBytes(of: &system.machine) {
             String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
         }
-        return "[CarWithin] version=\(version) build=\(build) device=\(model) iOS=\(UIDevice.current.systemVersion) time=\(timestamp())"
+        #if canImport(UIKit)
+        let system = "iOS=\(UIDevice.current.systemVersion)"
+        #else
+        let system = "OS=\(ProcessInfo.processInfo.operatingSystemVersionString)"
+        #endif
+        return "[CarWithin] version=\(version) build=\(build) device=\(model) \(system) time=\(timestamp())"
     }
 
     func currentLogText(limit: Int = 0) -> String {
         lock.lock()
         defer { lock.unlock() }
-        let text = readTextLocked(currentURL)
+        let text = currentTextLocked()
         return limit > 0 ? tail(text, limit: limit) : text
     }
 
@@ -203,7 +215,7 @@ final class DiagnosticLogStore {
         try? handle?.synchronize()
         var text = "==== CarWithin Diagnostics ====\n"
         text += "\(sessionHeader())\n\n"
-        text += "==== Current session log ====\n\(tail(readTextLocked(currentURL), limit: 30_000))\n\n"
+        text += "==== Current session log ====\n\(tail(currentTextLocked(), limit: 30_000))\n\n"
         text += "==== Previous session log ====\n\(tail(readTextLocked(previousURL), limit: 30_000))\n\n"
         for url in crashReportURLsLocked() {
             text += "==== Crash report: \(url.lastPathComponent) ====\n\(tail(readTextLocked(url), limit: 20_000))\n\n"
@@ -211,10 +223,16 @@ final class DiagnosticLogStore {
         return text
     }
 
-    func exportableReportURL() -> URL {
+    func exportableReportURL(text: String) -> URL? {
         let url = crashesURL.appendingPathComponent("CarWithin-diagnostics.txt")
-        try? exportableText().write(to: url, atomically: true, encoding: .utf8)
-        return url
+        do {
+            try fileManager.createDirectory(at: crashesURL, withIntermediateDirectories: true)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch {
+            // The share sheet can still send the text, including any in-memory entries.
+            return nil
+        }
     }
 
     func clearLogs() {
@@ -224,8 +242,7 @@ final class DiagnosticLogStore {
             try? fileManager.removeItem(at: url)
         }
         clearCrashReportsLocked()
-        fileManager.createFile(atPath: currentURL.path, contents: nil)
-        handle = try? FileHandle(forWritingTo: currentURL)
+        resetWriteStateLocked()
         writeLocked("[session] \(sessionHeader())")
         lock.unlock()
     }
@@ -253,15 +270,65 @@ final class DiagnosticLogStore {
         return formatter.string(from: Date())
     }
 
-    private func writeLocked(_ line: String) {
-        guard let handle else { return }
-        let data = Data((line + "\n").utf8)
-        handle.seekToEndOfFile()
-        handle.write(data)
-        writtenBytesSinceTrim += data.count
-        guard writtenBytesSinceTrim >= Self.trimCheckBytes else { return }
+    private func resetWriteStateLocked() {
+        pendingLines.removeAll()
+        writeError = nil
+        nextOpenAttempt = 0
         writtenBytesSinceTrim = 0
-        trimLogIfNeededLocked()
+        memoryLogCounter = 0
+    }
+
+    private func writeLocked(_ line: String) {
+        persistLocked(Data((line + "\n").utf8))
+    }
+
+    private func persistLocked(_ data: Data, retryNow: Bool = false) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard handle != nil || retryNow || now >= nextOpenAttempt else { rememberLocked(data); return }
+        do {
+            if handle == nil {
+                try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+                if !fileManager.fileExists(atPath: currentURL.path) { try Data().write(to: currentURL) }
+                let writer = try FileHandle(forWritingTo: currentURL)
+                _ = try writer.seekToEnd()
+                handle = writer
+            }
+            guard let handle else { return }
+            var payload = data
+            if !pendingLines.isEmpty {
+                payload = pendingLines.reduce(into: Data()) { $0.append($1) }
+                payload.append(data)
+            }
+            try handle.write(contentsOf: payload)
+            pendingLines.removeAll(keepingCapacity: true)
+            writeError = nil
+            writtenBytesSinceTrim += payload.count
+            guard writtenBytesSinceTrim >= Self.trimCheckBytes else { return }
+            writtenBytesSinceTrim = 0
+            trimLogIfNeededLocked()
+        } catch {
+            closeHandleLocked()
+            writeError = error.localizedDescription
+            nextOpenAttempt = now + 5
+            rememberLocked(data)
+        }
+    }
+
+    /// File protection or a transient I/O failure must not make the diagnostics empty.
+    private func rememberLocked(_ data: Data) {
+        guard !data.isEmpty else { return }
+        if pendingLines.count >= Self.pendingLineLimit { pendingLines.removeFirst() }
+        let line = data.count > Self.pendingLineBytes
+            ? Data((String(decoding: data.prefix(Self.pendingLineBytes - 4), as: UTF8.self) + "…\n").utf8)
+            : data
+        pendingLines.append(line)
+    }
+
+    private func currentTextLocked() -> String {
+        var text = readTextLocked(currentURL)
+        for line in pendingLines { text += String(decoding: line, as: UTF8.self) }
+        if let writeError { text += "[log] 磁盘日志暂不可写，最新内容已暂存于内存：\(writeError)\n" }
+        return text
     }
 
     /// 磁盘日志超过 2MB 时按 UTF-8 字节保留尾部 1MB，避免长时间运行或高频日志导致文件无限增长。
@@ -277,19 +344,18 @@ final class DiagnosticLogStore {
         var payload = Data("[session] 日志已自动裁剪（保留最近内容）\n".utf8)
         payload.append(contentsOf: kept)
         closeHandleLocked()
-        try? payload.write(to: currentURL)
-        handle = try? FileHandle(forWritingTo: currentURL)
+        try? payload.write(to: currentURL, options: .atomic)
     }
 
     private func closeHandleLocked() {
         try? handle?.synchronize()
-        handle?.closeFile()
+        try? handle?.close()
         handle = nil
     }
 
     private func readTextLocked(_ url: URL) -> String {
-        guard fileManager.fileExists(atPath: url.path) else { return "" }
-        return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        guard let data = try? Data(contentsOf: url) else { return "" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     private func crashReportURLsLocked() -> [URL] {

@@ -29,6 +29,11 @@ jobs:
           /tmp/ridedeck-identity-smoke
           python3 -m unittest discover -s Tools -p 'test_*.py'
 
+      - name: 测试诊断日志暂存、恢复与大小上限
+        run: |
+          xcrun swiftc RideDeck/Services/CarPlayCore/DiagnosticLog.swift Tools/DiagnosticLogSmoke.swift -o /tmp/ridedeck-log-smoke
+          /tmp/ridedeck-log-smoke
+
       - name: 测试 CarPlay 网络、仪表状态与重试策略
         run: |
           xcrun swiftc RideDeck/Services/CarPlayNetwork.swift Tools/CarPlayNetworkSmoke.swift -o /tmp/ridedeck-carplay-smoke

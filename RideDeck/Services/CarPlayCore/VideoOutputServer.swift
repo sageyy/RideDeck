@@ -116,7 +116,7 @@ final class VideoOutputServer {
     private var browserAudio = false
     private var hls: CarPlayHLS?
     private var hlsKeyframeTimer: DispatchSourceTimer?
-    private var largeReadoutEnabled = false
+    private var readoutOverlay: LargeReadoutOverlay?
     private var largeReadoutTimer: DispatchSourceTimer?
     #if DEBUG
     private var airPlayRequestDiagnostics = Set<String>()
@@ -129,12 +129,12 @@ final class VideoOutputServer {
     func start(port: UInt16, securePort: UInt16? = nil, width: Int, height: Int, fps: Int,
                performance: BrowserPerformance = .auto, showTouches: Bool = false, preferredViewer: UUID? = nil,
                browserAudio: Bool = false, airPlayStreamID: UUID? = nil, airPlayAddress: String? = nil,
-               largeReadoutEnabled: Bool = false) {
+               readoutOverlay: LargeReadoutOverlay? = nil) {
         queue.async { [weak self] in
             self?.performance = performance; self?.showTouches = showTouches
             self?.startOnQueue(port: port, securePort: securePort, width: width, height: height, fps: fps,
                                preferredViewer: preferredViewer, browserAudio: browserAudio, airPlayStreamID: airPlayStreamID,
-                               airPlayAddress: airPlayAddress, largeReadoutEnabled: largeReadoutEnabled)
+                               airPlayAddress: airPlayAddress, readoutOverlay: readoutOverlay)
         }
     }
 
@@ -204,10 +204,10 @@ final class VideoOutputServer {
 
     private func startOnQueue(port: UInt16, securePort: UInt16?, width: Int, height: Int, fps: Int, preferredViewer: UUID?,
                               browserAudio: Bool, airPlayStreamID: UUID?, airPlayAddress: String?,
-                              largeReadoutEnabled: Bool) {
+                              readoutOverlay: LargeReadoutOverlay?) {
         stopOnQueue()
         self.browserAudio = browserAudio
-        self.largeReadoutEnabled = largeReadoutEnabled
+        self.readoutOverlay = readoutOverlay
         if let airPlayStreamID, let airPlayAddress {
             hls = CarPlayHLS(id: airPlayStreamID, origin: "http://\(airPlayAddress):\(port)")
             // A static CarPlay screen may stop emitting frames. Requests must not depend
@@ -427,7 +427,7 @@ final class VideoOutputServer {
         sendJSON(["type": "hello", "page": BrowserReceiverPage.version, "securePort": Int(securePort ?? 0),
                   "controls": CarPlayControl.allCases.map(\.rawValue),
                   "perf": performance.rawValue, "showTouches": showTouches, "audio": browserAudio,
-                  "largeReadout": largeReadoutEnabled], to: client)
+                  "largeReadout": readoutOverlay != nil], to: client)
         report(CWL("{1} 已连接浏览器{2}（共 {3} 台）", [String(describing: client.peer), String(describing: client.secure ? "（HTTPS）" : ""), String(describing: viewerCount)]))
     }
 
@@ -811,7 +811,7 @@ final class VideoOutputServer {
     private func stopOnQueue() {
         hlsKeyframeTimer?.cancel(); hlsKeyframeTimer = nil
         largeReadoutTimer?.cancel(); largeReadoutTimer = nil
-        largeReadoutEnabled = false
+        readoutOverlay = nil
         generation = UUID(); listener?.cancel(); listener = nil
         secureListener?.cancel(); secureListener = nil; securePort = nil
         httpsRoot = nil; hls = nil; browserAudio = false
@@ -827,9 +827,24 @@ final class VideoOutputServer {
         parameters = VideoParameterSets(codec: .h264); format = nil; decoderRecord = nil; gop.removeAll(); gopBytes = 0
     }
 
+    /// The handshake advertises support even if the current presentation is off.
+    func refreshReadout() {
+        queue.async { [weak self] in
+            guard let self, let overlay = self.readoutOverlay else { return }
+            self.updateLargeReadoutTimer()
+            if overlay.isEnabled {
+                self.broadcastLargeReadout()
+            } else {
+                for client in self.clients.values where client.mode == .webSocket && client.browserReady {
+                    self.sendJSON(LargeReadout.emptyMessage, to: client)
+                }
+            }
+        }
+    }
+
     /// Text only, on the existing WebSocket, and only with a visible receiver.
     private func updateLargeReadoutTimer() {
-        let hasViewer = largeReadoutEnabled && clients.values.contains { $0.mode == .webSocket && $0.browserReady && $0.readoutVisible }
+        let hasViewer = readoutOverlay?.isEnabled == true && clients.values.contains { $0.mode == .webSocket && $0.browserReady && $0.readoutVisible }
         guard hasViewer else {
             largeReadoutTimer?.cancel(); largeReadoutTimer = nil
             return
@@ -843,13 +858,14 @@ final class VideoOutputServer {
     }
 
     private func sendReadout(to client: Client) {
-        guard largeReadoutEnabled, client.readoutVisible, let message = LargeReadoutOverlay.browserMessage() else { return }
-        sendJSON(message, to: client)
+        guard client.readoutVisible, let overlay = readoutOverlay else { return }
+        let message: [String: Any]? = overlay.isEnabled ? overlay.browserMessage() : LargeReadout.emptyMessage
+        if let message { sendJSON(message, to: client) }
     }
 
     private func broadcastLargeReadout() {
         let viewers = clients.values.filter { $0.mode == .webSocket && $0.browserReady && $0.readoutVisible }
-        guard largeReadoutEnabled, !viewers.isEmpty, let message = LargeReadoutOverlay.browserMessage() else { return }
+        guard !viewers.isEmpty, let message = readoutOverlay?.browserMessage() else { return }
         for client in viewers { sendJSON(message, to: client) }
     }
 

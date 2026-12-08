@@ -23,8 +23,12 @@ enum TelemetryDisplayMode: Int, CaseIterable {
     }
 }
 
-/// Type-safe settings for one vehicle. A running CarPlay session takes a frozen copy so
-/// editing preferences (even on the same vehicle) cannot change its reconnect target.
+extension Notification.Name {
+    static let rideDeckDashboardPresentationChanged = Notification.Name("RideDeckDashboardPresentationChanged")
+}
+
+/// Freeze the transport settings (including the reconnect target) for a running session.
+/// Dashboard presentation can instead be read live for that same vehicle.
 final class VehicleOutputSettings {
     private enum Key {
         static let rightHandDrive = "ridedeck.settings.rightHandDrive"
@@ -66,10 +70,14 @@ final class VehicleOutputSettings {
     private func integer(forKey key: String, fallback: Int = 0) -> Int { object(forKey: key) as? Int ?? fallback }
     private func bool(forKey key: String, fallback: Bool = false) -> Bool { object(forKey: key) as? Bool ?? fallback }
 
-    private func set(_ value: Any?, _ key: String) {
+    private func set(_ value: Any?, _ key: String, changesPresentation: Bool = false) {
         guard frozen == nil else { return }
         preferences.set(value, forKey: key, vehicleID: vehicleID)
-        NotificationCenter.default.post(name: .rideDeckSettingsChanged, object: key)
+        if changesPresentation {
+            NotificationCenter.default.post(name: .rideDeckDashboardPresentationChanged, object: vehicleID)
+        } else {
+            NotificationCenter.default.post(name: .rideDeckSettingsChanged, object: key)
+        }
     }
 
     var rightHandDrive: Bool {
@@ -169,12 +177,12 @@ final class VehicleOutputSettings {
             }
             return bool(forKey: Key.largeReadout) ? .panels : .off
         }
-        set { set(newValue.rawValue, Key.telemetryDisplay) }
+        set { set(newValue.rawValue, Key.telemetryDisplay, changesPresentation: true) }
     }
 
     var dashboardSkin: DashboardSkin {
         get { DashboardSkin(rawValue: string(forKey: Key.dashboardSkin) ?? "") ?? .neon }
-        set { set(newValue.rawValue, Key.dashboardSkin) }
+        set { set(newValue.rawValue, Key.dashboardSkin, changesPresentation: true) }
     }
 
     func dashboardConfiguration(for skin: DashboardSkin) -> DashboardSkinConfiguration {
@@ -183,13 +191,16 @@ final class VehicleOutputSettings {
 
     func setDashboardConfiguration(_ configuration: DashboardSkinConfiguration) {
         let overrides = configuration.overrides
-        set(overrides.isEmpty ? nil : overrides, configuration.skin.configurationKey)
+        set(overrides.isEmpty ? nil : overrides, configuration.skin.configurationKey, changesPresentation: true)
     }
 
-    /// 兼容旧开关 API：开启即叠加遥测面板，关闭即不显示。
-    var largeReadoutEnabled: Bool {
-        get { supportsLargeReadout && telemetryDisplayMode != .off }
-        set { telemetryDisplayMode = newValue ? .panels : .off }
+    func liveDashboardPresentation() -> DashboardPresentation {
+        let live = frozen == nil ? self : VehicleOutputSettings(vehicle: vehicle, preferences: preferences)
+        switch live.telemetryDisplayMode {
+        case .off: return .off
+        case .panels: return .panels
+        case .dashboard: return .skin(live.dashboardConfiguration(for: live.dashboardSkin))
+        }
     }
 
     func outputTitle(for mode: DashboardOutput) -> String {
