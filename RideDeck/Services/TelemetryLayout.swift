@@ -459,7 +459,7 @@ enum TelemetryPanelRenderer {
             let paragraph = NSMutableParagraphStyle()
             paragraph.alignment = alignment
             (text as NSString).draw(in: CGRect(x: left, y: point.y - fitted.lineHeight / 2,
-                                               width: edge, height: fitted.lineHeight), attributes: [
+                                               width: edge, height: fitted.lineHeight), withAttributes: [
                 .font: fitted, .foregroundColor: digits, .shadow: shadow, .paragraphStyle: paragraph,
             ])
         }
