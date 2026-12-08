@@ -68,7 +68,13 @@ jobs:
           fi
 
       - name: 运行虚拟仪表皮肤与导航测试
-        run: /tmp/ridedeck-dashboard-smoke
+        run: |
+          log=$(mktemp)
+          if ! /tmp/ridedeck-dashboard-smoke 2>"$log"; then
+            tail -n 25 "$log"
+            echo "::error::$(tail -n 3 "$log" | tr '\n' '|' | sed 's/::/:/g')"
+            exit 1
+          fi
 
       - name: 测试浏览器导航窗口、适配与触点
         run: |
