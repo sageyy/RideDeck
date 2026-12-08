@@ -13,6 +13,14 @@ final class NinebotOutput {
 
     enum Mode {
         case fiveInch, sevenInch, fourThreeInch
+
+        var canvasSize: CGSize {
+            switch self {
+            case .fourThreeInch: return CGSize(width: NinebotOutput.fourThreeFormat.width, height: NinebotOutput.fourThreeFormat.height)
+            case .fiveInch: return CGSize(width: NinebotOutput.width, height: NinebotOutput.height)
+            case .sevenInch: return CGSize(width: NinebotOutput.sevenInchFormat.width, height: NinebotOutput.sevenInchFormat.height)
+            }
+        }
     }
 
     private let queue = DispatchQueue(label: "CarWithin.ninebot", qos: .userInitiated)

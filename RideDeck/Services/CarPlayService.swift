@@ -21,6 +21,7 @@ final class CarPlayService {
     private var attempt: UUID?
     private var identity: AccessoryIdentity?
     private var configuration: ReceiverConfiguration?
+    private var instrumentVideoSize: CGSize?
     private var surface: H264Surface?
     private var pictureInPicture: CarPlayPictureInPicture?
     private var airPlayPlayer: AVPlayer?
@@ -428,6 +429,7 @@ final class CarPlayService {
         }
         receiver.onCfmotoMediaSize = { [weak self] width, height in
             guard let self, self.attempt == token else { return }
+            self.instrumentVideoSize = CGSize(width: width, height: height)
             self.setOutput("仪表已连接，协商尺寸 \(width)×\(height)")
             self.scheduleAdaptation()
         }
@@ -491,7 +493,7 @@ final class CarPlayService {
         airPlayItem = nil; airPlayRoute = nil; airPlayPlayer?.pause(); airPlayPlayer = nil
         pictureInPicture?.stop(); surface?.reset()
         liveNetwork = nil; candidate = nil; networkLostAt = nil
-        firstFrameDeadline = nil; browserControlDeadline = nil; configuration = nil
+        firstFrameDeadline = nil; browserControlDeadline = nil; configuration = nil; instrumentVideoSize = nil
         skippedLocalVideo = false
         HandlebarKeyService.shared.setCarPlayActive(false)
         setOutput("未启动")
@@ -524,15 +526,21 @@ final class CarPlayService {
         NotificationCenter.default.post(name: .carPlayStatusChanged, object: nil)
     }
 
-    private func displayPlan(for screen: CarScreen?) -> (width: Int, height: Int, fps: Int, codec: VideoCodec) {
-        let base = automaticDisplayPlan(for: screen)
+    private func displayPlan(for screen: CarScreen?, using settings: VehicleOutputSettings? = nil)
+        -> (width: Int, height: Int, fps: Int, codec: VideoCodec) {
+        let outputSettings = settings ?? self.outputSettings
+        let mode = outputSettings.effectiveOutput
+        let base = automaticDisplayPlan(for: screen, using: outputSettings,
+                                        lightMode: settings == nil && browserLightMode)
         guard mode.supportsProjectionLayout else { return base }
         let canvas = outputSettings.projectionLayout.canvas(width: base.width, height: base.height,
                                                             maxSide: mode.instrument || mode == .browser ? 3840 : 1920)
         return (canvas.width, canvas.height, base.fps, base.codec)
     }
 
-    private func automaticDisplayPlan(for screen: CarScreen?) -> (width: Int, height: Int, fps: Int, codec: VideoCodec) {
+    private func automaticDisplayPlan(for screen: CarScreen?, using outputSettings: VehicleOutputSettings,
+                                      lightMode: Bool) -> (width: Int, height: Int, fps: Int, codec: VideoCodec) {
+        let mode = outputSettings.effectiveOutput
         let cap = outputSettings.resolution
         if mode.pxc {
             let profile = outputSettings.pxcProfile(for: mode)
@@ -558,12 +566,12 @@ final class CarPlayService {
         let ratio = ReceiverConfiguration.aspectRatios[safe: outputSettings.aspectRatioIndex] ?? ReceiverConfiguration.aspectRatios[0]
         let target = follows ? screen : nil
         let widthLimit = mode == .browser ? 3840 : 1920, heightLimit = mode == .browser ? 3840 : 1080
-        let area = browserLightMode ? min(cap.width * cap.height, 800 * 480) : cap.width * cap.height
+        let area = lightMode ? min(cap.width * cap.height, 800 * 480) : cap.width * cap.height
         let fixedRatio = target.map { ReceiverConfiguration.AspectRatio(width: $0.width, height: $0.height) } ?? ratio
         let budget = target.map { min(area, $0.width * $0.height) } ?? area
         let size = ReceiverConfiguration.fixedDisplaySize(area: budget, ratio: fixedRatio, maxWidth: widthLimit, maxHeight: heightLimit)
-        let fps = mode == .browser && !browserLightMode && (target?.refreshHz ?? 60) >= 45 ? 60 : 30
-        return (size.0, size.1, fps, follows && !browserLightMode && target?.supportsH265 == true ? .h265 : .h264)
+        let fps = mode == .browser && !lightMode && (target?.refreshHz ?? 60) >= 45 ? 60 : 30
+        return (size.0, size.1, fps, follows && !lightMode && target?.supportsH265 == true ? .h265 : .h264)
     }
 
     private func scheduleAdaptation() {
@@ -588,6 +596,43 @@ final class CarPlayService {
         log(reason); endAttempt()
         setStatus(false, "\(reason)，正在重连…")
         enqueueRetry(after: 1.5)
+    }
+
+    /// The editor uses the final overlay canvas, not a hard-coded 16:9
+    /// approximation or a different vehicle's currently running session.
+    func layoutPreview(for settings: VehicleOutputSettings)
+        -> (size: CGSize, sourceSize: CGSize, videoInsets: UIEdgeInsets, rightHandDrive: Bool, liveView: UIView?) {
+        let selectedOutput = settings.effectiveOutput
+        let sameSession = receiver != nil && activeOutputSettings?.vehicleID == settings.vehicleID
+            && mode == selectedOutput
+        let effectiveSettings = sameSession ? outputSettings : settings
+        let sourceSize: CGSize
+        if sameSession, let config = configuration {
+            sourceSize = CGSize(width: config.width, height: config.height)
+        } else {
+            let plan = displayPlan(for: CarScreenStore.preferred(vehicleID: settings.vehicleID), using: settings)
+            sourceSize = CGSize(width: plan.width, height: plan.height)
+        }
+        let size: CGSize
+        var videoInsets = UIEdgeInsets.zero
+        if selectedOutput.pxc {
+            let profile = effectiveSettings.pxcProfile(for: selectedOutput)
+            let fallback = profile.negotiatedDisplaySize() ?? profile.defaultEncodingSize
+            size = (sameSession ? instrumentVideoSize : nil) ?? CGSize(width: fallback.width, height: fallback.height)
+        } else if let ninebot = selectedOutput.ninebot {
+            size = ninebot.canvasSize
+        } else if selectedOutput == .tailing {
+            size = TailingOutput.canvasSize
+        } else if selectedOutput == .motorcycle, effectiveSettings.projectionModel?.motorcycle?.transport == .kove24 {
+            let profile = Kove800XProfile.touring
+            size = CGSize(width: profile.width, height: profile.height)
+            videoInsets = UIEdgeInsets(top: CGFloat(profile.topPadding), left: 0,
+                                       bottom: CGFloat(profile.bottomPadding), right: 0)
+        } else {
+            size = sourceSize
+        }
+        let live = sameSession && isConnected && pictureInPicture?.canKeepSessionInBackground != true ? surface : nil
+        return (size, sourceSize, videoInsets, effectiveSettings.rightHandDrive, live)
     }
 
     var displayDescription: String {

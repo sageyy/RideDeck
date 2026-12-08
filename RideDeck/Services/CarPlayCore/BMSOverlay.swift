@@ -111,11 +111,12 @@ struct LargeReadout {
     let readout: TelemetryReadout
     let layout: TelemetryLayout
     let signature: Signature
+    let gravity: GravityDialReading?
 
     var browserMessage: [String: Any] {
         switch signature {
         case .dashboard(let model): return model.browserMessage
-        case .panels: return ["type": "readout", "panels": readout.browserPanels(layout: layout)]
+        case .panels: return ["type": "readout", "panels": readout.browserPanels(layout: layout, gravity: gravity)]
         }
     }
 
@@ -134,6 +135,7 @@ final class LargeReadoutOverlay: @unchecked Sendable {
         let time: TimeInterval
         let model: LargeReadout?
         let presentation: DashboardPresentation
+        let gravityMotion: GravityDialMotion?
     }
 
     struct Scene {
@@ -198,8 +200,16 @@ final class LargeReadoutOverlay: @unchecked Sendable {
                 let model = self.collect(presentation)
                 self.lock.withLock {
                     guard self.refresh.complete(epoch) else { return }
-                    self.latest = Snapshot(epoch: epoch, time: ProcessInfo.processInfo.systemUptime,
-                                           model: model, presentation: presentation)
+                    let time = ProcessInfo.processInfo.systemUptime
+                    var motion: GravityDialMotion?
+                    if let target = model?.gravity?.position {
+                        let from = self.latest.flatMap { prior in
+                            time - prior.time < 0.75 ? prior.gravityMotion?.position(at: time) : nil
+                        }
+                        motion = GravityDialMotion(from: from ?? target, target: target, start: time)
+                    }
+                    self.latest = Snapshot(epoch: epoch, time: time, model: model, presentation: presentation,
+                                           gravityMotion: motion)
                     if model == nil { self.bitmap = nil }
                 }
             }
@@ -214,8 +224,11 @@ final class LargeReadoutOverlay: @unchecked Sendable {
         guard presentation != .panels || layout.hasVisiblePanel else { return nil }
         let readout = Self.liveReadout(layout: layout)
         if presentation == .panels {
+            let config = layout.config(.gravity)
+            let gravity = config.visible ? readout.gravityDial(config) : nil
+            let artwork = readout.panelsBitmapKey(layout: layout, gravity: gravity)
             return LargeReadout(readout: readout, layout: layout,
-                                signature: .panels(generation: store.generation, values: readout.cacheKey))
+                                signature: .panels(generation: store.generation, values: artwork), gravity: gravity)
         }
         guard case .skin(let configuration) = presentation else { return nil }
         let now = Date()
@@ -229,7 +242,7 @@ final class LargeReadoutOverlay: @unchecked Sendable {
             ? weatherCache.read(near: LocationService.shared.weatherLocation, now: now) : nil
         let model = DashboardReadout(configuration: configuration, telemetry: readout, altitude: altitude,
                                      weather: weather, sidebarOnRight: sidebarOnRight)
-        return LargeReadout(readout: readout, layout: layout, signature: .dashboard(model))
+        return LargeReadout(readout: readout, layout: layout, signature: .dashboard(model), gravity: nil)
     }
 
     /// The panel editor can also read today's live snapshot while no output session is running.
@@ -253,13 +266,10 @@ final class LargeReadoutOverlay: @unchecked Sendable {
                         overlay: LargeReadoutOverlay?, sample: Snapshot?) -> Scene {
         let clip = (videoBounds ?? bounds).intersection(bounds)
         let model = bounds.width > 8 && bounds.height > 8 ? sample?.model : nil
-        var map: (source: CGRect, picture: CGRect)?
-        if let navigation = model?.navigation {
-            let region = DashboardMapLayout.sourceWindow(in: source.extent, framing: navigation.mapFraming,
-                                                         sidebarOnRight: navigation.sidebarOnRight)
+        let map = model.flatMap { $0.navigation }.flatMap { navigation in
             let aperture = DashboardMapLayout.coreImageViewport(in: bounds).intersection(clip)
-            let fit = DashboardMapLayout.aspectFit(region.size, in: aperture)
-            if !fit.isEmpty { map = (region, fit) }
+            return DashboardMapLayout.place(source: source.extent, in: aperture, framing: navigation.mapFraming,
+                                            sidebarOnRight: navigation.sidebarOnRight)
         }
         let graphic = model.flatMap { overlay?.graphic(for: $0, bounds: bounds, mapPicture: map?.picture, epoch: sample?.epoch ?? 0) }
         let visibleMap = graphic == nil ? nil : map
@@ -274,12 +284,27 @@ final class LargeReadoutOverlay: @unchecked Sendable {
                                                    y: fit.minY - region.minY * scale))
             canvas = positioned.composited(over: canvas)
         }
-        if let graphic { canvas = graphic.composited(over: canvas) }
+        if let graphic {
+            canvas = graphic.composited(over: canvas)
+            if let model, let motion = sample?.gravityMotion, let dot = gravityMarker {
+                let panel = TelemetryPanel.gravity.rect(for: model.layout.config(.gravity).frame, in: bounds.size)
+                if panel.width > 6 {
+                    let point = motion.position(at: ProcessInfo.processInfo.systemUptime)
+                    let rect = GravityDialReading.markerRect(at: point, in: panel)
+                    let marker = dot.transformed(by: CGAffineTransform(scaleX: rect.width / dot.extent.width,
+                                                                      y: rect.height / dot.extent.height))
+                        .transformed(by: CGAffineTransform(translationX: bounds.minX + rect.minX, y: bounds.maxY - rect.maxY))
+                    canvas = marker.composited(over: canvas)
+                }
+            }
+        }
         let presentation: DashboardPresentation = graphic == nil ? .off : (sample?.presentation ?? .off)
         let picture: CGRect? = graphic == nil || presentation == .panels ? fit : visibleMap?.picture
         return Scene(image: canvas.cropped(to: bounds), hasMapWindow: visibleMap != nil,
                      presentation: presentation, picture: picture)
     }
+
+    private static let gravityMarker = TelemetryPanelRenderer.gravityMarkerImage.map { CIImage(cgImage: $0) }
 
     private func graphic(for model: LargeReadout, bounds: CGRect, mapPicture: CGRect?, epoch: UInt64) -> CIImage? {
         // One bitmap, capped at 2M pixels. Draw into a private graphics context on the output queue.
@@ -308,11 +333,14 @@ final class LargeReadoutOverlay: @unchecked Sendable {
                 case .dashboard(let readout):
                     DashboardSkinRenderer.draw(readout, in: canvas, context: output.cgContext, mapPicture: mapInBitmap)
                 case .panels:
-                    for panel in TelemetryPanel.allCases {
+                    // Match both the dial and separate dot to the final pixel canvas, even if the bitmap is capped.
+                    output.cgContext.scaleBy(x: size.width / bounds.width, y: size.height / bounds.height)
+                    for panel in TelemetryPanel.renderingOrder {
                         let config = model.layout.config(panel)
                         guard config.visible else { continue }
                         TelemetryPanelRenderer.draw(panel: panel, config: config, readout: model.readout,
-                                                    in: config.frame.rect(in: size), context: output.cgContext)
+                                                    in: panel.rect(for: config.frame, in: bounds.size),
+                                                    context: output.cgContext, gravity: model.gravity)
                     }
                 }
             }

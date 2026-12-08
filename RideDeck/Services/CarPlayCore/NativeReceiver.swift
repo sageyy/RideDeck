@@ -223,7 +223,7 @@ final class NativeReceiver {
                     if let device = configuration.motorcyclePeripheral {
                         let output = KoveOutput(); self.koveTouringOutput = output
                         output.start(localAddress: configuration.address, dashboardAddress: target, device: device,
-                            profile: Kove800XProfile(topPadding: 110), onState: transportState, onLog: transportLog,
+                            profile: .touring, onState: transportState, onLog: transportLog,
                             onControl: { [weak self] in self?.press($0) }, requestKeyframe: keyframe,
                             onLink: onTransportLink, onFailure: onTransportFailure,
                             readoutOverlay: readoutOverlay)

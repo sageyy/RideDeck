@@ -79,6 +79,12 @@ jobs:
             exit 1
           fi
 
+      - name: 测试仪表布局缩放、圆形 G 表和预览刷新
+        run: |
+          xcrun swiftc RideDeck/Services/TelemetryPanelLayout.swift RideDeck/Services/CarPlayCore/Core/Localization.swift \
+            Tools/TelemetryPanelLayoutSmoke.swift -o /tmp/ridedeck-telemetry-layout-smoke
+          /tmp/ridedeck-telemetry-layout-smoke
+
       - name: 测试骑行 G 值滤波和峰值验证
         run: |
           xcrun swiftc RideDeck/Services/LeanCalibration.swift RideDeck/Services/RideGFilter.swift \

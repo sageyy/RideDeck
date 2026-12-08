@@ -159,11 +159,26 @@ struct DashboardSkinConfiguration: Equatable {
 /// Shared viewport and feather geometry for the renderer, Core Image and browser. Trim only
 /// the selected horizontal dock strip; aspect-fit everything else without a vertical crop.
 enum DashboardMapLayout {
+    struct Placement: Equatable {
+        let source: CGRect  // Original video pixels after optional dock trim.
+        let picture: CGRect // Fitted projection pixels, never stretched.
+    }
+
     static let minimumWideAspect = 1.25
-    static let wide = CGRect(x: 0.09, y: 0.06, width: 0.82, height: 0.78)
-    static let sideFeather = 0.16
-    static let verticalFeather = 0.085
+    static let wideWing = CGRect(x: 0.051, y: 0.046, width: 0.174, height: 0.784)
+    static let compactWing = CGRect(x: 0.045, y: 0.046, width: 0.43, height: 0.254)
+    static let railReach: CGFloat = 0.215
+    // These coordinates start inside the projected canvas, below any instrument firmware
+    // header. The map stays below the upper HUD rail even when its source fills the aperture.
+    static let wide = CGRect(x: 0.09, y: 0.062, width: 0.82, height: 0.778)
     static let compact = CGRect(x: 0.045, y: 0.32, width: 0.91, height: 0.52)
+    static let sideFeather: CGFloat = 0.145
+    static let verticalFeather: CGFloat = 0.09
+    static let edgeStops: [CGFloat] = [0, 0.15, 0.45, 0.75, 1]
+    static let edgeOpacity: [CGFloat] = [1, 0.8, 0.35, 0.075, 0]
+    static let vignetteRadii = CGSize(width: 0.66, height: 0.80) // relative to the fitted map
+    static let vignetteStops: [CGFloat] = [0, 0.64, 0.87, 1]
+    static let vignetteOpacity: [CGFloat] = [0.14, 0.14, 0.35, 0.58]
 
     static func isCompact(_ size: CGSize) -> Bool {
         size.width < size.height * CGFloat(minimumWideAspect)
@@ -186,6 +201,15 @@ enum DashboardMapLayout {
         let trim = (frame.width * CGFloat(framing.sidebarPercent) / 100).rounded()
         return CGRect(x: frame.minX + (sidebarOnRight ? 0 : trim), y: frame.minY,
                       width: frame.width - trim, height: frame.height)
+    }
+
+    /// Both preview and instrument use this fit. No vertical crop or extra zoom, so the
+    /// navigation instructions and arrival card retain their original coordinates.
+    static func place(source frame: CGRect, in aperture: CGRect, framing: DashboardMapFraming,
+                      sidebarOnRight: Bool) -> Placement? {
+        let source = sourceWindow(in: frame, framing: framing, sidebarOnRight: sidebarOnRight)
+        let picture = aspectFit(source.size, in: aperture)
+        return picture.isEmpty ? nil : Placement(source: source, picture: picture)
     }
 
     static func aspectFit(_ size: CGSize, in bounds: CGRect) -> CGRect {

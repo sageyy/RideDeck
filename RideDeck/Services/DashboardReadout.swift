@@ -96,9 +96,13 @@ struct DashboardReadout: Equatable {
             func coordinates(_ rect: CGRect) -> [Double] { [rect.minX, rect.minY, rect.width, rect.height].map { Double($0) } }
             message["map"] = ["wide": coordinates(DashboardMapLayout.wide),
                               "compact": coordinates(DashboardMapLayout.compact),
+                              "wideWing": coordinates(DashboardMapLayout.wideWing),
+                              "compactWing": coordinates(DashboardMapLayout.compactWing),
+                              "railReach": Double(DashboardMapLayout.railReach),
                               "minAspect": DashboardMapLayout.minimumWideAspect,
                               "sidebarPercent": mapFraming.sidebarPercent, "sidebarOnRight": sidebarOnRight,
-                              "sideFeather": DashboardMapLayout.sideFeather, "verticalFeather": DashboardMapLayout.verticalFeather] as [String: Any]
+                              "sideFeather": Double(DashboardMapLayout.sideFeather),
+                              "verticalFeather": Double(DashboardMapLayout.verticalFeather)] as [String: Any]
             message["ticks"] = speedTicks
             message["secondaryLevel"] = secondary?.level
         }

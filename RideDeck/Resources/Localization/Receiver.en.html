@@ -43,13 +43,15 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 .tpanel .lean-mid{position:absolute;left:50%;top:-20%;bottom:-20%;width:1px;background:rgba(255,255,255,.35)}
 .tpanel .lean-ball{position:absolute;top:50%;width:calc(var(--u) * .09);height:calc(var(--u) * .09);margin:calc(var(--u) * -.045) 0 0 calc(var(--u) * -.045);border-radius:50%;background:var(--accent);box-shadow:0 0 .6em var(--accent)}
 .tpanel .lean-ticks{display:flex;justify-content:space-between;margin-top:calc(var(--u) * .03);font-size:calc(var(--u) * .07);color:#8fb3bf}
-.tpanel .grow{display:flex;justify-content:space-between;align-items:baseline;gap:calc(var(--u) * .04);margin-top:calc(var(--u) * .06);font-size:calc(var(--u) * .075);color:#aeb5c0;white-space:nowrap}
-.tpanel .grow .glabel{overflow:hidden;text-overflow:ellipsis}
-.tpanel .grow b{font:700 calc(var(--u) * .09)/1 ui-monospace,Menlo,monospace;color:#fff;white-space:nowrap}
-.tpanel .gbar{position:relative;height:calc(var(--u) * .05);margin-top:calc(var(--u) * .04);border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden}
-.tpanel .gbar i{position:absolute;top:0;bottom:0;border-radius:999px;background:var(--accent)}
-.tpanel .gbar i.danger{background:#ef4444}
-.tpanel .gbar .mid{position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(255,255,255,.3)}
+#gravityDial{position:absolute;pointer-events:none}
+#gravityDial svg{display:block;width:100%;height:100%;text-shadow:none;--g-rim:rgba(34,211,238,.28);--g-grid:rgba(160,210,225,.16);--g-axis:rgba(34,211,238,.16);--g-glow:rgba(34,211,238,.29)}
+#gravityDial.g-warning svg{--g-rim:rgba(239,68,68,.60);--g-grid:rgba(239,68,68,.38);--g-axis:rgba(239,68,68,.46);--g-glow:rgba(239,68,68,.29)}
+#gravityDial .g-rim{stroke:var(--g-rim);stroke-width:1.55;filter:drop-shadow(0 0 5px var(--g-glow))}
+#gravityDial .g-grid{stroke:var(--g-grid)}
+#gravityDial .g-axis{stroke:var(--g-axis)}
+#gravityDial .g-number{fill:#22d3ee;font:700 20px ui-monospace,Menlo,monospace;text-shadow:0 0 8px rgba(34,211,238,.4)}
+#gravityMarker{transition:transform 100ms linear}
+@media (prefers-reduced-motion:reduce){#gravityMarker{transition:none}}
 .tpanel .batt{display:inline-block;width:calc(var(--u) * .34);height:calc(var(--u) * .16);border:2px solid var(--accent);border-radius:calc(var(--u) * .04);position:relative;vertical-align:middle;margin-right:calc(var(--u) * .04);align-self:center}
 .tpanel .batt::after{content:'';position:absolute;right:calc(var(--u) * -.035);top:25%;width:calc(var(--u) * .02);height:50%;background:var(--accent);border-radius:0 2px 2px 0}
 .tpanel .batt i{position:absolute;left:2px;top:2px;bottom:2px;background:var(--accent);border-radius:2px}
@@ -98,36 +100,35 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 #telemetry .dash.navigation::before{content:none}
 .navigation-on #top,.navigation-on #stats{z-index:5}
 .navigation-on{background:#060a11}
-#telemetry .dmap{position:absolute;background:
- linear-gradient(to right,#060a11,rgba(6,10,17,.40) var(--sx-mid),transparent var(--sx)),
- linear-gradient(to left,#060a11,rgba(6,10,17,.40) var(--sx-mid),transparent var(--sx)),
- linear-gradient(to bottom,#060a11,rgba(6,10,17,.40) var(--sy-mid),transparent var(--sy)),
- linear-gradient(to top,#060a11,rgba(6,10,17,.40) var(--sy-mid),transparent var(--sy))}
-#telemetry .drail{position:absolute;left:22.5%;width:20.5%;height:max(1px,calc(var(--u) * .006));transform:translateY(-50%);--flow:to right;--start:#50a9ff;--glow:rgba(80,169,255,.20);background:linear-gradient(var(--flow),var(--start),transparent)}
+/* Feather stops match DashboardMapLayout. One matte over the existing video. */
+#telemetry .dmap{position:absolute;
+ --h-edge:#060a11,rgba(6,10,17,.80) calc(var(--sx) * .15),rgba(6,10,17,.35) calc(var(--sx) * .45),rgba(6,10,17,.075) calc(var(--sx) * .75),rgba(6,10,17,0) var(--sx);
+ --v-edge:#060a11,rgba(6,10,17,.80) calc(var(--sy) * .15),rgba(6,10,17,.35) calc(var(--sy) * .45),rgba(6,10,17,.075) calc(var(--sy) * .75),rgba(6,10,17,0) var(--sy);
+ background:linear-gradient(to right,var(--h-edge)),linear-gradient(to left,var(--h-edge)),
+ linear-gradient(to bottom,var(--v-edge)),linear-gradient(to top,var(--v-edge)),
+ radial-gradient(ellipse 66% 80% at center,rgba(6,10,17,.14) 64%,rgba(6,10,17,.35) 87%,rgba(6,10,17,.58) 100%)}
+#telemetry .drail{position:absolute;left:var(--rail-start);width:var(--rail-reach);height:max(1px,calc(var(--u) * .006));transform:translateY(-50%);--flow:to right;--start:#50a9ff;--glow:rgba(80,169,255,.20);background:linear-gradient(var(--flow),var(--start),transparent)}
 #telemetry .drail::before{content:'';position:absolute;inset:-2px 0;background:linear-gradient(var(--flow),var(--glow),transparent)}
-#telemetry .drail.right{left:auto;right:22.5%;--flow:to left;--start:#ff3d50;--glow:rgba(255,61,80,.20)}
-#telemetry .drail.top{top:11.5%}#telemetry .drail.bottom{top:83%}
+#telemetry .drail.right{left:auto;right:var(--rail-start);--flow:to left}
+#telemetry .drail.right,#telemetry .drail.danger{--start:#ff3d50;--glow:rgba(255,61,80,.20)}
+#telemetry .drail.top{top:var(--wing-top)}#telemetry .drail.bottom{top:calc(var(--wing-top) + var(--wing-height))}
 #telemetry .navigation.compact .drail{display:none}
-#telemetry .dwing{position:absolute;top:11.5%;width:17.4%;height:71.5%;--wing:#50a9ff}
-#telemetry .dwing.left{left:5.1%}#telemetry .dwing.right{right:5.1%;--wing:#ff3d50}
+#telemetry .dwing{position:absolute;top:var(--wing-top);width:var(--wing-width);height:var(--wing-height);--wing:#50a9ff}
+#telemetry .dwing.left{left:var(--wing-side)}#telemetry .dwing.right{right:var(--wing-side);--wing:#ff3d50}
 #telemetry .dwing.danger{--wing:#ff3d50}
 #telemetry .dwing svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;color:var(--wing)}
 #telemetry .dwing.right svg{transform:scaleX(-1)}
-#telemetry .dwing .dvalue{position:absolute;top:32%;left:24%;width:74%;height:24%;display:grid;place-items:center;line-height:1;font-size:calc(var(--u) * .16);white-space:nowrap;font-weight:800}
-#telemetry .dwing.right .dvalue{left:2%;font-size:calc(var(--u) * .106)}
-#telemetry .dwing .dlabel{position:absolute;top:59%;left:24%;width:74%;text-align:center;font-size:calc(var(--u) * .037);color:var(--wing)}
-#telemetry .dwing.right .dlabel{left:2%}
-#telemetry .dwing .dvalue.long{font-size:calc(var(--u) * .077)}
+#telemetry .dwing .dvalue,#telemetry .dwing .dlabel{position:absolute;left:15%;width:70%;display:grid;place-items:center;line-height:1;white-space:nowrap;text-shadow:0 1px 3px #060a11,0 0 .20em rgba(6,10,17,.85)}
+#telemetry .dwing .dvalue{top:36%;height:24%;font-family:ui-monospace,Menlo,monospace;font-weight:800}
+#telemetry .dwing .dlabel{top:60%;height:22%;font-size:calc(var(--u) * .037);color:var(--wing)}
 #telemetry .dwing .dtick{position:absolute;transform:translate(-100%,-50%);margin-left:-4px;color:var(--wing);font-size:calc(var(--u) * .031);white-space:nowrap}
 #telemetry .dash.navigation .dstats{position:absolute;left:5.5%;width:89%;top:86.4%;height:10.9%;margin:0;gap:5px}
 #telemetry .dash.navigation .dstats>div{flex:1;min-width:0;justify-content:center;background:#111e30;clip-path:polygon(7% 0,100% 0,93% 100%,0 100%)}
 #telemetry .dash.navigation .dstats>div:last-child{background:#241322}
 #telemetry .dash.navigation .dstats span{font-size:calc(var(--u) * .031);color:#a3bad3}
 #telemetry .dash.navigation .dstats b{max-width:94%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:calc(var(--u) * .056);line-height:1.04}
-#telemetry .dash.navigation.compact .dwing{top:7%;height:23%;width:43%}
-#telemetry .dash.navigation.compact .dwing.left{left:4.5%}#telemetry .dash.navigation.compact .dwing.right{right:4.5%}
 #telemetry .dash.navigation.compact .dvalue{top:10%;height:55%}
-#telemetry .dash.navigation.compact .dlabel{top:69%}
+#telemetry .dash.navigation.compact .dlabel{top:65%}
 </style>
 </head>
 <body><main><div id="picture"><video id="video" muted autoplay playsinline disablepictureinpicture disableremoteplayback></video><canvas id="view" hidden></canvas><canvas id="hold" hidden></canvas></div><div id="touch"></div></main>
@@ -137,7 +138,23 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
   <button id="enableAudio" hidden>Enable Audio</button>
 </div></div>
 <div id="stats" class="badge" hidden></div>
-<div id="telemetry" hidden></div>
+<div id="telemetry" hidden>
+<div id="telemetryBody"></div>
+<div id="gravityDial" hidden><svg viewBox="0 0 248 248" aria-hidden="true">
+ <defs><radialGradient id="gravityGlow"><stop offset="0" stop-color='#fff' stop-opacity=".86"/><stop offset=".36" stop-color='#fff' stop-opacity=".30"/><stop offset="1" stop-color='#fff' stop-opacity="0"/></radialGradient></defs>
+ <circle id="gravityFill" cx="124" cy="124" r="61" fill='#041014'/>
+ <g fill="none">
+  <circle class="g-rim" cx="124" cy="124" r="61"/>
+  <circle class="g-grid" cx="124" cy="124" r="30.5"/><circle class="g-grid" cx="124" cy="124" r="45.75"/>
+  <path class="g-axis" d="M57 124H191M124 57V191"/>
+ </g>
+ <g class="g-number" dominant-baseline="central">
+  <text id="gTop" x="124" y="44" text-anchor="middle"></text><text id="gBottom" x="124" y="204" text-anchor="middle"></text>
+  <text id="gLeft" x="54" y="124" text-anchor="end"></text><text id="gRight" x="194" y="124"></text>
+ </g>
+ <g id="gravityMarker" visibility="hidden"><circle cx="124" cy="124" r="19" fill="url(#gravityGlow)"/><circle cx="124" cy="124" r="5.5" fill='#fff'/></g>
+</svg></div>
+</div>
 <button id="startPlayback" hidden>Start Playback</button>
 <script>
 /* This early check uses ES5 so even a restricted WebView can explain why playback cannot start. */
@@ -457,15 +474,47 @@ function refreshReadout(){
  if(lastReadout&&lastReadout.type==='dashboard')applyDashboard(lastReadout);
  else applyReadout(lastReadout);
 }
+function applyGravity(p,bounds){
+ const tile=$('#gravityDial');
+ const side=p?Math.min(p.w*bounds.w,p.h*bounds.h):0;
+ if(!(side>0)){tile.hidden=true;return false}
+ const put=(style,name,value)=>{if(style[name]!==value)style[name]=value};
+ put(tile.style,'left',p.x*100+'%');put(tile.style,'top',p.y*100+'%');
+ put(tile.style,'width',side+'px');put(tile.style,'height',side+'px');
+ tile.classList.toggle('g-warning',p.gLimit===true);
+ const alpha=Number.isFinite(p.gFill)?Math.min(1,Math.max(0,p.gFill)):1;
+ put($('#gravityFill').style,'opacity',String(alpha));
+ for(const key of ['gTop','gBottom','gLeft','gRight']){
+  const label=$('#'+key),text=typeof p[key]==='string'?p[key]:'';
+  if(label.textContent!==text)label.textContent=text;
+  const available=key==='gLeft'||key==='gRight'?51:95;
+  put(label.style,'fontSize',text.length*12>available?(available*20/(text.length*12))+'px':'');
+ }
+ const dot=$('#gravityMarker'),hasPoint=Number.isFinite(p.gX)&&Number.isFinite(p.gY);
+ const stationary=tile.hidden||dot.style.visibility==='hidden';
+ put(dot.style,'visibility',hasPoint?'visible':'hidden');
+ put(dot.style,'transition',stationary||!hasPoint?'none':'');
+ if(hasPoint){
+  const scale=55.5/Math.max(1,Math.hypot(p.gX,p.gY));
+  put(dot.style,'transform','translate('+p.gX*scale+'px,'+p.gY*scale+'px)');
+ }
+ tile.hidden=false;return true;
+}
 function applyReadout(m){
- const el=$('#telemetry');alignReadout(el);
+ const el=$('#telemetry'),bounds=alignReadout(el),base=$('#telemetryBody');
  restoreSidebar=false;placeReadoutPicture(null);
- if(!largeReadout||!m||!m.panels||!m.panels.length){el.innerHTML='';el.hidden=true;lastPanelSig='';lastDashboardSig='';return}
- const H=parseFloat(el.style.height)||window.innerHeight||1;
- const sig=JSON.stringify(m.panels)+'|'+Math.round(H);
+ const panels=largeReadout&&m&&Array.isArray(m.panels)?m.panels.filter(p=>p.visible):[];
+ const hasGravity=applyGravity(panels.find(p=>p.kind==='gravity'),bounds);
+ const bodyPanels=panels.filter(p=>p.kind!=='gravity');
+ if(!bodyPanels.length&&!hasGravity){
+  if(!el.hidden)base.innerHTML='';
+  el.hidden=true;lastPanelSig='';lastDashboardSig='';return
+ }
+ const H=bounds.h;
+ const sig=JSON.stringify(bodyPanels)+'|'+Math.round(H);
  if(sig===lastPanelSig){el.hidden=false;return}
  lastPanelSig=sig;lastDashboardSig='';
- el.innerHTML=m.panels.filter(p=>p.visible).map(function(p){
+ base.innerHTML=bodyPanels.map(function(p){
   const cls=p.accent==='warn'?' warn':p.accent==='danger'?' danger':'';
   const u=Math.max(8,p.h*H);
   const pos='left:'+(p.x*100).toFixed(2)+'%;top:'+(p.y*100).toFixed(2)+'%;width:'+(p.w*100).toFixed(2)+'%;height:'+(p.h*100).toFixed(2)+'%;--u:'+u.toFixed(1)+'px';
@@ -490,13 +539,6 @@ function applyReadout(m){
     body+='<div class="lean-scale"><span class="lean-mid"></span><span class="lean-ball" style="left:'+(p.position*100).toFixed(1)+'%"></span></div>';
     body+='<div class="lean-ticks">'+ticks+'</div>';
    }
-  }else if(p.kind==='gravity'){
-   const bar=(ratio,danger)=>{
-    const r=Math.max(-1,Math.min(1,ratio||0)),w=Math.abs(r)*50,left=r>=0?50:50-w;
-    return '<div class="gbar"><span class="mid"></span><i class="'+(danger?'danger':'')+'" style="left:'+left.toFixed(1)+'%;width:'+w.toFixed(1)+'%"></i></div>';
-   };
-   if(p.showLateral)body+='<div class="grow"><span class="glabel">'+esc(p.latLabel)+'</span><b>'+esc(p.latText)+'</b></div>'+bar(p.latRatio,p.latDanger);
-   if(p.showLongitudinal)body+='<div class="grow"><span class="glabel">'+esc(p.lonLabel)+'</span><b>'+esc(p.lonText)+'</b></div>'+bar(p.lonRatio,p.lonDanger);
   }else if(p.kind==='battery'){
    if(p.showSoc)body+='<div class="row"><span class="batt"><i style="width:'+Math.max(0,p.socRatio*100-4).toFixed(1)+'%"></i></span><b class="socval">'+esc(p.soc)+'<span class="unit">%</span></b></div>';
    const l=p.showVoltage?'<span>'+esc(p.voltageLabel)+' <b>'+esc(p.voltage)+'</b> V</span>':'';
@@ -511,11 +553,14 @@ function applyDashboard(m){
  const el=$('#telemetry'),bounds=alignReadout(el);
  const skin=['neon','race','minimal','track','navigation'].includes(m.skin)?m.skin:'neon';
  if(!largeReadout){applyReadout(null);return}
+ applyGravity(null);
  const mapSpec=skin==='navigation'&&m.map;
  const compact=!!mapSpec&&bounds.w<bounds.h*mapSpec.minAspect;
  const map=mapSpec&&(compact?mapSpec.compact:mapSpec.wide);
- const mapIsValid=Array.isArray(map)&&map.length===4&&map.every(n=>Number.isFinite(n)&&n>=0&&n<=1)
-   &&map[2]>0&&map[3]>0&&map[0]+map[2]<=1&&map[1]+map[3]<=1;
+ const wingFrame=mapSpec&&(compact?mapSpec.compactWing:mapSpec.wideWing);
+ const validRect=r=>Array.isArray(r)&&r.length===4&&r.every(n=>Number.isFinite(n)&&n>=0&&n<=1)
+   &&r[2]>0&&r[3]>0&&r[0]+r[2]<=1&&r[1]+r[3]<=1;
+ const mapIsValid=validRect(map)&&validRect(wingFrame);
  if(!mapIsValid)restoreSidebar=false;
  const frame=mapIsValid?fitReadoutPicture(map,bounds,mapSpec):null;
  placeReadoutPicture(frame);
@@ -531,10 +576,15 @@ function applyDashboard(m){
  let body;
  if(frame){
   const clip=frame.clip;
-  const sx=Math.min(.25,Math.max(.01,Number(mapSpec.sideFeather)||.16))*100;
-  const sy=Math.min(.25,Math.max(.01,Number(mapSpec.verticalFeather)||.085))*100;
-  const windowStyle=`left:${clip.x0-bounds.x}px;top:${clip.y0-bounds.y}px;width:${clip.w}px;height:${clip.h}px;--sx:${sx}%;--sx-mid:${sx*.46}%;--sy:${sy}%;--sy-mid:${sy*.46}%`;
-  const rails='<i class="drail top"></i><i class="drail bottom"></i><i class="drail right top"></i><i class="drail right bottom"></i>';
+  const pct=n=>String(Number((n*100).toFixed(3)))+'%';
+  const sx=pct(Math.min(.25,Math.max(.01,Number(mapSpec.sideFeather)||.145)));
+  const sy=pct(Math.min(.25,Math.max(.01,Number(mapSpec.verticalFeather)||.09)));
+  const windowStyle=`left:${clip.x0-bounds.x}px;top:${clip.y0-bounds.y}px;width:${clip.w}px;height:${clip.h}px;--sx:${sx};--sy:${sy}`;
+  const [wx,wy,ww,wh]=wingFrame;
+  const reach=Math.min(.5-wx-ww, Math.max(0,Number(mapSpec.railReach)||.215));
+  const wingStyle=`;--wing-side:${pct(wx)};--wing-top:${pct(wy)};--wing-width:${pct(ww)};--wing-height:${pct(wh)};--rail-start:${pct(wx+ww)};--rail-reach:${pct(Math.max(0,reach))}`;
+  const tone=m.danger?' danger':'';
+  const rails=compact?'':'<i class="drail top'+tone+'"></i><i class="drail bottom'+tone+'"></i><i class="drail right top"></i><i class="drail right bottom"></i>';
   const wing=(side,value,level,ticks,danger)=>{
    const edge='M100 100H47L5 50L49 0H100';
    let marks='';
@@ -556,10 +606,13 @@ function applyDashboard(m){
     const y=100-i*25,x=5+(y<50?44:42)*Math.abs(y-50)/50;
     return '<span class="dtick" style="left:'+x+'%;top:'+y+'%">'+esc(t)+'</span>';
    }).join('');
-   const label=value?'<div class="dvalue'+(String(value.value).length>6?' long':'')+'">'+esc(value.value)+'</div><div class="dlabel">'+esc(value.label)+'</div>':'';
+   const digits=value?String(value.value):'';
+   const em=[...digits].reduce((sum,ch)=>sum+(ch.codePointAt(0)<0x250?.64:1),0);
+   const fontSize=Math.min(H*(side==='left'?.16:.106),bounds.w*ww*.68/Math.max(1,em));
+   const label=value?'<div class="dvalue" style="font-size:'+fontSize.toFixed(2)+'px">'+esc(digits)+'</div><div class="dlabel">'+esc(value.label)+'</div>':'';
    return '<div class="dwing '+side+(danger?' danger':'')+'">'+gauge+numbers+label+'</div>';
   };
-  body='<div class="dash navigation'+(compact?' compact':'')+'" style="'+style+'"><div class="dmap" style="'+windowStyle+'"></div>'
+  body='<div class="dash navigation'+(compact?' compact':'')+'" style="'+style+wingStyle+'"><div class="dmap" style="'+windowStyle+'"></div>'
    +rails
    +wing('left',{label:m.unit,value:m.speed},m.ratio,m.ticks,m.danger)
    +wing('right',m.secondary,m.secondaryLevel,[],false)+stats+'</div>';
@@ -572,7 +625,7 @@ function applyDashboard(m){
    +'<div class="dbar"><i class="'+(m.danger?'danger':'')+'" style="width:'+(ratio(m.ratio)*100).toFixed(1)+'%"></i></div>'
    +stats+'</div>';
  }
- el.innerHTML=body;
+ $('#telemetryBody').innerHTML=body;
  el.hidden=false;
 }
 function onText(m){

@@ -20364,6 +20364,46 @@
           }
         }
       }
+    },
+    "深色地图" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dark map"
+          }
+        }
+      }
+    },
+    "浅色导航" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Light route guidance"
+          }
+        }
+      }
+    },
+    "前方路口右转" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn right at the junction"
+          }
+        }
+      }
+    },
+    "预览使用示意地图。可切换深色地图或浅色导航，对照真实画面的融合效果。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compare dark browsing and light route guidance with these sample maps. The live map depends on the CarPlay app."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

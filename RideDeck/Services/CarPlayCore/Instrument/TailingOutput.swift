@@ -7,6 +7,7 @@ import Darwin
 
 /// The instrument pulls JPEG frames. Neither its socket nor JPEG encoding may block CarPlay.
 final class TailingOutput {
+    static let canvasSize = CGSize(width: 480, height: 272)
     var onLog: ((String) -> Void)?
     var onState: ((String) -> Void)?
     var onLink: ((Bool) -> Void)?
@@ -250,7 +251,7 @@ final class TailingOutputSession: @unchecked Sendable {
             guard isActive else { return }
             autoreleasepool {
                 let source = CIImage(cvPixelBuffer: buffer)
-                let bounds = CGRect(x: 0, y: 0, width: 480, height: 272)
+                let bounds = CGRect(origin: .zero, size: TailingOutput.canvasSize)
                 let image = LargeReadoutOverlay.compose(source, in: bounds, overlay: readoutOverlay,
                                                         sample: readoutOverlay?.snapshot()).image
                 do {

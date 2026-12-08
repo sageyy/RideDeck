@@ -11,6 +11,7 @@ struct KoveFrameLayout: Equatable, Sendable {
 }
 
 struct Kove800XProfile: Equatable, Sendable {
+    static let touring = Kove800XProfile(topPadding: 110)
     let width = 600
     let height = 1024
     let fps = 30

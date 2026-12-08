@@ -14,8 +14,9 @@ const nav = {
     ticks: ['0', '55', '110', '165', '220'],
     secondary: {label: 'Lean', value: '+12.4°'}, secondaryLevel: 0.2,
     stats: [{label: 'Altitude', value: '428 m'}, null, {label: 'Weather', value: 'Cloudy 27°C'}],
-    map: {wide: [0.09, 0.06, 0.82, 0.78], compact: [0.045, 0.32, 0.91, 0.52], minAspect: 1.25,
-          sidebarPercent: 10, sidebarOnRight: false, sideFeather: 0.16, verticalFeather: 0.085},
+    map: {wide: [0.09, 0.062, 0.82, 0.778], compact: [0.045, 0.32, 0.91, 0.52], minAspect: 1.25,
+          wideWing: [0.051, 0.046, 0.174, 0.784], compactWing: [0.045, 0.046, 0.43, 0.254], railReach: 0.215,
+          sidebarPercent: 10, sidebarOnRight: false, sideFeather: 0.145, verticalFeather: 0.09},
 };
 
 for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', 'RideDeck/Resources/Localization/Receiver.en.html']) {
@@ -25,7 +26,13 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.equal(scripts.length, 2);
     for (const script of scripts) new vm.Script(script, {filename: path});
     const controls = new Map(), events = new Map(), messages = [];
-    const telemetry = {style: {}, hidden: true, innerHTML: ''};
+    const telemetry = {style: {}, hidden: true};
+    let bodyHTML = '', bodyUpdates = 0;
+    const body = {get innerHTML() { return bodyHTML; }, set innerHTML(value) { bodyUpdates++; bodyHTML = value; }};
+    const classes = new Set();
+    const dial = {style: {}, hidden: true, classList: {toggle(name, on) { on ? classes.add(name) : classes.delete(name); }}};
+    const marker = {style: {}}, fill = {style: {}};
+    const labels = Object.fromEntries(['gTop', 'gBottom', 'gLeft', 'gRight'].map(key => [key, {style: {}, textContent: ''}]));
     const style = () => ({setProperty(name, value) { this[name] = value; }});
     const viewport = {style: style(), removeAttribute(name) { assert.equal(name, 'style'); this.style = style(); }};
     const sidebar = {hidden: true, dataset: {hide: 'Hide', show: 'Show'}};
@@ -40,7 +47,8 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     const touchLayer = {addEventListener(type, handler) { controls.set(type, handler); }, setPointerCapture() {}};
     const fakeSend = message => messages.push(JSON.parse(JSON.stringify(message)));
     const context = vm.createContext({
-        $: name => ({'#telemetry': telemetry, '#picture': viewport, '#mapSidebar': sidebar})[name],
+        $: name => ({'#telemetry': telemetry, '#telemetryBody': body, '#picture': viewport, '#mapSidebar': sidebar,
+                     '#gravityDial': dial, '#gravityMarker': marker, '#gravityFill': fill})[name] || labels[name.slice(1)],
         window, document, largeReadout: true, fmt: {width: 800, height: 386}, shown: true,
         useWebCodecs: true, decoder: null, showTouches: false, view, touchLayer,
         wake() {}, clearAudio() {}, ensureAudioPlayback() {}, send: fakeSend,
@@ -56,21 +64,27 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.equal(telemetry.hidden, true);
     assert.equal(call('readoutWindow'), null);
     call('receiveReadout(nav)');
-    assert.match(telemetry.innerHTML, /dash navigation/);
-    assert.match(telemetry.innerHTML, /428 m/);
-    assert.match(telemetry.innerHTML, /Cloudy 27°C/);
+    assert.match(body.innerHTML, /dash navigation/);
+    assert.match(body.innerHTML, /428 m/);
+    assert.match(body.innerHTML, /Cloudy 27°C/);
     assert.equal(telemetry.hidden, false);
-    assert.doesNotMatch(telemetry.innerHTML, /dnavtitle|CarPlay Navigation/);
-    assert.match(telemetry.innerHTML, /--sx:16%/);
-    assert.equal((telemetry.innerHTML.match(/class="drail/g) || []).length, 4);
+    assert.doesNotMatch(body.innerHTML, /dnavtitle|CarPlay Navigation/);
+    assert.match(body.innerHTML, /--sx:14\.5%;--sy:9%/);
+    assert.match(html, /radial-gradient\(ellipse 66% 80% at center,rgba\(6,10,17,\.14\) 64%/);
+    assert.match(html, /#telemetry \.drail\.top\{top:var\(--wing-top\)\}/);
+    assert.match(body.innerHTML, /--wing-top:4\.6%;--wing-width:17\.4%;--wing-height:78\.4%/);
+    assert.match(body.innerHTML, /--rail-start:22\.5%;--rail-reach:21\.5%/);
+    assert.equal((body.innerHTML.match(/class="drail/g) || []).length, 4);
     assert.equal(sidebar.hidden, false);
     assert.equal(sidebar.textContent, 'Show');
     const frame = call('picture()'), clip = call('readoutWindow.clip');
-    approx(clip.w, 720 * 0.78);
-    approx(clip.h, 386 * 0.78);
+    approx(clip.w, 720 * 0.778);
+    approx(clip.h, 386 * 0.778);
+    approx(clip.y0, 386 * 0.062);
+    assert.ok(386 * 0.046 < clip.y0, 'HUD rail must stay above the fitted picture, even on bright maps');
     approx(frame.w / frame.h, 800 / 386);
-    approx(parseFloat(viewport.style['--frame-left']), -80 * 0.78);
-    approx(parseFloat(viewport.style['--frame-width']), 800 * 0.78);
+    approx(parseFloat(viewport.style['--frame-left']), -80 * 0.778);
+    approx(parseFloat(viewport.style['--frame-width']), 800 * 0.778);
 
     const tap = (x, y) => controls.get('pointerdown')({pointerId: 1, clientX: x, clientY: y, preventDefault() {}});
     tap(40, 180); // blue gauge, not CarPlay
@@ -86,7 +100,7 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.deepEqual(messages.at(-1), {type: 'touches', points: []});
     assert.equal(sidebar.textContent, 'Hide');
     approx(parseFloat(viewport.style['--frame-left']), 0);
-    approx(call('readoutWindow.clip.w'), 800 * 0.78);
+    approx(call('readoutWindow.clip.w'), 800 * 0.778);
     sidebar.onclick();
     call('receiveReadout({...nav,map:{...nav.map,sidebarOnRight:true}})');
     approx(parseFloat(viewport.style['--frame-left']), 0);
@@ -97,24 +111,26 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.deepEqual(messages.at(-1), {type: 'touches', points: []});
     assert.deepEqual(Object.keys(viewport.style), ['setProperty']);
     assert.equal(sidebar.hidden, true);
-    assert.match(telemetry.innerHTML, /G force 0\.31 g/);
+    assert.match(body.innerHTML, /G force 0\.31 g/);
     call("receiveReadout({type:'readout',panels:[]})");
     assert.equal(telemetry.hidden, true);
 
     window.innerWidth = 480; window.innerHeight = 720;
     context.fmt = {width: 480, height: 720}; view.width = 480; view.height = 720;
     call('receiveReadout(nav)');
-    assert.match(telemetry.innerHTML, /navigation compact/);
+    assert.match(body.innerHTML, /navigation compact/);
+    assert.match(body.innerHTML, /--wing-top:4\.6%;--wing-width:43%;--wing-height:25\.4%/);
+    assert.doesNotMatch(body.innerHTML, /class="drail/, 'no transverse rails crossing the portrait map');
     approx(parseFloat(viewport.style.width), 480 * 0.52);
     approx(parseFloat(viewport.style.top), 720 * 0.32);
     approx(parseFloat(viewport.style['--frame-left']), 0);
     assert.equal(sidebar.hidden, true); // no horizontal dock trim for portrait
-    const previous = telemetry.innerHTML;
+    const previous = body.innerHTML;
     document.hidden = true;
     events.get('visibilitychange')();
     assert.deepEqual(messages.at(-1), {type: 'readoutVisibility', visible: false});
     call('receiveReadout({...nav,speed:72})');
-    assert.equal(telemetry.innerHTML, previous, 'hidden tab must not redraw');
+    assert.equal(body.innerHTML, previous, 'hidden tab must not redraw');
     call("receiveReadout({type:'readout',panels:[]})");
     document.hidden = false;
     events.get('visibilitychange')();
@@ -122,6 +138,73 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.equal(telemetry.hidden, true, 'turning off must clear a hidden viewer after it returns');
     assert.equal(call('readoutWindow'), null);
     call('receiveReadout({...nav,speed:76})');
-    assert.match(telemetry.innerHTML, />76<\/div>/);
-    console.log(`${path}: navigation feather, dock trim/restore, touch routing and visibility OK`);
+    assert.match(body.innerHTML, />76<\/div>/);
+    // Same shape on a second instrument resolution and inside a letterboxed browser.
+    window.innerWidth = 1120; window.innerHeight = 600;
+    context.fmt = {width: 1024, height: 516}; view.width = 1024; view.height = 516;
+    call('receiveReadout(nav)');
+    const h = parseFloat(telemetry.style.height), top = parseFloat(telemetry.style.top);
+    const newClip = call('readoutWindow.clip');
+    approx(newClip.y0, top + h * 0.062);
+    approx(newClip.h, h * 0.778);
+    assert.ok(top + h * 0.046 < newClip.y0);
+    assert.match(body.innerHTML, /--wing-top:4\.6%/);
+    call('receiveReadout({...nav,map:{...nav.map,wideWing:[.05,.04,.17,1]}})');
+    assert.equal(call('readoutWindow'), null, 'invalid wing geometry cannot leave the player cropped');
+    assert.deepEqual(Object.keys(viewport.style), ['setProperty']);
+    window.innerWidth = 480; window.innerHeight = 720;
+    context.fmt = {width: 480, height: 720}; view.width = 480; view.height = 720;
+    assert.match(html, /id="gravityDial" hidden><svg viewBox="0 0 248 248"/);
+    assert.match(html, /#gravityMarker\{transition:transform 100ms linear\}/);
+    assert.match(html, /prefers-reduced-motion:reduce\)\{#gravityMarker\{transition:none/);
+    assert.doesNotMatch(html, /gbar|latRatio|lonRatio/);
+    context.g = {kind: 'gravity', visible: true, x: 0.6, y: 0.3, w: 0.3, h: 0.3,
+                 gTop: '0.36', gBottom: '0.00', gLeft: '0.24', gRight: '0.00', gFill: 1, gX: -0.24, gY: -0.36};
+    call("receiveReadout({type:'readout',panels:[g]})");
+    assert.equal(body.innerHTML, ''); // a skin has been replaced, not overlaid
+    assert.equal(telemetry.hidden, false);
+    assert.equal(dial.hidden, false);
+    assert.equal(dial.style.left, '60%');
+    assert.equal(dial.style.width, '144px'); // portrait: width-limited
+    assert.equal(dial.style.height, dial.style.width);
+    assert.equal(fill.style.opacity, '1');
+    assert.equal(labels.gTop.textContent, '0.36');
+    assert.equal(labels.gLeft.textContent, '0.24');
+    assert.equal(marker.style.visibility, 'visible');
+    const dotOffset = () => [...marker.style.transform.matchAll(/(-?[\d.]+)px/g)].map(m => Number(m[1]));
+    let [x, y] = dotOffset(); approx(x, -0.24 * 55.5); approx(y, -0.36 * 55.5);
+    const redraws = bodyUpdates;
+    call("receiveReadout({type:'readout',panels:[{...g,gFill:0,gLimit:true,gX:3,gY:4,gTop:'0.00',gBottom:'4.00'}]})");
+    assert.equal(bodyUpdates, redraws, 'a G update must not replace the other panels or the dot');
+    assert.equal(marker.style.transition, ''); // CSS animates subsequent samples
+    assert.equal(fill.style.opacity, '0');
+    assert.equal(classes.has('g-warning'), true);
+    [x, y] = dotOffset(); approx(x, 55.5 * 0.6); approx(y, 55.5 * 0.8);
+    assert.equal(labels.gBottom.textContent, '4.00');
+    assert.equal(labels.gLeft.textContent, '0.24');
+
+    window.innerWidth = 800; window.innerHeight = 400; context.fmt = {width: 800, height: 400};
+    call('refreshReadout()');
+    assert.equal(dial.style.width, '120px'); // landscape: height-limited
+    assert.equal(dial.style.height, dial.style.width);
+    document.hidden = true;
+    events.get('visibilitychange')();
+    call("receiveReadout({type:'readout',panels:[{...g,gTop:'—',gBottom:'—',gLeft:'',gRight:'',gX:undefined,gY:undefined}]})");
+    assert.equal(marker.style.visibility, 'visible');
+    document.hidden = false;
+    events.get('visibilitychange')();
+    assert.equal(marker.style.visibility, 'hidden');
+    assert.equal(labels.gTop.textContent, '—');
+    assert.equal(labels.gLeft.textContent, '');
+    call('receiveReadout(nav)');
+    assert.equal(dial.hidden, true, 'switching to a skin hides the standalone dial');
+    call("receiveReadout({type:'readout',panels:[g]})");
+    call("receiveReadout({type:'readout',panels:[{...g,visible:false}]})");
+    assert.equal(dial.hidden, true);
+    assert.equal(telemetry.hidden, true);
+    call("receiveReadout({type:'readout',panels:[g]})");
+    call("receiveReadout({type:'readout',panels:[]})");
+    assert.equal(dial.hidden, true);
+    assert.equal(telemetry.hidden, true);
+    console.log(`${path}: navigation rail/feather, touch routing, gravity dial updates and visibility OK`);
 }

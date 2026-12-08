@@ -1,199 +1,5 @@
 import UIKit
 
-/// 遥测面板：四块可独立移动、显示或隐藏的仪表卡片。
-/// 坐标统一使用 0–1 的归一化矩形，手机预览与 CarPlay 画面按各自尺寸等比映射。
-enum TelemetryPanel: String, CaseIterable, Codable {
-    case speed, lean, gravity, battery
-
-    var title: String {
-        switch self {
-        case .speed: return "SPEED · 车速"
-        case .lean: return "LEAN · 车身倾角"
-        case .gravity: return "G-FORCE · 加速度"
-        case .battery: return "BMS · 电池"
-        }
-    }
-
-    var displayName: String {
-        switch self {
-        case .speed: return "车速"
-        case .lean: return "倾角"
-        case .gravity: return "G 值"
-        case .battery: return "BMS 电量"
-        }
-    }
-
-    var browserTitle: String {
-        guard CarWithinLanguage.isEnglish else { return title }
-        switch self {
-        case .speed: return "SPEED"
-        case .lean: return "LEAN ANGLE"
-        case .gravity: return "G-FORCE"
-        case .battery: return "BATTERY"
-        }
-    }
-
-    var defaultFrame: CGRect {
-        switch self {
-        case .speed: return CGRect(x: 0.03, y: 0.04, width: 0.31, height: 0.30)
-        case .battery: return CGRect(x: 0.66, y: 0.04, width: 0.31, height: 0.26)
-        case .gravity: return CGRect(x: 0.66, y: 0.34, width: 0.31, height: 0.30)
-        case .lean: return CGRect(x: 0.26, y: 0.67, width: 0.48, height: 0.29)
-        }
-    }
-}
-
-/// 面板内可单独开关的读数项。
-enum TelemetryContent: String, CaseIterable, Codable {
-    case speedCurrent, speedPeak, gear
-    case leanAngle, leanDirection, leanScale
-    case lateralG, longitudinalG
-    case soc, voltage, current
-
-    var panel: TelemetryPanel {
-        switch self {
-        case .speedCurrent, .speedPeak, .gear: return .speed
-        case .leanAngle, .leanDirection, .leanScale: return .lean
-        case .lateralG, .longitudinalG: return .gravity
-        case .soc, .voltage, .current: return .battery
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .speedCurrent: return "当前车速"
-        case .speedPeak: return "最高车速"
-        case .gear: return "挡位"
-        case .leanAngle: return "倾角度数"
-        case .leanDirection: return "左右方向"
-        case .leanScale: return "倾角刻度"
-        case .lateralG: return "横向 G（左/右）"
-        case .longitudinalG: return "纵向 G（加速/制动）"
-        case .soc: return "电量百分比"
-        case .voltage: return "电压"
-        case .current: return "电流"
-        }
-    }
-}
-
-struct TelemetryFrame: Codable, Equatable {
-    var x: Double
-    var y: Double
-    var w: Double
-    var h: Double
-
-    init(x: Double, y: Double, w: Double, h: Double) {
-        self.x = x; self.y = y; self.w = w; self.h = h
-    }
-
-    init(_ rect: CGRect) {
-        self.init(x: Double(rect.minX), y: Double(rect.minY),
-                  w: Double(rect.width), h: Double(rect.height))
-    }
-
-    var cgRect: CGRect { CGRect(x: x, y: y, width: w, height: h) }
-
-    func rect(in size: CGSize) -> CGRect {
-        CGRect(x: CGFloat(x) * size.width, y: CGFloat(y) * size.height,
-               width: CGFloat(w) * size.width, height: CGFloat(h) * size.height)
-    }
-
-    /// 保持矩形完整落在画布内，并吸附到 2.5% 网格。
-    func snappedAndClamped() -> TelemetryFrame {
-        let step = 0.025
-        let minSize = 0.12
-        var width = min(max(w, minSize), 1)
-        var height = min(max(h, minSize), 1)
-        width = (width / step).rounded() * step
-        height = (height / step).rounded() * step
-        var originX = (x / step).rounded() * step
-        var originY = (y / step).rounded() * step
-        originX = min(max(0, originX), 1 - width)
-        originY = min(max(0, originY), 1 - height)
-        return TelemetryFrame(x: originX, y: originY, w: width, h: height)
-    }
-}
-
-struct TelemetryPanelConfig: Codable, Equatable {
-    var visible: Bool
-    var frame: TelemetryFrame
-    /// 存储关闭的读数项，后续新增读数项默认开启。
-    var hiddenContents: [String]
-
-    static func standard(_ panel: TelemetryPanel) -> TelemetryPanelConfig {
-        TelemetryPanelConfig(visible: true, frame: TelemetryFrame(panel.defaultFrame), hiddenContents: [])
-    }
-
-    func shows(_ content: TelemetryContent) -> Bool {
-        !hiddenContents.contains(content.rawValue)
-    }
-
-    mutating func setShown(_ shown: Bool, for content: TelemetryContent) {
-        if shown {
-            hiddenContents.removeAll { $0 == content.rawValue }
-        } else if !hiddenContents.contains(content.rawValue) {
-            hiddenContents.append(content.rawValue)
-        }
-    }
-}
-
-struct TelemetryLayout: Codable, Equatable {
-    var panels: [String: TelemetryPanelConfig]
-    /// 倾角刻度半程最大值（°），面板显示 -max…+max。
-    var leanScale: Double
-    /// 车速进度条满刻度（km/h）。
-    var speedFullScaleKPH: Double
-
-    init(panels: [String: TelemetryPanelConfig], leanScale: Double = 45, speedFullScaleKPH: Double = 120) {
-        self.panels = panels
-        self.leanScale = leanScale
-        self.speedFullScaleKPH = speedFullScaleKPH
-    }
-
-    private enum CodingKeys: String, CodingKey { case panels, leanScale, speedFullScaleKPH }
-
-    /// 旧存档没有刻度字段，按默认值补齐，避免整份布局被丢弃。
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        panels = try container.decodeIfPresent([String: TelemetryPanelConfig].self, forKey: .panels) ?? [:]
-        leanScale = try container.decodeIfPresent(Double.self, forKey: .leanScale) ?? 45
-        speedFullScaleKPH = try container.decodeIfPresent(Double.self, forKey: .speedFullScaleKPH) ?? 120
-    }
-
-    static let standard: TelemetryLayout = {
-        var panels: [String: TelemetryPanelConfig] = [:]
-        for panel in TelemetryPanel.allCases {
-            panels[panel.rawValue] = TelemetryPanelConfig.standard(panel)
-        }
-        return TelemetryLayout(panels: panels)
-    }()
-
-    func config(_ panel: TelemetryPanel) -> TelemetryPanelConfig {
-        panels[panel.rawValue] ?? .standard(panel)
-    }
-
-    mutating func set(_ config: TelemetryPanelConfig, for panel: TelemetryPanel) {
-        panels[panel.rawValue] = config
-    }
-
-    /// 旧版本或损坏的存档缺少面板时补齐默认值，并保证矩形不会跑出画布。
-    func normalized() -> TelemetryLayout {
-        var copy = self
-        copy.leanScale = min(90, max(10, copy.leanScale))
-        copy.speedFullScaleKPH = min(300, max(30, copy.speedFullScaleKPH))
-        for panel in TelemetryPanel.allCases {
-            var config = copy.panels[panel.rawValue] ?? .standard(panel)
-            config.frame = config.frame.snappedAndClamped()
-            copy.panels[panel.rawValue] = config
-        }
-        return copy
-    }
-
-    var hasVisiblePanel: Bool {
-        TelemetryPanel.allCases.contains { config($0).visible }
-    }
-}
-
 /// 告警阈值集中在这里，后续设置面板可直接读取/修改，不影响采样与存档。
 struct TelemetryThresholds {
     var leanWarn: Double = 30
@@ -202,7 +8,6 @@ struct TelemetryThresholds {
     var leanScale: Double = 45
     var socWarn: Int = 30
     var socDanger: Int = 15
-    var gWarning: Double = 0.8
     var speedWarning: Double = 100
     var speedFullScale: Double = 120
     var gFullScale: Double = 1
@@ -277,15 +82,15 @@ struct TelemetryReadout {
 
     var lateralText: String { lateralG.map { String(format: "%+.2f g", $0) } ?? "—" }
     var longitudinalText: String { longitudinalG.map { String(format: "%+.2f g", $0) } ?? "—" }
-    var lateralRatio: Double { min(1, max(-1, (lateralG ?? 0) / max(0.1, thresholds.gFullScale))) }
-    var longitudinalRatio: Double { min(1, max(-1, (longitudinalG ?? 0) / max(0.1, thresholds.gFullScale))) }
-    var lateralDanger: Bool { abs(lateralG ?? 0) > thresholds.gWarning }
-    var longitudinalDanger: Bool { abs(longitudinalG ?? 0) > thresholds.gWarning }
+    func gravityDial(_ config: TelemetryPanelConfig, exampleIfMissing: Bool = false) -> GravityDialReading {
+        let example = exampleIfMissing && lateralG == nil && longitudinalG == nil
+        return GravityDialReading(lateral: example ? -0.24 : lateralG,
+                                  longitudinal: example ? 0.36 : longitudinalG,
+                                  showsLateral: config.shows(.lateralG), showsLongitudinal: config.shows(.longitudinalG))
+    }
 
     var peakLabel: String { CarWithinLanguage.isEnglish ? "Peak" : "最高" }
     var gearLabel: String { CarWithinLanguage.isEnglish ? "Gear" : "档位" }
-    var lateralLabel: String { CarWithinLanguage.isEnglish ? "Lateral G (L/R)" : "横向 G（左/右）" }
-    var longitudinalLabel: String { CarWithinLanguage.isEnglish ? "Long. G (accel/brake)" : "纵向 G（加速/制动）" }
     var voltageLabel: String { CarWithinLanguage.isEnglish ? "Voltage" : "电压" }
     var currentLabel: String { CarWithinLanguage.isEnglish ? "Current" : "电流" }
 
@@ -303,18 +108,28 @@ struct TelemetryReadout {
         return .normal
     }
 
-    /// 只包含影响画面的值，避免视频每一帧都重新渲染位图。
-    var cacheKey: String {
-        let socPart = soc.map(String.init) ?? "nil"
-        let voltagePart = voltage.map { String(format: "%.1f", $0) } ?? "nil"
-        let currentPart = current.map { String(format: "%.1f", $0) } ?? "nil"
-        let signedLeanPart = signedLean.map { String(format: "%.1f", $0) } ?? "nil"
-        let lateralPart = lateralG.map { String(format: "%.2f", $0) } ?? "nil"
-        let longitudinalPart = longitudinalG.map { String(format: "%.2f", $0) } ?? "nil"
-        return "\(Int(speed.rounded()))|\(Int(peakSpeed.rounded()))|\(Int(lean.rounded()))|"
-            + "\(signedLeanPart)|\(lateralPart)|\(longitudinalPart)|\(String(format: "%.2f", gForce))|"
-            + "\(socPart)|\(voltagePart)|\(currentPart)|\(units.rawValue)|"
-            + "\(thresholds.leanScale)|\(thresholds.speedFullScale)"
+    /// The editor scales a cached bitmap during gestures. Only re-rasterize an individual
+    /// tile when a displayed value, its settings or its final pixel size changes.
+    func previewKey(for panel: TelemetryPanel, config: TelemetryPanelConfig, gravity: GravityDialReading? = nil) -> String {
+        switch panel {
+        case .speed:
+            return "\(speedText)|\(peakText)|\(speedUnit)|\(Int((speedRatio * 200).rounded()))|\(speedBarDanger)"
+        case .lean:
+            return "\(signedLeanText)|\(leanDirectionText)|\(leanAccent)|\(Int((leanPosition * 400).rounded()))|\(thresholds.leanScale)"
+        case .battery:
+            return "\(socText)|\(voltage.map { String(format: "%.1f", $0) } ?? "—")|\(current.map { String(format: "%.1f", $0) } ?? "—")"
+        case .gravity:
+            let dial = gravity ?? gravityDial(config)
+            return "\(dial.top ?? "")|\(dial.bottom ?? "")|\(dial.left ?? "")|\(dial.right ?? "")|\(dial.isWarning)"
+        }
+    }
+
+    /// The animated dot is a separate layer. Its movement alone does not invalidate the dial bitmap.
+    func panelsBitmapKey(layout: TelemetryLayout, gravity: GravityDialReading?) -> String {
+        TelemetryPanel.renderingOrder.compactMap { panel in
+            let config = layout.config(panel)
+            return config.visible ? previewKey(for: panel, config: config, gravity: gravity) : nil
+        }.joined(separator: ";")
     }
 }
 
@@ -395,11 +210,16 @@ enum TelemetryPanelRenderer {
     }
 
     static func draw(panel: TelemetryPanel, config: TelemetryPanelConfig, readout: TelemetryReadout,
-                     in rect: CGRect, context: CGContext) {
+                     in rect: CGRect, context: CGContext, gravity: GravityDialReading? = nil) {
         guard rect.width > 6, rect.height > 6 else { return }
         UIGraphicsPushContext(context)
         defer { UIGraphicsPopContext() }
 
+        if panel == .gravity {
+            drawGravity(in: rect, dial: gravity ?? readout.gravityDial(config),
+                        fillOpacity: config.gravityFillOpacity, context: context)
+            return
+        }
         let tint = accent(for: panel, readout: readout)
         let radius = min(rect.width, rect.height) * 0.07
         let border = max(1.2, min(rect.width, rect.height) * 0.012)
@@ -436,8 +256,7 @@ enum TelemetryPanelRenderer {
             drawSpeed(config: config, readout: readout, in: body, context: context)
         case .lean:
             drawLean(config: config, readout: readout, in: body, context: context)
-        case .gravity:
-            drawGravity(config: config, readout: readout, in: body, context: context)
+        case .gravity: break // Drawn above without a rectangular card.
         case .battery:
             drawBattery(config: config, readout: readout, accent: tint, in: body, context: context)
         }
@@ -584,56 +403,93 @@ enum TelemetryPanelRenderer {
         context.restoreGState()
     }
 
-    private static func drawGravity(config: TelemetryPanelConfig, readout: TelemetryReadout,
-                                    in rect: CGRect, context: CGContext) {
-        var items: [(label: String, text: String, ratio: Double, danger: Bool)] = []
-        if config.shows(.lateralG) {
-            items.append((readout.lateralLabel, readout.lateralText,
-                          readout.lateralRatio, readout.lateralDanger))
+    /// Static dial artwork. The small dot is a separate cached sprite for cheap motion.
+    private static func drawGravity(in rect: CGRect, dial: GravityDialReading, fillOpacity: CGFloat, context: CGContext) {
+        let u = min(rect.width, rect.height) / GravityDialReading.logicalSize
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let digits = TelemetryAccent.normal.color
+        let color = dial.isWarning ? TelemetryAccent.danger.color : digits
+        let ghost = dial.isWarning ? color : UIColor(red: 160/255, green: 210/255, blue: 225/255, alpha: 1)
+        let r = GravityDialReading.rim * u
+        func ring(_ radius: CGFloat) -> CGRect {
+            CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
         }
-        if config.shows(.longitudinalG) {
-            items.append((readout.longitudinalLabel, readout.longitudinalText,
-                          readout.longitudinalRatio, readout.longitudinalDanger))
+        context.saveGState()
+        defer { context.restoreGState() }
+        if fillOpacity > 0 {
+            context.setFillColor(UIColor(red: 4/255, green: 16/255, blue: 20/255, alpha: fillOpacity).cgColor)
+            context.fillEllipse(in: ring(r))
         }
-        guard !items.isEmpty else { return }
-        let slotHeight = rect.height / CGFloat(items.count)
-        let size = max(7, rect.height * 0.10)
-        let barHeight = max(3, rect.height * 0.07)
-        for (index, item) in items.enumerated() {
-            let top = rect.minY + slotHeight * CGFloat(index)
-            let rowHeight = max(8, slotHeight * 0.52)
-            drawGRow(label: item.label, text: item.text, ratio: item.ratio, danger: item.danger,
-                     in: CGRect(x: rect.minX, y: top, width: rect.width, height: rowHeight),
-                     barY: top + rowHeight + slotHeight * 0.08,
-                     barHeight: barHeight, size: size)
+        context.setLineWidth(1.55 * u)
+        context.setStrokeColor(color.withAlphaComponent(dial.isWarning ? 0.60 : 0.28).cgColor)
+        context.saveGState()
+        context.setShadow(offset: .zero, blur: 7 * u, color: color.withAlphaComponent(0.29).cgColor)
+        context.strokeEllipse(in: ring(r))
+        context.restoreGState()
+        context.setLineWidth(1 * u)
+        context.setStrokeColor(ghost.withAlphaComponent(dial.isWarning ? 0.38 : 0.16).cgColor)
+        for level in [CGFloat(0.5), CGFloat(0.75)] { context.strokeEllipse(in: ring(r * level)) }
+
+        func cross(_ extent: CGFloat) {
+            context.move(to: CGPoint(x: center.x - extent, y: center.y))
+            context.addLine(to: CGPoint(x: center.x + extent, y: center.y))
+            context.move(to: CGPoint(x: center.x, y: center.y - extent))
+            context.addLine(to: CGPoint(x: center.x, y: center.y + extent))
+            context.strokePath()
         }
+        let tick = 6 * u
+        context.setStrokeColor(color.withAlphaComponent(dial.isWarning ? 0.46 : 0.16).cgColor)
+        cross(r + tick)
+        let shadow = NSShadow()
+        shadow.shadowColor = digits.withAlphaComponent(0.40)
+        shadow.shadowBlurRadius = 8 * u
+        let gap = 3 * u
+        let labelEdge = r + tick + gap
+        func number(_ text: String?, at point: CGPoint, edge: CGFloat, alignment: NSTextAlignment = .center) {
+            guard let text else { return }
+            let font = UIFont.monospacedSystemFont(ofSize: 20 * u, weight: .bold)
+            let measured = (text as NSString).size(withAttributes: [.font: font]).width
+            let fitted = measured > edge ? font.withSize(font.pointSize * edge / measured) : font
+            let left: CGFloat
+            switch alignment {
+            case .right: left = point.x - edge
+            case .left: left = point.x
+            default: left = point.x - edge / 2
+            }
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = alignment
+            (text as NSString).draw(in: CGRect(x: left, y: point.y - fitted.lineHeight / 2,
+                                               width: edge, height: fitted.lineHeight), attributes: [
+                .font: fitted, .foregroundColor: digits, .shadow: shadow, .paragraphStyle: paragraph,
+            ])
+        }
+        number(dial.top, at: CGPoint(x: center.x, y: center.y - labelEdge - 10 * u), edge: 95 * u)
+        number(dial.bottom, at: CGPoint(x: center.x, y: center.y + labelEdge + 10 * u), edge: 95 * u)
+        number(dial.left, at: CGPoint(x: center.x - labelEdge, y: center.y), edge: 51 * u, alignment: .right)
+        number(dial.right, at: CGPoint(x: center.x + labelEdge, y: center.y), edge: 51 * u, alignment: .left)
     }
 
-    private static func drawGRow(label: String, text: String, ratio: Double, danger: Bool,
-                                 in row: CGRect, barY: CGFloat, barHeight: CGFloat, size: CGFloat) {
-        drawParts([(label, muted, size, .medium)],
-                  in: CGRect(x: row.minX, y: row.minY, width: row.width * 0.62, height: row.height))
-        drawParts([(text, .white, size * 1.2, .bold)],
-                  in: CGRect(x: row.minX + row.width * 0.62, y: row.minY,
-                             width: row.width * 0.38, height: row.height),
-                  alignment: .right)
-
-        let track = CGRect(x: row.minX, y: barY, width: row.width, height: barHeight)
-        UIColor.white.withAlphaComponent(0.10).setFill()
-        UIBezierPath(roundedRect: track, cornerRadius: barHeight / 2).fill()
-        UIColor.white.withAlphaComponent(0.30).setFill()
-        UIBezierPath(rect: CGRect(x: track.midX - 0.5, y: track.minY,
-                                  width: 1, height: barHeight)).fill()
-
-        let clamped = min(1, max(-1, ratio))
-        let fillWidth = track.width / 2 * CGFloat(abs(clamped))
-        guard fillWidth > 0.5 else { return }
-        let color = danger ? TelemetryAccent.danger.color : TelemetryAccent.normal.color
-        color.setFill()
-        let x = clamped >= 0 ? track.midX : track.midX - fillWidth
-        UIBezierPath(roundedRect: CGRect(x: x, y: track.minY, width: fillWidth, height: barHeight),
-                     cornerRadius: barHeight / 2).fill()
-    }
+    static let gravityMarkerImage: CGImage? = {
+        let size = CGSize(width: 80, height: 80)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: size, format: format).image { output in
+            let context = output.cgContext
+            let center = CGPoint(x: 40, y: 40)
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                         colors: [UIColor.white.withAlphaComponent(0.86).cgColor,
+                                                  UIColor.white.withAlphaComponent(0.30).cgColor,
+                                                  UIColor.white.withAlphaComponent(0).cgColor] as CFArray,
+                                         locations: [0, 0.36, 1]) {
+                context.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
+                                           endCenter: center, endRadius: 38, options: [])
+            }
+            context.setFillColor(UIColor.white.cgColor)
+            context.fillEllipse(in: CGRect(x: 29, y: 29, width: 22, height: 22))
+        }.cgImage
+    }()
 
     private static func drawBattery(config: TelemetryPanelConfig, readout: TelemetryReadout,
                                     accent: TelemetryAccent, in rect: CGRect, context: CGContext) {
@@ -739,8 +595,8 @@ enum TelemetryPanelRenderer {
 // MARK: - 浏览器数据
 
 extension TelemetryReadout {
-    func browserPanels(layout: TelemetryLayout) -> [[String: Any]] {
-        TelemetryPanel.allCases.map { panel in
+    func browserPanels(layout: TelemetryLayout, gravity: GravityDialReading?) -> [[String: Any]] {
+        TelemetryPanel.renderingOrder.map { panel in
             let config = layout.config(panel)
             let accent = TelemetryPanelRenderer.accent(for: panel, readout: self)
             var panelData: [String: Any] = [
@@ -776,14 +632,17 @@ extension TelemetryReadout {
                     "showScale": config.shows(.leanScale)
                 ]) { _, new in new }
             case .gravity:
-                panelData.merge([
-                    "latLabel": lateralLabel, "lonLabel": longitudinalLabel,
-                    "latText": lateralText, "lonText": longitudinalText,
-                    "latRatio": lateralRatio, "lonRatio": longitudinalRatio,
-                    "latDanger": lateralDanger, "lonDanger": longitudinalDanger,
-                    "showLateral": config.shows(.lateralG),
-                    "showLongitudinal": config.shows(.longitudinalG)
-                ]) { _, new in new }
+                if let gravity {
+                    panelData.merge([
+                        "gTop": gravity.top ?? "", "gBottom": gravity.bottom ?? "",
+                        "gLeft": gravity.left ?? "", "gRight": gravity.right ?? "",
+                        "gFill": Double(config.gravityFillOpacity), "gLimit": gravity.isWarning
+                    ]) { _, new in new }
+                    if let position = gravity.position {
+                        panelData["gX"] = Double(position.x)
+                        panelData["gY"] = Double(position.y)
+                    }
+                }
             case .battery:
                 panelData.merge([
                     "soc": socText, "socRatio": socRatio,

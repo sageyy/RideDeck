@@ -2,7 +2,27 @@ import UIKit
 
 /// Live output and settings previews share the same vector renderer.
 enum DashboardSkinRenderer {
-    static func draw(_ readout: DashboardReadout, in rect: CGRect, context: CGContext, mapPicture: CGRect? = nil, preview: Bool = false) {
+    enum MapExample: CaseIterable, Equatable {
+        case browse, route
+
+        var title: String { self == .browse ? CWL("深色地图") : CWL("浅色导航") }
+    }
+
+    struct NavigationPreview: Equatable {
+        let canvasSize: CGSize
+        let sourceSize: CGSize
+        let videoInsets: UIEdgeInsets
+        let sidebarOnRight: Bool
+        let example: MapExample
+
+        var imageSize: CGSize {
+            let scale = min(1, 900 / canvasSize.width, 600 / canvasSize.height)
+            return CGSize(width: canvasSize.width * scale, height: canvasSize.height * scale)
+        }
+    }
+
+    static func draw(_ readout: DashboardReadout, in rect: CGRect, context: CGContext,
+                     mapPicture: CGRect? = nil, drawExample: ((CGRect) -> Void)? = nil) {
         guard rect.width > 8, rect.height > 8 else { return }
         UIGraphicsPushContext(context)
         defer { UIGraphicsPopContext() }
@@ -11,23 +31,49 @@ enum DashboardSkinRenderer {
         case .race: drawRace(readout, in: rect, context: context)
         case .minimal: drawMinimal(readout, in: rect, context: context)
         case .track: drawTrack(readout, in: rect, context: context)
-        case .navigation: drawNavigation(readout, in: rect, context: context, mapPicture: mapPicture, preview: preview)
+        case .navigation: drawNavigation(readout, in: rect, context: context, mapPicture: mapPicture, drawExample: drawExample)
         }
     }
 
     /// Sample telemetry and a schematic, offline map; never attach to a live CarPlay session.
-    static func previewImage(configuration: DashboardSkinConfiguration, size: CGSize, units: RideUnitSystem) -> UIImage {
+    static func previewImage(configuration: DashboardSkinConfiguration, size: CGSize, units: RideUnitSystem,
+                             navigation: NavigationPreview? = nil) -> UIImage {
         let telemetry = TelemetryReadout(speed: 68, peakSpeed: 92, lean: 12.4, signedLean: 12.4, gForce: 0.31,
                                          lateralG: 0.27, longitudinalG: -0.15, soc: 78, voltage: 48.2, current: 5.1,
                                          units: units, thresholds: .standard)
         let readout = DashboardReadout(configuration: configuration, telemetry: telemetry, altitude: 428,
-                                       weather: CurrentRideWeather(temperature: 27, code: 2, isDay: 1))
+                                       weather: CurrentRideWeather(temperature: 27, code: 2, isDay: 1),
+                                       sidebarOnRight: navigation?.sidebarOnRight ?? false)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
         format.opaque = true
         return UIGraphicsImageRenderer(size: size, format: format).image { output in
-            draw(readout, in: CGRect(origin: .zero, size: size), context: output.cgContext, preview: true)
+            let canvas = CGRect(origin: .zero, size: size)
+            let context = output.cgContext
+            guard configuration.skin == .navigation else { draw(readout, in: canvas, context: context); return }
+            let source = CGRect(origin: .zero, size: navigation?.sourceSize ?? size)
+            let safe = navigation.map { geometry -> CGRect in
+                let scale = size.height / geometry.canvasSize.height
+                let i = geometry.videoInsets
+                return canvas.inset(by: UIEdgeInsets(top: i.top * scale, left: i.left * scale,
+                                                     bottom: i.bottom * scale, right: i.right * scale))
+            } ?? canvas
+            guard let map = DashboardMapLayout.place(source: source, in: DashboardMapLayout.viewport(in: canvas).intersection(safe),
+                                                     framing: configuration.mapFraming, sidebarOnRight: readout.sidebarOnRight) else {
+                draw(readout, in: canvas, context: context); return
+            }
+            let scale = map.picture.width / map.source.width
+            let full = CGRect(x: map.picture.minX - map.source.minX * scale, y: map.picture.minY,
+                              width: source.width * scale, height: source.height * scale)
+            let normal = DashboardMapLayout.sourceWindow(in: source, framing: .standard, sidebarOnRight: readout.sidebarOnRight)
+            let dock = (source.width - normal.width) * scale
+            draw(readout, in: canvas, context: context, mapPicture: map.picture) { clip in
+                context.saveGState(); context.clip(to: clip)
+                sampleMap(in: full, dock: dock, sidebarOnRight: readout.sidebarOnRight,
+                          example: navigation?.example ?? .browse, context: context)
+                context.restoreGState()
+            }
         }
     }
 
@@ -94,22 +140,23 @@ enum DashboardSkinRenderer {
                 top: rect.height * 0.86)
     }
 
-    private static func drawNavigation(_ readout: DashboardReadout, in rect: CGRect,
-                                       context: CGContext, mapPicture: CGRect?, preview: Bool) {
+    private static let navigationBackground = UIColor(red: 6/255, green: 10/255, blue: 17/255, alpha: 1)
+
+    private static func drawNavigation(_ readout: DashboardReadout, in rect: CGRect, context: CGContext,
+                                       mapPicture: CGRect?, drawExample: ((CGRect) -> Void)?) {
         let blue = UIColor(red: 0.31, green: 0.66, blue: 1, alpha: 1)
         let red = UIColor(red: 1, green: 0.24, blue: 0.31, alpha: 1)
-        let dark = UIColor(red: 0.025, green: 0.039, blue: 0.065, alpha: 1)
+        let dark = navigationBackground
         let dim = UIColor(red: 0.64, green: 0.73, blue: 0.83, alpha: 1)
         fill(dark, in: rect)
         let compact = DashboardMapLayout.isCompact(rect.size)
         let unit = min(rect.height, rect.width * (compact ? 0.85 : 1))
-        if let map = preview ? DashboardMapLayout.viewport(in: rect) : mapPicture {
-            if preview { sampleMap(in: map, context: context) }
+        if let map = mapPicture {
+            if let drawExample { drawExample(map) }
             else { context.clear(map) }
-            featherMap(in: map, color: dark, context: context)
+            featherMap(in: map, context: context)
         }
-        let left = compact ? CGRect(x: 0.045, y: 0.07, width: 0.43, height: 0.23)
-                           : CGRect(x: 0.051, y: 0.115, width: 0.174, height: 0.715)
+        let left = compact ? DashboardMapLayout.compactWing : DashboardMapLayout.wideWing
         let right = CGRect(x: 1 - left.maxX, y: left.minY, width: left.width, height: left.height)
         let speed = DashboardMetric(label: readout.speedUnit, value: readout.speedText, level: readout.speedRatio)
         navigationWing(speed, ticks: readout.speedTicks, frame: denormalize(left, in: rect), mirrored: false,
@@ -119,7 +166,7 @@ enum DashboardSkinRenderer {
 
         if !compact {
             let leftFrame = denormalize(left, in: rect), rightFrame = denormalize(right, in: rect)
-            let reach = rect.width * 0.205
+            let reach = rect.width * DashboardMapLayout.railReach
             for y in [leftFrame.minY, leftFrame.maxY] {
                 navigationRail(from: leftFrame.maxX, to: leftFrame.maxX + reach, y: y, unit: unit,
                                color: readout.speedBarDanger ? red : blue, context: context)
@@ -148,25 +195,39 @@ enum DashboardSkinRenderer {
         }
     }
 
-    /// The graphics bitmap is cached. These gradients only shape its alpha; the video is
-    /// still a single cropped/aspect-fitted image with no blur or extra per-frame render pass.
-    private static func featherMap(in map: CGRect, color: UIColor, context: CGContext) {
-        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                        colors: [color.cgColor, color.withAlphaComponent(0.40).cgColor,
-                                                 color.withAlphaComponent(0).cgColor] as CFArray,
-                                        locations: [0, 0.46, 1]) else { return }
-        let dx = map.width * CGFloat(DashboardMapLayout.sideFeather)
-        let dy = map.height * CGFloat(DashboardMapLayout.verticalFeather)
+    private static func mapGradient(stops: [CGFloat], opacity: [CGFloat]) -> CGGradient? {
+        let colors = opacity.map { navigationBackground.withAlphaComponent($0).cgColor }
+        return CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: stops)
+    }
+    private static let mapEdge = mapGradient(stops: DashboardMapLayout.edgeStops, opacity: DashboardMapLayout.edgeOpacity)
+    private static let mapVignette = mapGradient(stops: DashboardMapLayout.vignetteStops, opacity: DashboardMapLayout.vignetteOpacity)
+
+    /// A shallow centre tint leaves route guidance legible. The broad elliptical falloff
+    /// rounds off bright corners, while the narrower edge bands seal the actual video edge.
+    /// Both are part of the existing cached artwork, not a filter on each decoded frame.
+    private static func featherMap(in map: CGRect, context: CGContext) {
         context.saveGState()
+        defer { context.restoreGState() }
         context.clip(to: map)
+        if let mapVignette {
+            context.saveGState()
+            context.translateBy(x: map.midX, y: map.midY)
+            context.scaleBy(x: map.width * DashboardMapLayout.vignetteRadii.width,
+                            y: map.height * DashboardMapLayout.vignetteRadii.height)
+            context.drawRadialGradient(mapVignette, startCenter: .zero, startRadius: 0,
+                                       endCenter: .zero, endRadius: 1, options: [.drawsAfterEndLocation])
+            context.restoreGState()
+        }
+        guard let mapEdge else { return }
+        let dx = map.width * DashboardMapLayout.sideFeather
+        let dy = map.height * DashboardMapLayout.verticalFeather
         let bands: [(CGPoint, CGPoint)] = [
             (CGPoint(x: map.minX, y: map.midY), CGPoint(x: map.minX + dx, y: map.midY)),
             (CGPoint(x: map.maxX, y: map.midY), CGPoint(x: map.maxX - dx, y: map.midY)),
             (CGPoint(x: map.midX, y: map.minY), CGPoint(x: map.midX, y: map.minY + dy)),
             (CGPoint(x: map.midX, y: map.maxY), CGPoint(x: map.midX, y: map.maxY - dy)),
         ]
-        for (start, end) in bands { context.drawLinearGradient(gradient, start: start, end: end, options: []) }
-        context.restoreGState()
+        for (start, end) in bands { context.drawLinearGradient(mapEdge, start: start, end: end, options: []) }
     }
 
     private static func navigationRail(from start: CGFloat, to end: CGFloat, y: CGFloat, unit: CGFloat,
@@ -244,13 +305,14 @@ enum DashboardSkinRenderer {
             }
         }
         guard let metric else { return }
-        let digits = CGRect(x: frame.minX + frame.width * (mirrored ? 0.02 : 0.24),
-                            y: frame.minY + frame.height * (compact ? 0.10 : 0.32),
-                            width: frame.width * 0.74, height: frame.height * (compact ? 0.55 : 0.24))
+        // Keep the readouts outboard of the brightest map area; do not mask navigation cards with a solid panel.
+        let digits = CGRect(x: frame.minX + frame.width * 0.15,
+                            y: frame.minY + frame.height * (compact ? 0.10 : 0.36),
+                            width: frame.width * 0.70, height: frame.height * (compact ? 0.55 : 0.24))
         text(metric.value, in: digits, size: min(digits.height * 0.85, unit * (mirrored ? 0.105 : 0.17)),
-             weight: .heavy, color: .white)
+             weight: .heavy, color: .white, glow: navigationBackground)
         let caption = CGRect(x: digits.minX, y: digits.maxY, width: digits.width, height: frame.height * 0.22)
-        text(metric.label, in: caption, size: unit * 0.037, weight: .semibold, color: accent)
+        text(metric.label, in: caption, size: unit * 0.037, weight: .semibold, color: accent, glow: navigationBackground)
     }
 
     private static func denormalize(_ frame: CGRect, in rect: CGRect) -> CGRect {
@@ -258,34 +320,76 @@ enum DashboardSkinRenderer {
                width: frame.width * rect.width, height: frame.height * rect.height)
     }
 
-    private static func sampleMap(in rect: CGRect, context: CGContext) {
-        context.saveGState(); context.clip(to: rect)
+    private static func sampleMap(in source: CGRect, dock: CGFloat, sidebarOnRight: Bool, example: MapExample, context: CGContext) {
+        let compact = DashboardMapLayout.isCompact(source.size)
+        // Model a normal dock before applying the selected crop, just like the incoming frame.
+        let map = CGRect(x: source.minX + (sidebarOnRight ? 0 : dock), y: source.minY,
+                         width: source.width - dock, height: source.height)
+        if dock > 0 {
+            fill(navigationBackground, in: source)
+            let x = sidebarOnRight ? source.maxX - dock / 2 : source.minX + dock / 2
+            for (index, color) in [UIColor.systemBlue, .systemGreen, .systemPink].enumerated() {
+                let side = min(dock * 0.54, map.height * 0.09)
+                let icon = UIBezierPath(roundedRect: CGRect(x: x - side / 2, y: map.minY + map.height * (0.30 + CGFloat(index) * 0.14),
+                                                            width: side, height: side), cornerRadius: side * 0.24)
+                color.setFill(); icon.fill()
+            }
+        }
+        context.saveGState(); context.clip(to: map)
         defer { context.restoreGState() }
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height) }
+        let light = example == .route
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: map.minX + x * map.width, y: map.minY + y * map.height) }
         func stroke(_ points: [CGPoint], color: UIColor, width: CGFloat) {
             guard let first = points.first else { return }
             let street = UIBezierPath(); street.move(to: first); points.dropFirst().forEach { street.addLine(to: $0) }
             street.lineCapStyle = .round; street.lineJoinStyle = .round; street.lineWidth = width
             color.setStroke(); street.stroke()
         }
-        fill(UIColor(red: 0.045, green: 0.09, blue: 0.14, alpha: 1), in: rect)
-        let water = UIColor(red: 0.04, green: 0.20, blue: 0.25, alpha: 1)
-        let road = UIColor(red: 0.27, green: 0.37, blue: 0.49, alpha: 1)
-        stroke([p(-0.03, 0.18), p(0.36, 0.30), p(0.67, 0.32), p(1.02, 0.55)], color: water, width: rect.height * 0.21)
+        fill(light ? UIColor(red: 0.88, green: 0.92, blue: 0.90, alpha: 1)
+                   : UIColor(red: 0.045, green: 0.09, blue: 0.14, alpha: 1), in: map)
+        let water = light ? UIColor(red: 0.70, green: 0.85, blue: 0.90, alpha: 1)
+                          : UIColor(red: 0.04, green: 0.20, blue: 0.25, alpha: 1)
+        let road = light ? UIColor(white: 0.99, alpha: 0.88) : UIColor(red: 0.27, green: 0.37, blue: 0.49, alpha: 1)
+        stroke([p(-0.03, 0.18), p(0.36, 0.30), p(0.67, 0.32), p(1.02, 0.55)], color: water, width: map.height * 0.21)
         for i in 0..<6 {
             let x = CGFloat(i) * 0.21
             stroke([p(x - 0.17, 0.01), p(x - 0.03, 0.32), p(x + 0.095, 0.53), p(x + 0.015, 1.03)],
-                   color: road, width: max(1, rect.height * 0.008))
+                   color: road, width: max(1, map.height * (light ? 0.019 : 0.008)))
         }
-        stroke([p(-0.01, 0.48), p(0.35, 0.58), p(0.66, 0.78), p(1.03, 0.85)], color: road, width: rect.height * 0.036)
-        stroke([p(-0.01, 0.78), p(0.29, 0.71), p(0.54, 0.62), p(0.72, 0.19), p(1.02, 0.12)],
-               color: UIColor(red: 0.22, green: 0.59, blue: 0.97, alpha: 1), width: rect.height * 0.032)
-        let pointer = UIBezierPath(); pointer.move(to: p(0.52, 0.61)); pointer.addLine(to: p(0.60, 0.50))
-        pointer.addLine(to: p(0.58, 0.66)); pointer.addLine(to: p(0.562, 0.61)); pointer.close()
-        UIColor.white.setFill(); pointer.fill()
-        let badge = denormalize(CGRect(x: 0.16, y: 0.10, width: 0.29, height: 0.14), in: rect)
-        fill(UIColor(white: 0.05, alpha: 0.90), in: badge)
-        text(CWL("地图示例"), in: badge, size: rect.height * 0.087, weight: .semibold, color: .white)
+        stroke([p(-0.01, 0.48), p(0.35, 0.58), p(0.66, 0.78), p(1.03, 0.85)], color: road, width: map.height * 0.036)
+        let guide = [p(0.52, 1.03), p(0.64, 0.73), p(0.70, 0.37), p(0.81, 0.23), p(1.02, 0.22)]
+        let route = UIColor(red: 0.12, green: 0.68, blue: 0.47, alpha: 1)
+        if light {
+            stroke(guide, color: UIColor(white: 0.26, alpha: 1), width: map.height * 0.082)
+            stroke(guide, color: route, width: map.height * 0.035)
+        } else {
+            stroke(guide, color: road, width: map.height * 0.032)
+        }
+        let marker = p(0.64, 0.73), radius = map.height * 0.041
+        UIColor.white.setFill()
+        UIBezierPath(ovalIn: CGRect(x: marker.x - radius, y: marker.y - radius, width: radius * 2, height: radius * 2)).fill()
+        let arrow = UIBezierPath()
+        arrow.move(to: CGPoint(x: marker.x, y: marker.y - radius * 0.74))
+        arrow.addLine(to: CGPoint(x: marker.x + radius * 0.60, y: marker.y + radius * 0.54))
+        arrow.addLine(to: CGPoint(x: marker.x, y: marker.y + radius * 0.27))
+        arrow.addLine(to: CGPoint(x: marker.x - radius * 0.60, y: marker.y + radius * 0.54)); arrow.close()
+        (light ? route : UIColor.systemBlue).setFill(); arrow.fill()
+        if light {
+            func card(_ frame: CGRect) {
+                UIColor(red: 0.11, green: 0.16, blue: 0.21, alpha: 0.93).setFill()
+                UIBezierPath(roundedRect: frame, cornerRadius: map.height * 0.027).fill()
+            }
+            let width = compact ? 0.53 : 0.36
+            let turn = denormalize(CGRect(x: 0.055, y: 0.075, width: width, height: 0.21), in: map)
+            card(turn)
+            let headline = CGRect(x: turn.minX, y: turn.minY + turn.height * 0.08, width: turn.width, height: turn.height * 0.53)
+            text("↱ 350 m", in: headline, size: map.height * 0.073, weight: .heavy, color: .white)
+            let hint = CGRect(x: turn.minX, y: headline.maxY, width: turn.width, height: turn.height * 0.30)
+            text(CWL("前方路口右转"), in: hint, size: map.height * 0.042, weight: .semibold, color: .white)
+            let eta = denormalize(CGRect(x: 0.055, y: 0.81, width: width, height: 0.12), in: map)
+            card(eta)
+            text("10:22  ·  13.6 km", in: eta, size: map.height * 0.043, weight: .semibold, color: .white)
+        }
     }
 
     // MARK: 公共绘制

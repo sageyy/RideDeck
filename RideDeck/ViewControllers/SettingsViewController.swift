@@ -587,7 +587,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
 
     /// 布局编辑随时可进入，行驶中也可拖动和缩放（可用「锁定布局」避免误触）。
     private func openTelemetryLayout() {
-        let editor = TelemetryLayoutViewController(vehicleID: VehicleStore.shared.selectedVehicle.id)
+        let editor = TelemetryLayoutViewController(output: store)
         if let navigationController {
             navigationController.pushViewController(editor, animated: true)
         } else {

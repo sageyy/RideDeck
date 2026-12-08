@@ -6,7 +6,10 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
     private let showsEditor: Bool
     private var lastConfiguration: DashboardSkinConfiguration?
     private var lastUnits: RideUnitSystem?
+    private var lastNavigation: DashboardSkinRenderer.NavigationPreview?
     private let preview = UIImageView()
+    private var previewAspect: NSLayoutConstraint?
+    private let exampleMenu = ChoiceMenu(items: DashboardSkinRenderer.MapExample.allCases.map(\.title))
 
     init(skin: DashboardSkin, settings: VehicleOutputSettings, editing: Bool) {
         self.skin = skin
@@ -17,23 +20,65 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
         preview.backgroundColor = .black
         preview.layer.cornerRadius = 12
         preview.clipsToBounds = true
-        preview.heightAnchor.constraint(equalTo: preview.widthAnchor,
-                                        multiplier: skin == .navigation ? 0.42 : 9.0 / 16).isActive = true
+        updatePreviewAspect(skin == .navigation ? 0.48 : 9.0 / 16)
         preview.isAccessibilityElement = true
         preview.accessibilityLabel = CWL("仪表示例预览")
+        exampleMenu.selectedSegmentIndex = 1 // Start with the bright, active-navigation example.
+        exampleMenu.accessibilityLabel = CWL("地图示例")
+        exampleMenu.addTarget(self, action: #selector(refreshPreview), for: .valueChanged)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    override func buildSections() -> [SettingsSection] {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        if skin == .navigation {
+            NotificationCenter.default.addObserver(self, selector: #selector(projectionChanged),
+                                                   name: .carPlayStatusChanged, object: nil)
+        }
+    }
+
+    /// Use the negotiated output shape (or the selected vehicle's profile before connection).
+    /// Only redraw the static diagram when the dimensions, example or skin content change.
+    @objc private func refreshPreview() {
         let configuration = settings.dashboardConfiguration(for: skin)
         let units = SettingsStore.shared.unitSystem
-        if configuration != lastConfiguration || units != lastUnits {
-            lastConfiguration = configuration; lastUnits = units
-            preview.image = DashboardSkinRenderer.previewImage(configuration: configuration,
-                size: skin == .navigation ? CGSize(width: 900, height: 378) : CGSize(width: 800, height: 450), units: units)
+        let navigation: DashboardSkinRenderer.NavigationPreview?
+        if skin == .navigation {
+            let projection = CarPlayService.shared.layoutPreview(for: settings)
+            let example: DashboardSkinRenderer.MapExample = exampleMenu.selectedSegmentIndex == 0 ? .browse : .route
+            navigation = .init(canvasSize: projection.size, sourceSize: projection.sourceSize,
+                               videoInsets: projection.videoInsets, sidebarOnRight: projection.rightHandDrive,
+                               example: example)
+        } else {
+            navigation = nil
         }
+        guard configuration != lastConfiguration || units != lastUnits || navigation != lastNavigation else { return }
+        lastConfiguration = configuration; lastUnits = units; lastNavigation = navigation
+        if let navigation {
+            // A tall preview is letterboxed in the phone, not cropped or squeezed.
+            updatePreviewAspect(min(1.1, navigation.canvasSize.height / navigation.canvasSize.width))
+        }
+        preview.image = DashboardSkinRenderer.previewImage(configuration: configuration,
+            size: navigation?.imageSize ?? CGSize(width: 800, height: 450), units: units, navigation: navigation)
+    }
+
+    private func updatePreviewAspect(_ aspect: CGFloat) {
+        guard previewAspect?.multiplier != aspect else { return }
+        previewAspect?.isActive = false
+        previewAspect = preview.heightAnchor.constraint(equalTo: preview.widthAnchor, multiplier: aspect)
+        previewAspect?.isActive = true
+    }
+
+    @objc private func projectionChanged() {
+        guard viewIfLoaded?.window != nil, navigationController.map({ $0.topViewController === self }) ?? true else { return }
+        refreshPreview()
+    }
+
+    override func buildSections() -> [SettingsSection] {
+        let configuration = settings.dashboardConfiguration(for: skin)
+        refreshPreview()
         let note = skin == .navigation
-            ? CWL("预览使用示例数据和示意地图。投屏时在 CarPlay 打开地图，实时导航会显示在中间。")
+            ? CWL("预览使用示意地图。可切换深色地图或浅色导航，对照真实画面的融合效果。")
             : CWL("预览使用示例数据，不影响骑行记录。")
         let selection: SettingsRow = settings.dashboardSkin == skin
             ? .info(CWL("当前皮肤"), skin.title)
@@ -42,7 +87,10 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
                 self.settings.dashboardSkin = self.skin
                 self.reloadPage()
             }
-        var sections = [SettingsSection(CWL("预览"), footer: skin.subtitle + "\n" + note, [.view(preview), selection])]
+        var previewRows: [SettingsRow] = [.view(preview)]
+        if skin == .navigation { previewRows.append(.control(CWL("地图示例"), exampleMenu)) }
+        previewRows.append(selection)
+        var sections = [SettingsSection(CWL("预览"), footer: skin.subtitle + "\n" + note, previewRows)]
         guard showsEditor else { return sections }
         let fields = DashboardField.allCases
         let rows: [SettingsRow] = skin.slots.map { slot in

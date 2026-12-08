@@ -40,18 +40,61 @@ struct DashboardSkinSmoke {
         invalid[.center] = .lateralG
         precondition(invalid.overrides.isEmpty, "不重复存默认值")
 
-        for size in [CGSize(width: 800, height: 386), CGSize(width: 1024, height: 516), CGSize(width: 480, height: 720)] {
+        for size in [CGSize(width: 800, height: 386), CGSize(width: 1024, height: 516),
+                     CGSize(width: 600, height: 1024), CGSize(width: 480, height: 720)] {
             let frame = CGRect(origin: CGPoint(x: 10, y: 12), size: size)
             let center = DashboardMapLayout.viewport(in: frame)
             let imageWindow = DashboardMapLayout.coreImageViewport(in: frame)
             precondition(frame.contains(center) && frame.contains(imageWindow))
             precondition(abs(center.midX - frame.midX) < 0.001 && abs(center.minY + imageWindow.maxY - frame.minY - frame.maxY) < 0.001)
-            let source = CGSize(width: 800, height: 386)
-            let fit = DashboardMapLayout.aspectFit(source, in: imageWindow)
-            precondition(imageWindow.insetBy(dx: -0.001, dy: -0.001).contains(fit))
-            precondition(abs(fit.midY - imageWindow.midY) < 0.001 && abs(fit.width / fit.height - source.width / source.height) < 0.001)
-            precondition(DashboardMapLayout.isCompact(size) == (size.width < size.height))
+            let compact = DashboardMapLayout.isCompact(size)
+            let wing = compact ? DashboardMapLayout.compactWing : DashboardMapLayout.wideWing
+            let topRail = frame.minY + frame.height * wing.minY
+            precondition(topRail > frame.minY && topRail < frame.minY + frame.height * 0.06)
+            precondition(topRail < center.minY, "上沿必须贴近投屏区顶部，同时高于地图")
+            if compact { precondition(frame.minY + frame.height * wing.maxY < center.minY) }
+            // Simulate device video padding in both coordinate systems and a mismatched source aspect.
+            let topPad: CGFloat = compact ? 110 : 0
+            let safePreview = CGRect(x: frame.minX, y: frame.minY + topPad, width: frame.width, height: frame.height - topPad)
+            let safeOutput = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height - topPad)
+            for sourceSize in [size, CGSize(width: 800, height: 386), CGSize(width: 480, height: 720)] {
+                let source = CGRect(origin: .zero, size: sourceSize)
+                for rightHandDrive in [false, true] {
+                    let preview = DashboardMapLayout.place(source: source, in: center.intersection(safePreview),
+                                                           framing: .hide10, sidebarOnRight: rightHandDrive)!
+                    let output = DashboardMapLayout.place(source: source, in: imageWindow.intersection(safeOutput),
+                                                          framing: .hide10, sidebarOnRight: rightHandDrive)!
+                    precondition(preview.source == output.source)
+                    precondition(preview.source.height == source.height && preview.source.minY == source.minY,
+                                 "浏览和导航都不截掉顶部转向提示或底部到达卡片")
+                    precondition(preview.picture.minY >= topRail && center.insetBy(dx: -0.001, dy: -0.001).contains(preview.picture))
+                    precondition(abs(preview.picture.minX - output.picture.minX) < 0.001 &&
+                                 abs(preview.picture.minY + output.picture.maxY - frame.minY - frame.maxY) < 0.001)
+                    precondition(abs(preview.picture.width / preview.picture.height - preview.source.width / preview.source.height) < 0.001)
+                }
+            }
         }
+        precondition(DashboardMapLayout.wideWing.maxX + DashboardMapLayout.railReach < 0.5, "两侧渐隐线中央留空")
+        precondition(DashboardMapLayout.edgeOpacity.first == 1 && DashboardMapLayout.edgeOpacity.last == 0)
+        func ramp(_ t: CGFloat, _ stops: [CGFloat], _ values: [CGFloat]) -> CGFloat {
+            for i in 1..<stops.count where t <= stops[i] {
+                let u = max(0, (t - stops[i - 1]) / (stops[i] - stops[i - 1]))
+                return values[i - 1] + (values[i] - values[i - 1]) * u
+            }
+            return values.last!
+        }
+        func transmission(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+            let radial = hypot((x - 0.5) / DashboardMapLayout.vignetteRadii.width,
+                               (y - 0.5) / DashboardMapLayout.vignetteRadii.height)
+            let centre = 1 - ramp(radial, DashboardMapLayout.vignetteStops, DashboardMapLayout.vignetteOpacity)
+            let side = 1 - ramp(min(x, 1 - x) / DashboardMapLayout.sideFeather, DashboardMapLayout.edgeStops, DashboardMapLayout.edgeOpacity)
+            let vertical = 1 - ramp(min(y, 1 - y) / DashboardMapLayout.verticalFeather, DashboardMapLayout.edgeStops, DashboardMapLayout.edgeOpacity)
+            return centre * side * vertical
+        }
+        precondition(transmission(0.5, 0.5) > 0.8 && transmission(0.17, 0.14) > 0.7 && transmission(0.17, 0.88) > 0.7,
+                     "地图中心和常见转向/到达卡片区域不应被遮黑")
+        precondition(transmission(0.03, 0.04) < transmission(0.03, 0.50) && transmission(0, 0.5) == 0,
+                     "淡化四角，接缝处与仪表底色完全衔接")
         let wideFrame = CGRect(x: 5, y: 8, width: 800, height: 386)
         let left = DashboardMapLayout.sourceWindow(in: wideFrame, framing: .hide10, sidebarOnRight: false)
         let right = DashboardMapLayout.sourceWindow(in: wideFrame, framing: .hide10, sidebarOnRight: true)
