@@ -161,7 +161,9 @@ struct DashboardSkinSmoke {
             context.setFillColor(CGColor(gray: 1, alpha: 1))
             context.fill(map)
         }
+        var problems: [String] = []
         for preview in [false, true] {
+            let label = preview ? "预览" : "输出"
             let hud = makeBitmap()
             hud.setFillColor(DashboardMapMatte.background)
             hud.fill(bounds)
@@ -184,18 +186,27 @@ struct DashboardSkinSmoke {
                 pixel(at: Int(map.minX + map.width * fraction))[0]
             }
             let outside = pixel(at: Int(map.minX) - 2)
+            if outside[3] != 255 {
+                problems.append("\(label) 基准列 \(Int(map.minX) - 2) 不透明：\(outside)")
+            }
             for fraction in [0, 0.025, 0.975, 1] as [CGFloat] {
                 let x = Int(map.minX + map.width * fraction)
-                precondition(pixel(at: x) == outside && outside[3] == 255,
-                             "分数像素边缘与遮边必须和仪表底色一致")
+                let value = pixel(at: x)
+                if value != outside {
+                    problems.append("\(label) 边缘 f=\(fraction) 第 \(x) 列 \(value) 与基准 \(outside) 不同")
+                }
             }
             let center = red(at: 0.5)
-            precondition(center > 210, "中心画面保持可读")
+            if center <= 210 {
+                problems.append("\(label) 中心画面偏暗：\(center)")
+            }
             for (near, far) in [(0.07, 0.115), (0.93, 0.885)] as [(CGFloat, CGFloat)] {
                 let dim = red(at: near), bright = red(at: far)
-                precondition(dim > outside[0] && dim < bright && bright < center,
-                             "遮边向地图内部逐渐淡出")
+                if !(dim > outside[0] && dim < bright && bright < center) {
+                    problems.append("\(label) 遮边淡出异常：near \(near)=\(dim)，far \(far)=\(bright)，基准 \(outside[0])，中心 \(center)")
+                }
             }
         }
+        precondition(problems.isEmpty, problems.joined(separator: "｜"))
     }
 }
