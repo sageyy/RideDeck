@@ -1,54 +1,122 @@
 import CoreGraphics
+import Foundation
 
-/// Normalized geometry for both the native renderer and the browser. The gauges move along
-/// the same folded rail (bottom → elbow → top), with a fixed physical stroke width per layout.
+/// Vector paths in reference-canvas coordinates, shared by UIKit and both receiver languages.
+struct DashboardSportArtwork: Decodable {
+    typealias Contour = [[CGFloat]]
+
+    struct Wing: Decodable {
+        let outer: Contour
+        let inner: Contour
+        let roof: [CGFloat]
+        let floor: [CGFloat]
+        let spill: Contour
+        let readout: [CGFloat]
+        let legend: [CGFloat]
+    }
+
+    let size: [CGFloat]
+    let shell: Contour
+    let facets: [Contour]
+    let slivers: [Contour]
+    let stripes: [Contour]
+    let etching: [Contour]
+    let wings: [Wing]
+    let segments: [Contour]
+    let zero: [Contour]
+    let one: Contour
+    let digitMasks: [Int]
+
+    private static let bundledData = Bundle.main.url(forResource: "SportCockpit", withExtension: "json")
+        .flatMap { try? Data(contentsOf: $0) }
+    static let bundled = bundledData.flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
+    static let browserJSON = bundledData.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+}
+
 enum DashboardSportLayout {
-    static let wideWing = CGRect(x: 0.025, y: 0.135, width: 0.242, height: 0.66)
-    static let compactWing = CGRect(x: 0.038, y: 0.070, width: 0.442, height: 0.244)
-    static let wideCenter = CGRect(x: 0.27, y: 0.145, width: 0.46, height: 0.64)
-    static let compactCenter = CGRect(x: 0.045, y: 0.340, width: 0.91, height: 0.464)
-    static let footer = CGRect(x: 0.060, y: 0.846, width: 0.88, height: 0.113)
-
-    static let bottom = CGPoint(x: 0.445, y: 0.946)
-    static let elbow = CGPoint(x: 0.247, y: 0.500)
-    static let top = CGPoint(x: 0.445, y: 0.054)
-    static let widthByWing: CGFloat = 0.14
-    static let widthByHeight: CGFloat = 0.108
-    static let divisions = 6
+    static let wideCenter = CGRect(x: 0.323, y: 0.198, width: 0.396, height: 0.611)
+    static let compactCenter = CGRect(x: 0.045, y: 0.516, width: 0.91, height: 0.327)
+    static let wideStage = CGRect(x: 0, y: 0, width: 1, height: 1)
+    static let compactStage = CGRect(x: 0, y: 0.126, width: 1, height: 0.601)
+    static let compactMapStage = CGRect(x: 0, y: 0.025, width: 1, height: 0.483)
+    static let wideFooter = CGRect(x: 0.387, y: 0.894, width: 0.234, height: 0.084)
+    static let compactFooter = CGRect(x: 0.14, y: 0.784, width: 0.72, height: 0.092)
+    static let compactMapFooter = CGRect(x: 0.14, y: 0.876, width: 0.72, height: 0.092)
+    static let compactArtHeightPerWidth: CGFloat = 0.52
+    static let compactFooterHeightPerWidth: CGFloat = 0.106
+    static let compactFooterGap: CGFloat = 0.022
 
     static func resolve(_ rect: CGRect, in bounds: CGRect) -> CGRect {
         CGRect(x: bounds.minX + rect.minX * bounds.width, y: bounds.minY + rect.minY * bounds.height,
                width: rect.width * bounds.width, height: rect.height * bounds.height)
     }
 
-    static func wing(in bounds: CGRect, mirrored: Bool) -> CGRect {
-        let rect = DashboardMapLayout.isCompact(bounds.size) ? compactWing : wideWing
-        let x = mirrored ? 1 - rect.maxX : rect.minX
-        return resolve(CGRect(x: x, y: rect.minY, width: rect.width, height: rect.height), in: bounds)
+    static func stage(in bounds: CGRect, showsMap: Bool) -> CGRect {
+        guard DashboardMapLayout.isCompact(bounds.size) else { return bounds }
+        let frame = resolve(showsMap ? compactMapStage : compactStage, in: bounds)
+        let height = min(frame.height, frame.width * compactArtHeightPerWidth)
+        return CGRect(x: frame.minX, y: frame.midY - height / 2, width: frame.width, height: height)
     }
 
-    static func trackWidth(in wing: CGRect) -> CGFloat { min(wing.width * widthByWing, wing.height * widthByHeight) }
+    static func footer(in bounds: CGRect, showsMap: Bool) -> CGRect {
+        guard DashboardMapLayout.isCompact(bounds.size) else { return resolve(wideFooter, in: bounds) }
+        let frame = resolve(showsMap ? compactMapFooter : compactFooter, in: bounds)
+        let height = min(frame.height, bounds.width * compactFooterHeightPerWidth)
+        let y = showsMap ? frame.minY : stage(in: bounds, showsMap: false).maxY + bounds.height * compactFooterGap
+        return CGRect(x: frame.minX, y: y, width: frame.width, height: height)
+    }
 
     static func fraction(_ value: Double) -> CGFloat { value.isFinite ? CGFloat(min(1, max(0, value))) : 0 }
 
-    static func point(at value: Double, in wing: CGRect, mirrored: Bool) -> CGPoint {
-        let fraction = fraction(value)
-        let (start, end) = fraction <= 0.5 ? (bottom, elbow) : (elbow, top)
-        let t = fraction <= 0.5 ? 2 * fraction : 2 * fraction - 1
-        let x = start.x + (end.x - start.x) * t
-        let y = start.y + (end.y - start.y) * t
-        return CGPoint(x: wing.minX + (mirrored ? 1 - x : x) * wing.width, y: wing.minY + y * wing.height)
+    static func vertices(_ contour: DashboardSportArtwork.Contour) -> [CGPoint] {
+        contour.map { CGPoint(x: $0[0], y: $0[1]) }
+    }
+
+    /// Sample a side of the tapered band from its zero line to the roof. Both edges use the
+    /// same fraction of their height, so the moving white cursor always spans the band.
+    static func point(at fraction: CGFloat, along points: [CGPoint]) -> CGPoint {
+        let base = points[0], elbow = points[1], peak = points[2]
+        let y = base.y + (peak.y - base.y) * fraction
+        let (a, b) = y >= elbow.y ? (base, elbow) : (elbow, peak)
+        let ratio = (y - a.y) / (b.y - a.y)
+        return CGPoint(x: a.x + (b.x - a.x) * ratio, y: y)
+    }
+
+    static func edge(to fraction: CGFloat, along points: [CGPoint]) -> [CGPoint] {
+        let tip = point(at: fraction, along: points)
+        return tip.y < points[1].y ? [points[0], points[1], tip] : [points[0], tip]
     }
 
     static let browserSpec: [String: Any] = [
-        "wideWing": coordinates(wideWing), "compactWing": coordinates(compactWing),
-        "wideCenter": coordinates(wideCenter), "compactCenter": coordinates(compactCenter),
-        "footer": coordinates(footer), "minAspect": DashboardMapLayout.minimumWideAspect,
-        "rail": [bottom, elbow, top].map { [Double($0.x), Double($0.y)] },
-        "stroke": [Double(widthByWing), Double(widthByHeight)],
+        "wideStage": coordinates(wideStage), "compactStage": coordinates(compactStage),
+        "compactMapStage": coordinates(compactMapStage), "footer": coordinates(wideFooter),
+        "compactFooter": coordinates(compactFooter), "compactMapFooter": coordinates(compactMapFooter),
+        "minAspect": DashboardMapLayout.minimumWideAspect,
+        "compactArtHeightPerWidth": Double(compactArtHeightPerWidth),
+        "compactFooterHeightPerWidth": Double(compactFooterHeightPerWidth), "compactFooterGap": Double(compactFooterGap),
     ]
 
     static func coordinates(_ rect: CGRect) -> [Double] {
         [rect.minX, rect.minY, rect.width, rect.height].map { Double($0) }
+    }
+}
+
+/// Speed bands on the reference were denser below 150. Interpolate between adjacent
+/// labeled ticks instead of mapping speed linearly to a visual scale that isn't linear.
+enum DashboardSportSpeedScale {
+    static let standard = 330
+    static let allowed = 30...450
+    static let referenceTicks = [0, 30, 60, 90, 120, 150, 210, 270, 330]
+    static let divisions = referenceTicks.count - 1
+
+    static func ticks(maximumKPH: Int) -> [Double] {
+        referenceTicks.map { Double($0) * Double(maximumKPH) / Double(standard) }
+    }
+
+    static func fraction(speedKPH: Double, maximumKPH: Int) -> Double {
+        guard allowed.contains(maximumKPH), speedKPH.isFinite else { return 0 }
+        let normalized = min(Double(maximumKPH), max(0, speedKPH)) / Double(maximumKPH) * Double(standard)
+        let fraction = normalized <= 150 ? normalized / 30 : 5 + (normalized - 150) / 60
+        return (fraction / Double(divisions) * 1000).rounded() / 1000
     }
 }

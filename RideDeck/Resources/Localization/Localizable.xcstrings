@@ -19892,6 +19892,61 @@
         }
       }
     },
+    "车速刻度": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speed scale"
+          }
+        }
+      }
+    },
+    "仪表最大速度": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximum gauge speed"
+          }
+        }
+      }
+    },
+    "仪表最大速度（km/h）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximum gauge speed (km/h)"
+          }
+        }
+      }
+    },
+    "输入 {1}–{2} km/h 的整数。此设置不限制实际车速。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a whole number from {1} to {2} km/h. This does not limit the actual speed."
+          }
+        }
+      }
+    },
+    "保存": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
     "竞速双翼": {
       "extractionState": "manual",
       "localizations": {

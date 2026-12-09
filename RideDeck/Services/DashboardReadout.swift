@@ -26,6 +26,8 @@ struct DashboardReadout: Equatable {
 
     init(configuration: DashboardSkinConfiguration, telemetry: TelemetryReadout,
          altitude: Double?, weather: CurrentRideWeather?, timeText: String?, sidebarOnRight: Bool = false) {
+        let sport = configuration.skin == .sport
+        let speedMaximum = sport ? Double(configuration.maximumSpeedKPH) : telemetry.thresholds.speedFullScale
         func level(_ value: Double, scale: Double) -> Double? {
             guard value.isFinite, scale.isFinite, scale > 0 else { return nil }
             return (min(1, abs(value / scale)) * 1000).rounded() / 1000
@@ -63,7 +65,7 @@ struct DashboardReadout: Equatable {
                 progress = telemetry.soc.map { _ in telemetry.socRatio }
             case .peakSpeed:
                 text = "\(telemetry.peakText) \(telemetry.speedUnit)"
-                progress = level(telemetry.peakSpeed, scale: telemetry.thresholds.speedFullScale)
+                progress = level(telemetry.peakSpeed, scale: speedMaximum)
             case .time:
                 text = timeText ?? "—"
                 progress = nil
@@ -79,35 +81,34 @@ struct DashboardReadout: Equatable {
         self.sidebarOnRight = sidebarOnRight
         speedText = telemetry.speedText
         speedUnit = telemetry.speedUnit
-        speedRatio = level(telemetry.speed, scale: telemetry.thresholds.speedFullScale) ?? 0
+        speedRatio = sport ? DashboardSportSpeedScale.fraction(speedKPH: telemetry.speed, maximumKPH: configuration.maximumSpeedKPH)
+                          : (level(telemetry.speed, scale: speedMaximum) ?? 0)
         speedBarDanger = telemetry.speedBarDanger
-        let divisions = configuration.skin == .sport ? DashboardSportLayout.divisions : 4
-        speedTicks = configuration.skin.supportsMapWindow ? (0...divisions).map {
-            telemetry.units.formattedSpeed(telemetry.thresholds.speedFullScale * Double($0) / Double(divisions), digits: 0)
-        } : []
+        let tickSpeeds = sport ? DashboardSportSpeedScale.ticks(maximumKPH: configuration.maximumSpeedKPH)
+            : (configuration.skin == .navigation ? (0...4).map { speedMaximum * Double($0) / 4 } : [])
+        speedTicks = tickSpeeds.map { telemetry.units.formattedSpeed($0, digits: 0) }
         let secondaryField = configuration[.secondary]
         secondary = metric(secondaryField)
-        secondaryTicks = configuration.skin == .sport ? Self.ticks(for: secondaryField, telemetry: telemetry) : []
+        secondaryTicks = configuration.skin == .sport ? Self.ticks(for: secondaryField, telemetry: telemetry, speedMaximum: speedMaximum) : []
         footer = DashboardSlot.footer.map { metric(configuration[$0]) }
     }
 
-    private static func ticks(for field: DashboardField, telemetry: TelemetryReadout) -> [String] {
+    private static func ticks(for field: DashboardField, telemetry: TelemetryReadout, speedMaximum: Double) -> [String] {
         let format: (Double) -> String
         switch field {
         case .lean:
             format = { String(format: "%.0f", telemetry.thresholds.leanScale * $0) }
         case .gForce, .lateralG, .longitudinalG:
-            format = { String(format: "%.1f", telemetry.thresholds.gFullScale * $0) }
+            format = { String(format: "%.2f", telemetry.thresholds.gFullScale * $0) }
         case .battery:
             format = { String(format: "%.0f", 100 * $0) }
         case .peakSpeed:
-            format = { telemetry.units.formattedSpeed(telemetry.thresholds.speedFullScale * $0, digits: 0) }
+            format = { telemetry.units.formattedSpeed(speedMaximum * $0, digits: 0) }
         case .altitude, .weather, .time, .hidden:
             return []
         }
-        // Only the three major ticks on the secondary gauge carry numbers.
-        let divisions = DashboardSportLayout.divisions
-        return (0...divisions).map { $0.isMultiple(of: divisions / 2) ? format(Double($0) / Double(divisions)) : "" }
+        let divisions = DashboardSportSpeedScale.divisions
+        return (0...divisions).map { $0.isMultiple(of: 2) ? format(Double($0) / Double(divisions)) : "" }
     }
 
     var browserMessage: [String: Any] {

@@ -84,6 +84,40 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
         reloadPage()
     }
 
+    private func editMaximumSpeed() {
+        let maximum = settings.dashboardConfiguration(for: skin).maximumSpeedKPH
+        let range = DashboardSportSpeedScale.allowed
+        let alert = UIAlertController(title: CWL("仪表最大速度"),
+            message: CWL("输入 {1}–{2} km/h 的整数。此设置不限制实际车速。", [String(range.lowerBound), String(range.upperBound)]),
+            preferredStyle: .alert)
+        alert.addTextField { field in
+            field.text = String(maximum)
+            field.keyboardType = .numberPad
+            field.clearButtonMode = .whileEditing
+            field.accessibilityLabel = CWL("仪表最大速度（km/h）")
+        }
+        func valid(_ text: String?) -> Int? {
+            guard let text, let value = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)), range.contains(value) else { return nil }
+            return value
+        }
+        let save = UIAlertAction(title: CWL("保存"), style: .default) { [weak self, weak alert] _ in
+            guard let self, let value = valid(alert?.textFields?.first?.text) else { return }
+            var configuration = self.settings.dashboardConfiguration(for: self.skin)
+            configuration.maximumSpeedKPH = value
+            self.settings.setDashboardConfiguration(configuration)
+            self.reloadPage()
+        }
+        if let field = alert.textFields?.first {
+            field.addAction(UIAction { [weak save, weak field] _ in
+                save?.isEnabled = valid(field?.text) != nil
+            }, for: .editingChanged)
+        }
+        alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
+        alert.addAction(save)
+        alert.preferredAction = save
+        present(alert, animated: true)
+    }
+
     override func buildSections() -> [SettingsSection] {
         let configuration = settings.dashboardConfiguration(for: skin)
         refreshPreview()
@@ -102,6 +136,13 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
         previewRows.append(selection)
         var sections = [SettingsSection(CWL("预览"), footer: skin.subtitle + "\n" + note, previewRows)]
         guard showsEditor else { return sections }
+        if skin == .sport {
+            sections.append(SettingsSection(CWL("车速刻度"), [
+                .action(CWL("仪表最大速度"), icon: ("speedometer", .systemBlue), detail: { "\(configuration.maximumSpeedKPH) km/h" }) { [weak self] in
+                    self?.editMaximumSpeed()
+                }
+            ]))
+        }
         let fields = DashboardField.allCases
         let rows: [SettingsRow] = skin.slots.map { slot in
             let title = skin.slotTitle(slot)

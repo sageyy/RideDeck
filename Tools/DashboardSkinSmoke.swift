@@ -33,14 +33,21 @@ struct DashboardSkinSmoke {
             let savedBattery = DashboardSkinConfiguration(skin: skin, stored: ["right": "battery"])
             precondition(savedBattery[.right] == .battery && savedBattery.overrides == ["right": "battery"], "保留已保存的电量选项")
         }
-        verifySportLayout()
+        try! verifySportLayout()
+        verifySportSpeedScale()
         var sport = load(.sport)
-        precondition(!sport.showsMap && sport.mapFraming == .full)
+        precondition(!sport.showsMap && sport.mapFraming == .full && sport.maximumSpeedKPH == 330)
         sport.showsMap = true
         sport.mapFraming = .hide12
         sport[.secondary] = .lean
+        sport.maximumSpeedKPH = 180
+        sport.maximumSpeedKPH = 999
+        precondition(sport.maximumSpeedKPH == 180)
         store.set(sport.overrides, forKey: sport.skin.configurationKey, vehicleID: spring)
         precondition(load(.sport) == sport && !load(.sport, vehicle: other).showsMap)
+        precondition(load(.sport, vehicle: other).maximumSpeedKPH == 330)
+        precondition(DashboardSkinConfiguration(skin: .sport, stored: ["maximumSpeedKPH": "-9"]).maximumSpeedKPH == 330)
+        precondition(DashboardSkinConfiguration(skin: .navigation, stored: ["maximumSpeedKPH": "180"]).overrides.isEmpty)
         var mapGate = DashboardRefreshGate()
         precondition(mapGate.select(.skin(sport)))
         let beforeToggle = mapGate.request(at: 1)!
@@ -51,7 +58,7 @@ struct DashboardSkinSmoke {
         let afterToggle = mapGate.request(at: 1)!
         precondition(mapGate.complete(afterToggle))
         store.set(nil, forKey: sport.skin.configurationKey, vehicleID: spring)
-        precondition(load(.sport).overrides.isEmpty && load(.sport).mapFraming == .full)
+        precondition(load(.sport).overrides.isEmpty && load(.sport).maximumSpeedKPH == 330 && load(.sport).mapFraming == .full)
         var navigation = load(.navigation)
         navigation.showsMap = false
         precondition(navigation.showsMap && navigation.overrides.isEmpty, "原红蓝导航仍默认显示地图")
@@ -182,34 +189,43 @@ struct DashboardSkinSmoke {
         print("虚拟仪表设置隔离、时间读数、双翼进度、地图窗口与遮边、在线切换与按需刷新测试通过")
     }
 
-    private static func verifySportLayout() {
+    private static func verifySportLayout() throws {
         let layout = DashboardSportLayout.self
+        let artURL = URL(fileURLWithPath: "RideDeck/Resources/SportCockpit.json")
+        let art = try JSONDecoder().decode(DashboardSportArtwork.self, from: Data(contentsOf: artURL))
+        precondition(art.size == [1152, 432] && art.wings.count == 2 && art.digitMasks.count == 10)
+        precondition(art.facets.count == 7 && art.stripes.count == 2)
+        for (side, wing) in art.wings.enumerated() {
+            precondition(wing.outer.count == 3 && wing.inner.count == 3)
+            let outer = layout.vertices(wing.outer), inner = layout.vertices(wing.inner)
+            var y: CGFloat = outer[0].y + 1
+            for tick in 0...8 {
+                let fraction = CGFloat(tick) / 8
+                let a = layout.point(at: fraction, along: outer), b = layout.point(at: fraction, along: inner)
+                precondition(abs(a.x - b.x) > 39 && abs(a.y - b.y) <= 2)
+                precondition(side == 0 ? a.x < b.x : a.x > b.x)
+                precondition(a.y < y)
+                y = a.y
+            }
+            precondition(layout.edge(to: 0.125, along: outer).count == 2)
+            precondition(layout.edge(to: 0.875, along: outer).count == 3)
+            precondition(layout.point(at: 0, along: outer) == outer[0])
+            precondition(layout.point(at: 1, along: outer) == outer[2])
+        }
         for size in [CGSize(width: 800, height: 386), CGSize(width: 1920, height: 540),
                      CGSize(width: 600, height: 600), CGSize(width: 480, height: 720)] {
             let bounds = CGRect(origin: CGPoint(x: 9, y: 11), size: size)
-            let left = layout.wing(in: bounds, mirrored: false)
-            let right = layout.wing(in: bounds, mirrored: true)
+            let stage = layout.stage(in: bounds, showsMap: true), foot = layout.footer(in: bounds, showsMap: true)
             let center = DashboardMapLayout.viewport(in: bounds, skin: .sport)
-            let footer = layout.resolve(layout.footer, in: bounds)
-            precondition([left, right, center, footer].allSatisfy { bounds.contains($0) })
-            precondition(!left.intersects(right) && !center.intersects(left) && !center.intersects(right))
-            precondition(footer.minY > max(left.maxY, center.maxY))
-            let width = layout.trackWidth(in: left)
-            precondition(width > min(left.width, left.height) * 0.10 && width <= left.width * 0.14)
-            let base = layout.point(at: 0, in: left, mirrored: false)
-            let full = layout.point(at: 1, in: left, mirrored: false)
-            precondition(abs(base.y - (left.minY + left.height * layout.bottom.y)) < 0.001)
-            precondition(abs(full.y - (left.minY + left.height * layout.top.y)) < 0.001)
-            precondition(layout.point(at: -1, in: left, mirrored: false) == base)
-            precondition(layout.point(at: .nan, in: left, mirrored: false) == base)
-            precondition(layout.point(at: 2, in: left, mirrored: false) == full)
-            var previousY = base.y + 1
-            for i in 0...12 {
-                let a = layout.point(at: Double(i) / 12, in: left, mirrored: false)
-                let b = layout.point(at: Double(i) / 12, in: right, mirrored: true)
-                precondition(left.contains(a) && right.contains(b) && a.y < previousY)
-                precondition(abs(a.y - b.y) < 0.001 && abs(a.x + b.x - 2 * bounds.midX) < 0.001)
-                previousY = a.y
+            precondition([stage, foot, center].allSatisfy { bounds.contains($0) })
+            precondition(foot.minY > center.maxY)
+            if DashboardMapLayout.isCompact(size) {
+                precondition(stage.maxY < center.minY)
+                precondition(layout.stage(in: bounds, showsMap: false).maxY < layout.footer(in: bounds, showsMap: false).minY)
+            } else {
+                precondition(stage == bounds)
+                precondition(center.minX > bounds.minX + bounds.width * 366 / art.size[0])
+                precondition(center.maxX < bounds.minX + bounds.width * 837 / art.size[0])
             }
             let video = DashboardMapLayout.coreImageViewport(in: bounds, skin: .sport)
             precondition(abs(center.minY + video.maxY - bounds.minY - bounds.maxY) < 0.001)
@@ -217,6 +233,20 @@ struct DashboardSkinSmoke {
             let placement = DashboardMapLayout.place(source: source, in: video, framing: .full, sidebarOnRight: false)!
             precondition(video.insetBy(dx: -0.001, dy: -0.001).contains(placement.picture))
             precondition(placement.source == source && abs(placement.picture.width / placement.picture.height - 800.0 / 386) < 0.001)
+        }
+    }
+
+    private static func verifySportSpeedScale() {
+        let scale = DashboardSportSpeedScale.self
+        precondition(scale.ticks(maximumKPH: 330) == [0, 30, 60, 90, 120, 150, 210, 270, 330])
+        precondition(scale.ticks(maximumKPH: 165) == [0, 15, 30, 45, 60, 75, 105, 135, 165])
+        for maximum in [30, 165, 180, 330, 450] {
+            for (index, speed) in scale.ticks(maximumKPH: maximum).enumerated() {
+                precondition(scale.fraction(speedKPH: speed, maximumKPH: maximum) == Double(index) / 8)
+            }
+            precondition(scale.fraction(speedKPH: -8, maximumKPH: maximum) == 0)
+            precondition(scale.fraction(speedKPH: .nan, maximumKPH: maximum) == 0)
+            precondition(scale.fraction(speedKPH: Double(maximum) + 10, maximumKPH: maximum) == 1)
         }
     }
 

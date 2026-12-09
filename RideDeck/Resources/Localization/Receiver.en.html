@@ -134,27 +134,19 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 #telemetry .dash.navigation .dstats b{max-width:94%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:calc(var(--u) * .056);line-height:1.04}
 #telemetry .dash.navigation.compact .dvalue{top:10%;height:55%}
 #telemetry .dash.navigation.compact .dlabel{top:65%}
-/* Sport: lean two-gauge HUD around an optional existing CarPlay picture. */
-#telemetry .dash.sport{display:block;background:#060a11;color:#f2f7ff}
+/* Sport cockpit uses the same vector contours as the instrument renderer. */
+#telemetry .dash.sport{display:block;background:#060a11;color:#f4f8ff}
 #telemetry .dash.sport.with-map{background:transparent}
 #telemetry .dash.sport::before{content:none}
-#telemetry .scenter,#telemetry .swing,#telemetry .sfooter{position:absolute}
-#telemetry .scenter{clip-path:polygon(15% 0,92% 0,100% 28%,85% 100%,8% 100%,0 72%);background:linear-gradient(125deg,transparent 38%,#2689ed88 38% 47%,transparent 47% 52%,#ff395aaa 52% 57%,transparent 57%),linear-gradient(25deg,#091731,#14417a 55%,#061021);box-shadow:inset 0 0 0 1px #4095ff65}
-#telemetry .swing{--accent:#3199ff}
-#telemetry .swing.right{--accent:#ff3854}
-#telemetry .swing svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;color:var(--accent)}
-#telemetry .sread{position:absolute;left:51.8%;top:29%;width:46.4%;height:54%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4%;min-width:0;line-height:1.05}
-#telemetry .swing.right .sread{left:1.8%}
-#telemetry .sread b,#telemetry .sread small,#telemetry .sfooter b,#telemetry .sfooter span{max-width:94%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#telemetry .sread b{font-weight:850;text-shadow:0 0 10px var(--accent)}
-#telemetry .swing.danger b{color:#ff6479}
-#telemetry .sread small,#telemetry .sfooter span{color:#aec9e7}
-#telemetry .sfooter{display:flex;gap:1.2%;margin:0}
-#telemetry .sfooter>div{--tile:#3199ff;position:relative;flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center;padding-top:2px;line-height:1.07;clip-path:polygon(6% 0,100% 0,94% 100%,0 100%);background:linear-gradient(110deg,#102645,#111d32);border-top:max(1px,calc(var(--foot) * .075)) solid var(--tile)}
-#telemetry .sfooter>div:nth-child(2){--tile:#8094ff;background:linear-gradient(110deg,#19274a,#121a36)}
-#telemetry .sfooter>div:nth-child(3){--tile:#ff3854;background:linear-gradient(110deg,#30172d,#221426)}
-#telemetry .sfooter span{font-size:max(6px,min(calc(var(--foot) * .27),calc(var(--u) * .029)))}
-#telemetry .sfooter b{font-size:max(8px,min(calc(var(--foot) * .47),calc(var(--u) * .057)))}
+#telemetry .sface,#telemetry .sfooter{position:absolute}
+#telemetry .sface{overflow:hidden}
+#telemetry .sfooter{display:flex;align-items:stretch;margin:0}
+#telemetry .sfooter>div{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 calc(var(--column) * .103);line-height:1.1;clip-path:polygon(19% 0,98% 0,78% 100%,0 100%);background:linear-gradient(167deg,#184b86 0%,#102c53 53%,#21548c 100%)}
+#telemetry .sfooter>div:nth-child(2){filter:brightness(.95)}
+#telemetry .sfooter>div:nth-child(3){filter:brightness(.87)}
+#telemetry .sfooter b,#telemetry .sfooter span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#telemetry .sfooter span{font-size:max(6px,calc(var(--foot) * .27));color:#b6d1eb}
+#telemetry .sfooter b{font-size:max(7px,min(calc(var(--foot) * .46),calc(var(--column) * .165)));font-weight:850}
 </style>
 </head>
 <body><main><div id="picture"><video id="video" muted autoplay playsinline disablepictureinpicture disableremoteplayback></video><canvas id="view" hidden></canvas><canvas id="hold" hidden></canvas></div><div id="touch"></div></main>
@@ -583,61 +575,100 @@ function dashboardWindowStyle(frame,bounds,spec){
  const cover=unitInterval(spec.sideCover,.036);
  return `left:${clip.x0-bounds.x}px;top:${clip.y0-bounds.y}px;width:${clip.w}px;height:${clip.h}px;--sx:${pct(width)};--sy:${pct(height)};--side-cover:${pct(Math.min(width,cover))}`;
 }
+const SPORT_ART=/*sport-artwork*/null;
 function sportDashboard(m,bounds,frame,windowStyle,validRect,esc){
- const g=m.sport;
- if(!g||!(bounds.w>0&&bounds.h>0))return '';
+ const g=m.sport,art=SPORT_ART;
+ if(!g||!art||!(bounds.w>0&&bounds.h>0))return '';
  const compact=bounds.w<bounds.h*(Number(g.minAspect)||1.25);
- const wing=compact?g.compactWing:g.wideWing,center=compact?g.compactCenter:g.wideCenter;
- const validPoint=p=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&n>=0&&n<=1);
- if(![wing,center,g.footer].every(validRect)||!Array.isArray(g.rail)||g.rail.length!==3||!g.rail.every(validPoint))return '';
- const stroke=Array.isArray(g.stroke)&&g.stroke.length===2&&g.stroke.every(n=>Number.isFinite(n)&&n>0&&n<=.25)?g.stroke:[.14,.108];
- const pos=([x,y,w,h])=>`left:${x*100}%;top:${y*100}%;width:${w*100}%;height:${h*100}%`;
- const fmt=n=>Number(n.toFixed(3));
- const drawWing=(metric,ticks,progress,mirrored,danger)=>{
-  const [x,y,w,h]=wing;
-  const W=bounds.w*w,H=bounds.h*h;
-  const width=Math.min(W*stroke[0],H*stroke[1]);
-  const point=(px,py)=>[(mirrored?1-px:px)*W,py*H];
-  const level=Number.isFinite(progress)?Math.min(1,Math.max(0,progress)):0;
-  const at=t=>{
-   const i=t<=.5?0:1,lerp=t*2-i,[a,b]=[g.rail[i],g.rail[i+1]];
-   return point(a[0]+(b[0]-a[0])*lerp,a[1]+(b[1]-a[1])*lerp);
-  };
-  const points=coords=>coords.map(p=>p.map(fmt).join(' ')).join(' L');
-  const rail='M'+points([at(0),at(.5),at(1)]);
-  const shape='M'+points([[.47,0],[1,0],[.9,.36],[1,.72],[1,1],[.47,1],[.18,.5]].map(p=>point(...p)))+'Z';
-  const line=(d,w,color,opacity,cls='')=>`<path${cls?' class="'+cls+'"':''} d="${d}" fill="none" stroke="${color}" stroke-width="${fmt(w)}" opacity="${opacity}" stroke-linejoin="round"/>`;
-  let svg=`<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${shape}" fill="currentColor" fill-opacity=".075" stroke="currentColor" stroke-opacity=".29"/>`;
-  svg+=line(rail,width*1.19,'currentColor',.16)+line(rail,width*1.06,'currentColor',.54)+line(rail,width,'#101a29',1)+line(rail,width,'currentColor',.11);
-  if(level>0){
-   const tip=at(level),active='M'+points(level>.5?[at(0),at(.5),tip]:[at(0),tip]);
-   svg+=line(active,width*1.26,'currentColor',.28)+line(active,width,'currentColor',1,'sprogress');
-   svg+=line('M'+points([[tip[0]-width*.49,tip[1]],[tip[0]+width*.49,tip[1]]]),Math.max(1,width*.11),'#fff',1,'stip');
-  }
-  const scale=Array.isArray(ticks)?ticks.slice(0,7):[];
-  const sign=mirrored?1:-1,step=W*.027;
-  for(let i=0;i<scale.length;i++){
-   const [tx,ty]=at(i/Math.max(1,scale.length-1)),edge=tx+sign*(width*.64+step*.40);
-   svg+=line('M'+points([[edge,ty],[edge+sign*step,ty]]),Math.max(1,H*.005),'currentColor',.77);
-   if(scale[i]&&(!compact||i===0||i===3||i===6)){
-    const ax=edge+sign*step*1.55,room=Math.min(W*.26,mirrored?W-ax:ax);
-    const font=Math.max(5,Math.min(H*.051,W*.074,room/(String(scale[i]).length*.65)));
-    svg+=`<text x="${fmt(ax)}" y="${fmt(ty)}" dominant-baseline="central" text-anchor="${mirrored?'start':'end'}" font-size="${fmt(font)}" fill="#aec9e7" font-weight="620">${esc(scale[i])}</text>`;
-   }
-  }
-  svg+='</svg>';
-  const font=(text,preferred)=>{
-   const em=[...String(text)].reduce((total,c)=>total+(c.codePointAt(0)<0x250?.64:1),0);
-   return fmt(Math.max(6,Math.min(preferred,W*.43/Math.max(1,em))));
-  };
-  const text=metric?`<div class="sread"><b style="font-size:${font(metric.value,H*(mirrored ? .173 : .25))}px">${esc(metric.value)}</b><small style="font-size:${font(metric.label,Math.min(H*.07,W*.072))}px">${esc(metric.label)}</small></div>`:'';
-  return `<div class="swing ${mirrored?'right':'left'}${danger?' danger':''}" style="${pos([mirrored?1-x-w:x,y,w,h])}">${svg}${text}</div>`;
+ const stage=compact?(frame?g.compactMapStage:g.compactStage):g.wideStage,foot=compact?(frame?g.compactMapFooter:g.compactFooter):g.footer;
+ if(!validRect(stage)||!validRect(foot))return '';
+ const scene=stage.slice(),cards=foot.slice();
+ if(compact){
+  const aspect=bounds.w/bounds.h;
+  scene[3]=Math.min(stage[3],aspect*g.compactArtHeightPerWidth);
+  scene[1]+=(stage[3]-scene[3])/2;
+  cards[3]=Math.min(foot[3],aspect*g.compactFooterHeightPerWidth);
+  if(!frame)cards[1]=scene[1]+scene[3]+g.compactFooterGap;
+ }
+ const [W,H]=art.size,pct=([x,y,w,h])=>`left:${x*100}%;top:${y*100}%;width:${w*100}%;height:${h*100}%`;
+ const f=n=>Number(n.toFixed(3)),xy=p=>p.map(f).join(' ');
+ const path=(p,close=false)=>`M${p.map(xy).join(' L')}${close?'Z':''}`;
+ const paint=(p,fill,opacity=1,cls='')=>`<path${cls?' class="'+cls+'"':''} d="${path(p,true)}" fill="${fill}" opacity="${opacity}"/>`;
+ const line=(p,w,color,opacity=1,cls='')=>`<path${cls?' class="'+cls+'"':''} d="${path(p)}" fill="none" stroke="${color}" stroke-width="${w}" opacity="${opacity}" stroke-linejoin="round" stroke-linecap="round"/>`;
+ const ink=id=>`url(#cockpit-${id})`;
+ const gradient=(id,x1,y1,x2,y2,stops)=>`<linearGradient id="cockpit-${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops.map(([offset,color,alpha=1])=>`<stop offset="${offset}" stop-color="${color}" stop-opacity="${alpha}"/>`).join('')}</linearGradient>`;
+ const axes=art.wings.map(wing=>[0,wing.outer[2][1],0,wing.outer[0][1]]);
+ let defs=gradient('glass',0,42,0,400,[[0,'#0c1729'],[.48,'#070e1a'],[1,'#091321']])
+  +gradient('facet',480,77,537,370,[[0,'#184582'],[.42,'#133b73'],[.77,'#125da6'],[1,'#15447d']])
+  +gradient('blueStrip',0,80,0,355,[[0,'#3e9fff',.8],[.43,'#1b80e7',.62],[.89,'#1b80e7',0]])
+  +gradient('redStrip',0,80,0,355,[[0,'#e42d71',.71],[.44,'#ec254c',.76],[.85,'#ec254c',0]])
+  +gradient('groove0',...axes[0],[[0,'#143056'],[.45,'#122746'],[1,'#114f83']])
+  +gradient('groove1',...axes[1],[[0,'#4a101e'],[.45,'#2e1021'],[1,'#6e1422']])
+  +gradient('fill0',...axes[0],[[0,'#1b53a1'],[.56,'#1085e8'],[1,'#57d9ff']])
+  +gradient('fill1',...axes[1],[[0,'#a50921'],[.53,'#f42b38'],[1,'#ff3040']]);
+ const cut=!!frame&&!compact;
+ if(cut){
+  const {clip}=frame,scaleX=W/(stage[2]*bounds.w),scaleY=H/(stage[3]*bounds.h);
+  const x=(clip.x0-bounds.x-stage[0]*bounds.w)*scaleX,y=(clip.y0-bounds.y-stage[1]*bounds.h)*scaleY;
+  defs+=`<mask id="cockpit-hole" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="white"/><rect x="${f(x)}" y="${f(y)}" width="${f(clip.w*scaleX)}" height="${f(clip.h*scaleY)}" fill="black"/></mask>`;
+ }
+ let face=paint(art.shell,ink('glass'),1,'s-shell');
+ art.facets.forEach((p,i)=>{if(!cut||i!==3)face+=paint(p,ink('facet'),1,i===3?'scenter':'s-facet')});
+ if(!cut){
+  art.slivers.forEach(p=>{face+=paint(p,'#091632',.20)});
+  art.stripes.forEach((p,i)=>{face+=paint(p,ink(i?'redStrip':'blueStrip'),1,'s-stripe')});
+  art.etching.forEach(p=>{face+=line(p,1.35,'#69acdf',.25)});
+ }
+ const digits=(value,[x,y,w,h],color,right=false)=>{
+  const s=String(value);
+  if(!/^[0-9]+$/.test(s))return '';
+  const dx=Math.min(h*1.27,w/(s.length+(s.length-1)*.13)),dy=Math.min(h,dx/1.12),gap=dx*.13;
+  const span=(dx+gap)*s.length-gap,first=x+(right?w-span:(w-span)/2);
+  return [...s].map((d,i)=>{
+   const n=Number(d),a=n===0?art.zero:n===1?[art.one]:art.segments.filter((_,j)=>art.digitMasks[n]&(1<<j));
+   return `<path class="s-digit" d="${a.map(p=>path(p,true)).join(' ')}" fill="${color}" fill-rule="${n===0?'evenodd':'nonzero'}" transform="translate(${f(first+i*(dx+gap))} ${f(y+(h-dy)/2)}) scale(${f(dx)} ${f(dy)})"/>`;
+  }).join('');
  };
- const stats=`<div class="sfooter" style="${pos(g.footer)};--foot:${bounds.h*g.footer[3]}px">${[0,1,2].map(i=>{
+ const lettering=(value,[x,y,w,h],size,color,anchor='middle',weight=850)=>{
+  const s=String(value),em=[...s].reduce((sum,c)=>sum+(c.codePointAt(0)<0x250?.64:1),0);
+  return `<text x="${f(anchor==='middle'?x+w/2:anchor==='end'?x+w:x)}" y="${f(y+h/2)}" dominant-baseline="central" text-anchor="${anchor}" fill="${color}" font-size="${f(Math.min(size,w/Math.max(1,em)))}" font-weight="${weight}">${esc(s)}</text>`;
+ };
+ const at=(t,[base,elbow,top])=>{
+  const y=base[1]+(top[1]-base[1])*t,[a,b]=y>=elbow[1]?[base,elbow]:[elbow,top];
+  return [a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]),y];
+ };
+ const edge=(t,points)=>{const tip=at(t,points);return tip[1]<points[1][1]?[points[0],points[1],tip]:[points[0],tip]};
+ const wing=(w,i,metric,ticks,ratio,danger=false)=>{
+  const left=i===0,color=left?'#2e9dff':'#ff273a',light=left?'#79dfff':'#ff6370',dim='#b6d1eb';
+  const level=Number.isFinite(ratio)?Math.max(0,Math.min(1,ratio)):0;
+  const outer=[...w.outer].reverse(),inner=[...w.inner].reverse();
+  let out=paint(w.spill,color,.20)+paint([...w.outer,...inner],ink('groove'+i),1,'s-groove');
+  if(level>0)out+=paint([...edge(level,w.outer),...edge(level,w.inner).reverse()],ink('fill'+i),1,'sprogress');
+  const main=[w.roof,...outer,w.floor];
+  out+=line(main,15,color,.07)+line(main,9,color,.23)+line(main,5,color,1,'s-outer-rail')+line(main,2,light,.76)+line([w.roof,...inner,w.floor],2.6,light,.79,'s-inner-rail');
+  const scale=Array.isArray(ticks)?ticks.slice(0,9):[];
+  for(let j=0;j<scale.length;j++){
+   const [x,y]=at(j/Math.max(1,scale.length-1),w.outer),sign=left?-1:1,anchor=x+sign*15;
+   const tw=Math.min(76,left?anchor-3:W-anchor-3),r=[left?anchor-tw:anchor,y-9,tw,18];
+   out+=line([[x+sign*2,y],[x+sign*9,y]],1.6,light,.64);
+   if(scale[j]&&(!compact||j%2===0))out+=(left&&digits(scale[j],r,dim,true))||lettering(scale[j],r,20,left?dim:light,left?'end':'start');
+  }
+  if(!metric)return '<g class="swing '+(left?'left':'right')+'">'+out+'</g>';
+  if(Number.isFinite(ratio)){
+   const cursor=[at(level,w.outer),at(level,w.inner)];
+   out+=line(cursor,7,'#060a11')+line(cursor,3.8,'#fff',1,'stip');
+  }
+  const read=w.readout,[rx,ry,rw,rh]=read,valueColor=danger?'#ff273a':'#fff';
+  out+=lettering(metric.label,w.legend,16,light,left?'start':'end',500);
+  out+=(left&&digits(metric.value,[rx,ry+3,rw,rh-6],valueColor))||lettering(metric.value,read,left?44:39,valueColor);
+  if(left)out+=lettering(metric.label,[rx,ry+rh+1,rw,20],16,dim,'middle',500);
+  return '<g class="swing '+(left?'left':'right')+'">'+out+'</g>';
+ };
+ const stats=`<div class="sfooter" style="${pct(cards)};--foot:${bounds.h*cards[3]}px;--column:${bounds.w*cards[2]/3}px">${[0,1,2].map(i=>{
   const p=(m.stats||[])[i];return p?`<div><span>${esc(p.label)}</span><b>${esc(p.value)}</b></div>`:'<div></div>';
  }).join('')}</div>`;
- const inner=frame?`<div class="dmap" style="${windowStyle}"></div>`:`<div class="scenter" style="${pos(center)}"></div>`;
- return `<div class="dash sport${frame?' with-map':''}${compact?' compact':''}" style="--u:${Math.min(bounds.h,bounds.w*.9)}px">${inner}${drawWing({label:m.unit,value:m.speed},m.ticks,m.ratio,false,m.danger)}${drawWing(m.secondary,m.secondaryTicks,m.secondaryLevel,true,false)}${stats}</div>`;
+ const matte=frame?`<div class="dmap" style="${windowStyle}"></div>`:'';
+ return `<div class="dash sport${frame?' with-map':''}${compact?' compact':''}">${matte}<svg class="sface" style="${pct(scene)}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs>${defs}</defs><g${cut?' mask="url(#cockpit-hole)"':''}>${face}</g>${wing(art.wings[0],0,{label:m.unit,value:m.speed},m.ticks,m.ratio,m.danger)}${wing(art.wings[1],1,m.secondary,m.secondaryTicks,m.secondaryLevel)}</svg>${stats}</div>`;
 }
 function applyDashboard(m){
  const el=$('#telemetry'),bounds=alignReadout(el);

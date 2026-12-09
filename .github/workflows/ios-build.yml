@@ -185,6 +185,10 @@ jobs:
               exit 1
             fi
           done
+          if [ ! -s Payload/RideDeck.app/SportCockpit.json ]; then
+            echo "::error::竞速双翼的矢量布局资源未打包进 RideDeck.app"
+            exit 1
+          fi
           zip -qr RideDeck-unsigned.ipa Payload
           ls -lh RideDeck-unsigned.ipa
 

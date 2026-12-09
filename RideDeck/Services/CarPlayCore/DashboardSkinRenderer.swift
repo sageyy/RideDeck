@@ -39,7 +39,7 @@ enum DashboardSkinRenderer {
     /// Sample telemetry and a schematic, offline map; never attach to a live CarPlay session.
     static func previewImage(configuration: DashboardSkinConfiguration, size: CGSize, units: RideUnitSystem,
                              navigation: NavigationPreview? = nil) -> UIImage {
-        let telemetry = TelemetryReadout(speed: 68, peakSpeed: 92, lean: 12.4, signedLean: 12.4, gForce: 0.31,
+        let telemetry = TelemetryReadout(speed: configuration.skin == .sport ? 0 : 68, peakSpeed: 92, lean: 12.4, signedLean: 12.4, gForce: 0.31,
                                          lateralG: 0.27, longitudinalG: -0.15, soc: 78, voltage: 48.2, current: 5.1,
                                          units: units, thresholds: .standard)
         let readout = DashboardReadout(configuration: configuration, telemetry: telemetry, altitude: 428,
@@ -143,143 +143,219 @@ enum DashboardSkinRenderer {
 
     // MARK: 竞速双翼
 
-    private static let sportBlue = UIColor(red: 0.19, green: 0.60, blue: 1, alpha: 1)
-    private static let sportRed = UIColor(red: 1, green: 0.22, blue: 0.33, alpha: 1)
-    private static let sportDim = UIColor(red: 0.68, green: 0.79, blue: 0.91, alpha: 1)
-    private static let sportGradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [
-        UIColor(red: 0.035, green: 0.09, blue: 0.19, alpha: 1).cgColor,
-        UIColor(red: 0.08, green: 0.26, blue: 0.48, alpha: 1).cgColor,
-        UIColor(red: 0.024, green: 0.064, blue: 0.13, alpha: 1).cgColor,
-    ] as CFArray, locations: [0, 0.52, 1])
+    private static let sportBlue = sportColor(0x2e9dff)
+    private static let sportRed = sportColor(0xff273a)
+    private static let sportDim = sportColor(0xb6d1eb)
+    private static let sportGlass = sportGradient([0x0c1729, 0x070e1a, 0x091321], stops: [0, 0.48, 1])
+    private static let sportFacets = sportGradient([0x184582, 0x133b73, 0x125da6, 0x15447d], stops: [0, 0.42, 0.77, 1])
+    private static let sportStripes = [sportGradient([0x3e9fff, 0x1b80e7, 0x1b80e7], alphas: [0.8, 0.62, 0], stops: [0, 0.43, 0.89]),
+                                       sportGradient([0xe42d71, 0xec254c, 0xec254c], alphas: [0.71, 0.76, 0], stops: [0, 0.44, 0.85])]
+    private static let sportFills = [sportGradient([0x1b53a1, 0x1085e8, 0x57d9ff], stops: [0, 0.56, 1]),
+                                     sportGradient([0xa50921, 0xf42b38, 0xff3040], stops: [0, 0.53, 1])]
+    private static let sportGrooves = [sportGradient([0x143056, 0x122746, 0x114f83], stops: [0, 0.45, 1]),
+                                       sportGradient([0x4a101e, 0x2e1021, 0x6e1422], stops: [0, 0.45, 1])]
+    private static let sportFooter = sportGradient([0x174c86, 0x102c53, 0x21548c], stops: [0, 0.58, 1])
+
+    private static func sportColor(_ rgb: UInt32, alpha: CGFloat = 1) -> UIColor {
+        UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: alpha)
+    }
+
+    private static func sportGradient(_ colors: [UInt32], alphas: [CGFloat]? = nil, stops: [CGFloat]) -> CGGradient? {
+        let stopsColors = colors.enumerated().map { sportColor($0.element, alpha: alphas?[$0.offset] ?? 1).cgColor }
+        return CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: stopsColors as CFArray, locations: stops)
+    }
 
     private static func drawSport(_ readout: DashboardReadout, in rect: CGRect, context: CGContext,
                                   mapPicture: CGRect?, drawExample: ((CGRect) -> Void)?) {
         fill(navigationBackground, in: rect)
+        guard let art = DashboardSportArtwork.bundled else {
+            drawTrack(readout, in: rect, context: context)
+            return
+        }
         let compact = DashboardMapLayout.isCompact(rect.size)
-        let unit = min(rect.height, rect.width * 0.9)
-        let center = DashboardMapLayout.viewport(in: rect, skin: .sport)
-        let plate = sportShape([(0.15, 0), (0.92, 0), (1, 0.28), (0.85, 1), (0.08, 1), (0, 0.72)], in: center)
-        if let mapPicture {
-            DashboardMapMatte.draw(in: mapPicture, context: context, sample: drawExample)
-        } else {
+        let stage = DashboardSportLayout.stage(in: rect, showsMap: readout.showsMap)
+        func insideStage(_ draw: () -> Void) {
             context.saveGState()
-            context.addPath(plate.cgPath); context.clip()
-            if let sportGradient {
-                context.drawLinearGradient(sportGradient, start: CGPoint(x: center.minX, y: center.maxY),
-                                           end: CGPoint(x: center.maxX, y: center.minY), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-            }
-            let stripes: [([(CGFloat, CGFloat)], UIColor)] = [
-                ([(0.53, 0), (0.65, 0), (0.35, 1), (0.23, 1)], sportBlue.withAlphaComponent(0.44)),
-                ([(0.68, 0), (0.75, 0), (0.45, 1), (0.38, 1)], sportRed.withAlphaComponent(0.67)),
-                ([(0.85, 0), (1.10, 0), (0.80, 1), (0.55, 1)], UIColor.black.withAlphaComponent(0.22)),
-            ]
-            for (points, color) in stripes { color.setFill(); sportShape(points, in: center).fill() }
+            context.translateBy(x: stage.minX, y: stage.minY)
+            context.scaleBy(x: stage.width / art.size[0], y: stage.height / art.size[1])
+            draw()
             context.restoreGState()
-            sportStroke(plate, width: max(1, unit * 0.004), color: sportBlue.withAlphaComponent(0.40))
+        }
+        insideStage { drawSportFace(art, mapCutout: mapPicture != nil && !compact, context: context) }
+        if let mapPicture { DashboardMapMatte.draw(in: mapPicture, context: context, sample: drawExample) }
+        insideStage {
+            let speed = DashboardMetric(label: readout.speedUnit, value: readout.speedText, level: readout.speedRatio)
+            sportWing(art.wings[0], art: art, metric: speed, ticks: readout.speedTicks, side: 0, danger: readout.speedBarDanger,
+                      compact: compact, context: context)
+            sportWing(art.wings[1], art: art, metric: readout.secondary, ticks: readout.secondaryTicks, side: 1, danger: false,
+                      compact: compact, context: context)
         }
 
-        let speed = DashboardMetric(label: readout.speedUnit, value: readout.speedText, level: readout.speedRatio)
-        sportWing(speed, ticks: readout.speedTicks, in: DashboardSportLayout.wing(in: rect, mirrored: false),
-                  mirrored: false, compact: compact, danger: readout.speedBarDanger)
-        sportWing(readout.secondary, ticks: readout.secondaryTicks, in: DashboardSportLayout.wing(in: rect, mirrored: true),
-                  mirrored: true, compact: compact, danger: false)
-
-        let footer = DashboardSportLayout.resolve(DashboardSportLayout.footer, in: rect)
+        let footer = DashboardSportLayout.footer(in: rect, showsMap: readout.showsMap)
         let tileWidth = footer.width / CGFloat(readout.footer.count)
-        let gap = max(2, min(tileWidth * 0.036, footer.height * 0.20))
-        let colors = [sportBlue, UIColor(red: 0.50, green: 0.58, blue: 1, alpha: 1), sportRed]
         for (index, metric) in readout.footer.enumerated() {
-            let tile = CGRect(x: footer.minX + tileWidth * CGFloat(index) + gap / 2, y: footer.minY,
-                              width: tileWidth - gap, height: footer.height)
-            let slant = min(0.085, tile.height * 0.27 / tile.width)
-            let outline = sportShape([(slant, 0), (1, 0), (1 - slant, 1), (0, 1)], in: tile)
-            let accent = colors[index]
-            accent.withAlphaComponent(0.14).setFill(); outline.fill()
-            sportStroke(outline, width: max(0.75, unit * 0.002), color: accent.withAlphaComponent(0.47))
-            let rim = sportShape([(slant, 0), (1, 0), (1 - slant * 0.09, 0.09), (slant * 0.91, 0.09)], in: tile)
-            accent.withAlphaComponent(0.76).setFill(); rim.fill()
+            let height = footer.height * (1 - CGFloat(index) * 0.024)
+            let tile = CGRect(x: footer.minX + CGFloat(index) * tileWidth, y: footer.minY + footer.height - height,
+                              width: tileWidth, height: height)
+            let slant = min(tileWidth * 0.26, height * 0.52), gap = max(1, tileWidth * 0.023)
+            let outline = sportPath([CGPoint(x: tile.minX + slant, y: tile.minY),
+                                     CGPoint(x: tile.maxX - gap, y: tile.minY),
+                                     CGPoint(x: tile.maxX - gap - slant, y: tile.maxY),
+                                     CGPoint(x: tile.minX, y: tile.maxY)], closed: true)
+            sportFill(outline, gradient: sportFooter, color: sportColor(0x143765),
+                      start: CGPoint(x: tile.midX, y: tile.minY), end: CGPoint(x: tile.midX, y: tile.maxY), context: context)
             guard let metric else { continue }
-            let name = DashboardSportLayout.resolve(CGRect(x: 0.085, y: 0.13, width: 0.83, height: 0.34), in: tile)
-            let value = DashboardSportLayout.resolve(CGRect(x: 0.085, y: 0.48, width: 0.83, height: 0.46), in: tile)
-            text(metric.label, in: name, size: min(unit * 0.029, name.height * 0.87), weight: .medium, color: sportDim)
-            text(metric.value, in: value, size: min(unit * 0.057, value.height * 0.88), weight: .bold, color: .white)
+            let textX = tile.minX + slant * 0.55, textWidth = tile.width - slant * 1.1 - gap
+            let label = CGRect(x: textX, y: tile.minY + height * 0.02, width: textWidth, height: height * 0.40)
+            let value = CGRect(x: textX, y: tile.minY + height * 0.39, width: textWidth, height: height * 0.56)
+            text(metric.label, in: label, size: min(height * 0.30, textWidth * 0.22), weight: .semibold, color: sportDim)
+            text(metric.value, in: value, size: min(height * 0.46, textWidth * 0.31), weight: .heavy, color: .white)
         }
     }
 
-    private static func sportWing(_ metric: DashboardMetric?, ticks: [String], in wing: CGRect,
-                                  mirrored: Bool, compact: Bool, danger: Bool) {
-        let layout = DashboardSportLayout.self
-        let accent = mirrored ? sportRed : sportBlue
-        let width = layout.trackWidth(in: wing)
-        let height = wing.height
-        func point(_ fraction: Double) -> CGPoint { layout.point(at: fraction, in: wing, mirrored: mirrored) }
-        // Decorative rails do not contribute to the measured progress distance.
-        let panel = sportShape([(0.47, 0), (1, 0), (0.90, 0.36), (1, 0.72), (1, 1),
-                                (0.47, 1), (0.18, 0.50)], in: wing, mirrored: mirrored)
-        accent.withAlphaComponent(0.075).setFill(); panel.fill()
-        sportStroke(panel, width: max(1, height * 0.004), color: accent.withAlphaComponent(0.29))
-        let track = UIBezierPath()
-        track.move(to: point(0)); track.addLine(to: point(0.5)); track.addLine(to: point(1))
-        sportStroke(track, width: width * 1.19, color: accent.withAlphaComponent(0.16))
-        sportStroke(track, width: width * 1.06, color: accent.withAlphaComponent(0.54))
-        sportStroke(track, width: width, color: UIColor(red: 0.064, green: 0.10, blue: 0.16, alpha: 1))
-        sportStroke(track, width: width, color: accent.withAlphaComponent(0.11))
-
-        let fraction = layout.fraction(metric?.level ?? 0)
-        if fraction > 0 {
-            let tip = point(Double(fraction))
-            let active = UIBezierPath(); active.move(to: point(0))
-            if fraction > 0.5 { active.addLine(to: point(0.5)) }
-            active.addLine(to: tip)
-            sportStroke(active, width: width * 1.26, color: accent.withAlphaComponent(0.28))
-            sportStroke(active, width: width, color: accent)
-            let tipLine = UIBezierPath()
-            tipLine.move(to: CGPoint(x: tip.x - width * 0.49, y: tip.y))
-            tipLine.addLine(to: CGPoint(x: tip.x + width * 0.49, y: tip.y))
-            sportStroke(tipLine, width: max(1, width * 0.11), color: .white)
+    private static func drawSportFace(_ art: DashboardSportArtwork, mapCutout: Bool, context: CGContext) {
+        let vertStart = CGPoint(x: 0, y: 42), vertEnd = CGPoint(x: 0, y: 400)
+        sportFill(sportPath(DashboardSportLayout.vertices(art.shell), closed: true), gradient: sportGlass, color: navigationBackground,
+                  start: vertStart, end: vertEnd, context: context)
+        for (index, contour) in art.facets.enumerated() where !mapCutout || index != 3 {
+            let tile = sportPath(DashboardSportLayout.vertices(contour), closed: true)
+            sportFill(tile, gradient: sportFacets, color: sportColor(0x154883),
+                      start: CGPoint(x: 480, y: 77), end: CGPoint(x: 537, y: 370), context: context)
         }
+        if !mapCutout {
+            for contour in art.slivers {
+                sportColor(0x091632, alpha: 0.20).setFill()
+                sportPath(DashboardSportLayout.vertices(contour), closed: true).fill()
+            }
+            for (index, contour) in art.stripes.enumerated() {
+                sportFill(sportPath(DashboardSportLayout.vertices(contour), closed: true), gradient: sportStripes[index],
+                          color: index == 0 ? sportBlue : sportRed, start: CGPoint(x: 0, y: 80), end: CGPoint(x: 0, y: 355), context: context)
+            }
+            for contour in art.etching {
+                sportStroke(sportPath(DashboardSportLayout.vertices(contour)), width: 1.35, color: sportColor(0x69acdf, alpha: 0.25))
+            }
+        }
+    }
 
-        let sign: CGFloat = mirrored ? 1 : -1
-        let step = wing.width * 0.027
-        for (index, label) in ticks.enumerated() {
-            let mark = point(Double(index) / Double(layout.divisions))
-            let x = mark.x + sign * (width * 0.64 + step * 0.40)
-            let line = UIBezierPath(); line.move(to: CGPoint(x: x, y: mark.y))
-            line.addLine(to: CGPoint(x: x + sign * step, y: mark.y))
-            sportStroke(line, width: max(1, height * 0.005), color: accent.withAlphaComponent(0.77))
-            guard !compact || index.isMultiple(of: layout.divisions / 2) else { continue }
-            let anchor = x + sign * (step * 1.55)
-            let room = min(wing.width * 0.26, mirrored ? wing.maxX - anchor : anchor - wing.minX)
-            let font = min(height * 0.051, wing.width * 0.074)
-            let box = CGRect(x: mirrored ? anchor : anchor - room, y: mark.y - font,
-                             width: room, height: font * 2)
-            text(label, in: box, size: font, weight: .semibold, color: sportDim, alignment: mirrored ? .left : .right)
+    private static func sportWing(_ wing: DashboardSportArtwork.Wing, art: DashboardSportArtwork,
+                                  metric: DashboardMetric?, ticks: [String], side: Int, danger: Bool, compact: Bool, context: CGContext) {
+        let layout = DashboardSportLayout.self
+        let outer = layout.vertices(wing.outer), inner = layout.vertices(wing.inner)
+        let accent = side == 0 ? sportBlue : sportRed
+        let light = side == 0 ? sportColor(0x79dfff) : sportColor(0xff6370)
+        let axisTop = CGPoint(x: 0, y: outer[2].y), axisBottom = CGPoint(x: 0, y: outer[0].y)
+        accent.withAlphaComponent(0.20).setFill()
+        sportPath(layout.vertices(wing.spill), closed: true).fill()
+        let groove = sportPath(outer + inner.reversed(), closed: true)
+        sportFill(groove, gradient: sportGrooves[side], color: accent.withAlphaComponent(0.23),
+                  start: axisTop, end: axisBottom, context: context)
+
+        let level = layout.fraction(metric?.level ?? 0)
+        if level > 0 {
+            let face = layout.edge(to: level, along: outer) + layout.edge(to: level, along: inner).reversed()
+            sportFill(sportPath(face, closed: true), gradient: sportFills[side], color: accent,
+                      start: axisTop, end: axisBottom, context: context)
+        }
+        let roof = CGPoint(x: wing.roof[0], y: wing.roof[1]), floor = CGPoint(x: wing.floor[0], y: wing.floor[1])
+        let outerRail = sportPath([roof] + outer.reversed() + [floor])
+        let innerRail = sportPath([roof] + inner.reversed() + [floor])
+        sportStroke(outerRail, width: 15, color: accent.withAlphaComponent(0.07))
+        sportStroke(outerRail, width: 9, color: accent.withAlphaComponent(0.23))
+        sportStroke(outerRail, width: 5, color: accent)
+        sportStroke(outerRail, width: 2, color: light.withAlphaComponent(0.76))
+        sportStroke(innerRail, width: 2.6, color: light.withAlphaComponent(0.79))
+
+        let left = side == 0
+        let tickWidth: CGFloat = 7
+        for (index, tick) in ticks.enumerated() {
+            let position = layout.point(at: CGFloat(index) / CGFloat(max(1, ticks.count - 1)), along: outer)
+            let sign: CGFloat = left ? -1 : 1
+            let anchor = position.x + sign * (tickWidth + 8)
+            let width = min(76, left ? anchor - 3 : art.size[0] - anchor - 3)
+            let tickLine = sportPath([CGPoint(x: position.x + sign * 2, y: position.y),
+                                      CGPoint(x: position.x + sign * (tickWidth + 2), y: position.y)])
+            sportStroke(tickLine, width: 1.6, color: light.withAlphaComponent(0.64))
+            guard !tick.isEmpty, !compact || index.isMultiple(of: 2) else { continue }
+            let box = CGRect(x: left ? anchor - width : anchor, y: position.y - 9, width: width, height: 18)
+            if !left || !sportDigits(tick, in: box, art: art, alignment: .right, color: sportDim) {
+                text(tick, in: box, size: 20, weight: .heavy, color: left ? sportDim : light, alignment: left ? .right : .left)
+            }
         }
         guard let metric else { return }
-        let dx: CGFloat = mirrored ? 0.018 : 0.518
-        let value = layout.resolve(CGRect(x: dx, y: 0.29, width: 0.464, height: 0.35), in: wing)
-        let caption = layout.resolve(CGRect(x: dx, y: 0.65, width: 0.464, height: 0.18), in: wing)
-        text(metric.value, in: value, size: height * (mirrored ? 0.173 : 0.25), weight: .heavy,
-             color: danger ? sportRed : .white, glow: accent)
-        text(metric.label, in: caption, size: min(height * 0.070, wing.width * 0.072), weight: .medium, color: sportDim)
+        if metric.level != nil {
+            let a = layout.point(at: level, along: outer), b = layout.point(at: level, along: inner)
+            let marker = sportPath([a, b])
+            sportStroke(marker, width: 7, color: navigationBackground)
+            sportStroke(marker, width: 3.8, color: .white)
+        }
+        let box = CGRect(x: wing.readout[0], y: wing.readout[1], width: wing.readout[2], height: wing.readout[3])
+        let legend = CGRect(x: wing.legend[0], y: wing.legend[1], width: wing.legend[2], height: wing.legend[3])
+        let valueColor = danger ? sportRed : UIColor.white
+        text(metric.label, in: legend, size: 16, weight: .medium, color: light, alignment: left ? .left : .right)
+        if !left || !sportDigits(metric.value, in: box.insetBy(dx: 0, dy: 3), art: art, alignment: .center, color: valueColor) {
+            text(metric.value, in: box, size: left ? 44 : 39, weight: .heavy, color: valueColor)
+        }
+        if left {
+            text(metric.label, in: CGRect(x: box.minX, y: box.maxY + 1, width: box.width, height: 20),
+                 size: 16, weight: .medium, color: sportDim)
+        }
     }
 
-    private static func sportShape(_ points: [(CGFloat, CGFloat)], in rect: CGRect, mirrored: Bool = false) -> UIBezierPath {
-        let path = UIBezierPath()
-        for (index, point) in points.enumerated() {
-            let (x, y) = point
-            let position = CGPoint(x: rect.minX + (mirrored ? 1 - x : x) * rect.width, y: rect.minY + y * rect.height)
-            if index == 0 { path.move(to: position) } else { path.addLine(to: position) }
+    /// Extended, bevelled numerals, in particular the large squared-off zero from the reference.
+    private static func sportDigits(_ value: String, in rect: CGRect, art: DashboardSportArtwork,
+                                    alignment: NSTextAlignment, color: UIColor) -> Bool {
+        let digits = value.compactMap(\.wholeNumberValue)
+        guard !digits.isEmpty, digits.count == value.count, digits.allSatisfy({ art.digitMasks.indices.contains($0) }) else { return false }
+        let count = CGFloat(digits.count)
+        let width = min(rect.height * 1.27, rect.width / (count + (count - 1) * 0.13))
+        let height = min(rect.height, width / 1.12)
+        let gap = width * 0.13, total = width * count + gap * (count - 1)
+        let firstX = alignment == .right ? rect.maxX - total : rect.midX - total / 2
+        for (index, digit) in digits.enumerated() {
+            let origin = CGPoint(x: firstX + CGFloat(index) * (width + gap), y: rect.midY - height / 2)
+            let contours: [DashboardSportArtwork.Contour]
+            if digit == 0 { contours = art.zero }
+            else if digit == 1 { contours = [art.one] }
+            else {
+                contours = art.segments.enumerated().compactMap { ordinal, points in
+                    (art.digitMasks[digit] & (1 << ordinal)) != 0 ? points : nil
+                }
+            }
+            let glyph = UIBezierPath()
+            for contour in contours {
+                glyph.append(sportPath(contour.map { CGPoint(x: origin.x + width * $0[0], y: origin.y + height * $0[1]) }, closed: true))
+            }
+            glyph.usesEvenOddFillRule = digit == 0
+            color.setFill(); glyph.fill()
         }
-        path.close()
+        return true
+    }
+
+    private static func sportPath(_ points: [CGPoint], closed: Bool = false) -> UIBezierPath {
+        let path = UIBezierPath()
+        if let first = points.first {
+            path.move(to: first)
+            for point in points.dropFirst() { path.addLine(to: point) }
+            if closed { path.close() }
+        }
         return path
     }
 
     private static func sportStroke(_ path: UIBezierPath, width: CGFloat, color: UIColor) {
         path.lineWidth = width
         path.lineJoinStyle = .round
-        path.lineCapStyle = .butt
+        path.lineCapStyle = .round
         color.setStroke(); path.stroke()
+    }
+
+    private static func sportFill(_ path: UIBezierPath, gradient: CGGradient?, color: UIColor,
+                                  start: CGPoint, end: CGPoint, context: CGContext) {
+        guard let gradient else { color.setFill(); path.fill(); return }
+        context.saveGState()
+        context.addPath(path.cgPath); context.clip()
+        context.drawLinearGradient(gradient, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        context.restoreGState()
     }
 
     private static func drawNavigation(_ readout: DashboardReadout, in rect: CGRect, context: CGContext,

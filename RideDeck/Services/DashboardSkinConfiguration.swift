@@ -134,11 +134,13 @@ enum DashboardMapFraming: String, CaseIterable {
 struct DashboardSkinConfiguration: Equatable {
     private static let mapKey = "mapFraming"
     private static let mapVisibilityKey = "showsMap"
+    private static let speedMaximumKey = "maximumSpeedKPH"
     let skin: DashboardSkin
     private(set) var overrides: [String: String] = [:]
 
     init(skin: DashboardSkin, stored: [String: String]? = nil) {
         self.skin = skin
+        if let raw = stored?[Self.speedMaximumKey], let value = Int(raw) { maximumSpeedKPH = value }
         if stored?[Self.mapVisibilityKey] == "on" { showsMap = true }
         if let raw = stored?[Self.mapKey], let framing = DashboardMapFraming(rawValue: raw) { mapFraming = framing }
         for slot in skin.slots {
@@ -151,6 +153,14 @@ struct DashboardSkinConfiguration: Equatable {
         set {
             guard skin.slots.contains(slot) else { return }
             overrides[slot.rawValue] = newValue == skin.defaultField(for: slot) ? nil : newValue.rawValue
+        }
+    }
+
+    var maximumSpeedKPH: Int {
+        get { overrides[Self.speedMaximumKey].flatMap(Int.init) ?? DashboardSportSpeedScale.standard }
+        set {
+            guard skin == .sport, DashboardSportSpeedScale.allowed.contains(newValue) else { return }
+            overrides[Self.speedMaximumKey] = newValue == DashboardSportSpeedScale.standard ? nil : String(newValue)
         }
     }
 
