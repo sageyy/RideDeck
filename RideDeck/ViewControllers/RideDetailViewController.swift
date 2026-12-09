@@ -9,7 +9,10 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     private let replayPoints: [TrackPoint]
     private let replayPin = MKPointAnnotation()
     private let replaySlider = UISlider()
-    private let replayLabel = UIView.rd_label("", size: 13, weight: .medium)
+    private let replayLabel = UIView.rd_label("", size: GlassDesign.caption, weight: .medium)
+    private let routeButtons = UIStackView()
+    private let recordActions = UIStackView()
+    private let distanceRow = UIStackView()
     private let timelineButton = UIButton(type: .system)
     private let navigateButton = UIButton(type: .system)
     private var routeControlsCard: UIView?
@@ -18,7 +21,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
     private let headerView = UIView()
     private let backButton = UIButton(type: .custom)
-    private let titleLabel = UIView.rd_label("骑行详情", size: 17, weight: .bold)
+    private let titleLabel = UIView.rd_label("骑行详情", size: GlassDesign.sectionTitle, weight: .semibold, lines: 0)
     private let shareButton = UIButton(type: .custom)
 
     // MARK: - 滚动内容
@@ -50,7 +53,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     private let vehicleNameLabel = UIView.rd_label("", size: 18, weight: .heavy)
 
     private let heroCard = UIView.rd_card()
-    private let distanceValueLabel = UIView.rd_label("", size: 56, weight: .black,
+    private let distanceValueLabel = UIView.rd_label("", size: GlassDesign.heroReadout, weight: .black,
                                                      color: Theme.shared.orange)
     private let distanceUnitLabel = UIView.rd_label("km", size: 18, weight: .semibold)
     private let distanceCaptionLabel = UIView.rd_label("骑行里程", size: 13)
@@ -129,6 +132,16 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        scrollView.rd_reserveDock(in: self)
+        let largeType = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        let narrow = view.safeAreaLayoutGuide.layoutFrame.width < 350
+        let axis: NSLayoutConstraint.Axis = largeType || narrow ? .vertical : .horizontal
+        for actions in [routeButtons, recordActions] where actions.axis != axis { actions.axis = axis }
+        let distanceAxis: NSLayoutConstraint.Axis = largeType ? .vertical : .horizontal
+        if distanceRow.axis != distanceAxis {
+            distanceRow.axis = distanceAxis
+            distanceRow.alignment = largeType ? .center : .firstBaseline
+        }
         fitRouteIfReady()
     }
 
@@ -142,17 +155,21 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     private func setupHeader() {
         view.addSubview(headerView)
         headerView.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
+        let preferredHeight = headerView.heightAnchor.constraint(equalToConstant: GlassDesign.minimumTarget + GlassDesign.gap)
+        preferredHeight.priority = .defaultLow
+        NSLayoutConstraint.activate([preferredHeight,
             headerView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            headerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            headerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            headerView.heightAnchor.constraint(equalToConstant: 56)
+            headerView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            headerView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            headerView.heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget + 2 * GlassDesign.tight)
         ])
 
         backButton.setImage(UIImage(systemName: "chevron.left")?.withRenderingMode(.alwaysTemplate),
                             for: .normal)
         shareButton.setImage(UIImage(systemName: "square.and.arrow.up")?.withRenderingMode(.alwaysTemplate),
                              for: .normal)
+        backButton.accessibilityLabel = "返回"
+        shareButton.accessibilityLabel = "分享骑行"
         [backButton, shareButton].forEach {
             headerView.addSubview($0)
             $0.translatesAutoresizingMaskIntoConstraints = false
@@ -174,6 +191,8 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
             titleLabel.centerXAnchor.constraint(equalTo: headerView.centerXAnchor),
             titleLabel.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+            titleLabel.topAnchor.constraint(greaterThanOrEqualTo: headerView.topAnchor, constant: GlassDesign.tight),
+            titleLabel.bottomAnchor.constraint(lessThanOrEqualTo: headerView.bottomAnchor, constant: -GlassDesign.tight),
             titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: backButton.trailingAnchor, constant: 8),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: shareButton.leadingAnchor, constant: -8)
         ])
@@ -211,13 +230,20 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         dateStack.spacing = 4
         dateMainLabel.textAlignment = .center
         dateSubLabel.textAlignment = .center
+        dateMainLabel.numberOfLines = 0
+        dateSubLabel.numberOfLines = 0
         secondaryLabels.append(dateSubLabel)
 
         setupMapPanel()
 
         // 里程大数字
         vehicleNameLabel.textAlignment = .center
-        let distanceRow = UIStackView(arrangedSubviews: [distanceValueLabel, distanceUnitLabel])
+        vehicleNameLabel.numberOfLines = 0
+        distanceValueLabel.rd_useFont(size: GlassDesign.heroReadout, weight: .black, monospaced: true)
+        distanceValueLabel.adjustsFontSizeToFitWidth = true
+        distanceValueLabel.minimumScaleFactor = 0.65
+        distanceValueLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        [distanceValueLabel, distanceUnitLabel].forEach { distanceRow.addArrangedSubview($0) }
         distanceRow.axis = .horizontal
         distanceRow.alignment = .firstBaseline
         distanceRow.spacing = 6
@@ -272,15 +298,14 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         backToListButton.setTitle("返回列表", for: .normal)
         shareDataButton.setTitle("分享线路", for: .normal)
         deleteRecordButton.setTitle("删除", for: .normal)
-        let actions = UIStackView(arrangedSubviews: [backToListButton, shareDataButton, deleteRecordButton])
+        let actions = recordActions
+        [backToListButton, shareDataButton, deleteRecordButton].forEach { actions.addArrangedSubview($0) }
         actions.axis = .horizontal
         actions.distribution = .fillEqually
-        actions.spacing = 12
-        [backToListButton, shareDataButton, deleteRecordButton].forEach {
-            $0.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
-            $0.layer.cornerRadius = Theme.mediumRadius
-            NSLayoutConstraint.activate([$0.heightAnchor.constraint(equalToConstant: 52)])
-        }
+        actions.spacing = GlassDesign.gap
+        backToListButton.rd_style(.secondary)
+        shareDataButton.rd_style(.primary)
+        deleteRecordButton.rd_style(.danger)
 
         [dateStack, mapCard, makeRouteControls(), vehicleNameLabel, heroCard, dataCard,
          speedCard, altitudeCard, actions].forEach { contentStack.addArrangedSubview($0) }
@@ -298,26 +323,29 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         mapPanel.layer.cornerRadius = Theme.mediumRadius
         mapPanel.clipsToBounds = true
         mapPanel.rd_fill(with: mapView)
+        mapHintLabel.textAlignment = .center
+        mapHintLabel.numberOfLines = 0
         mapPanel.addSubview(mapHintLabel)
         mapHintLabel.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             mapHintLabel.centerXAnchor.constraint(equalTo: mapPanel.centerXAnchor),
-            mapHintLabel.centerYAnchor.constraint(equalTo: mapPanel.centerYAnchor)
+            mapHintLabel.centerYAnchor.constraint(equalTo: mapPanel.centerYAnchor),
+            mapHintLabel.widthAnchor.constraint(lessThanOrEqualTo: mapPanel.widthAnchor, constant: -2 * GlassDesign.inset)
         ])
 
         leanButton.addTarget(self, action: #selector(leanDisplayChanged), for: .touchUpInside)
         expandMapButton.addTarget(self, action: #selector(toggleExpandedMap), for: .touchUpInside)
         [leanButton, mapButtonsDivider, expandMapButton].forEach { mapButtons.addArrangedSubview($0) }
         mapButtons.axis = .vertical
-        mapButtons.layer.cornerRadius = 23
+        mapButtons.rd_applyCardStyle(radius: GlassDesign.insetRadius, role: .inset)
+        mapButtons.layer.cornerRadius = GlassDesign.insetRadius
         mapButtons.layer.cornerCurve = .continuous
-        mapButtons.layer.borderWidth = 1 / UIScreen.main.scale
         mapButtons.clipsToBounds = true
         mapButtonsDivider.isAccessibilityElement = false
         mapPanel.addSubview(mapButtons)
         mapButtons.translatesAutoresizingMaskIntoConstraints = false
 
-        leanSummary.layer.cornerRadius = 10
+        leanSummary.rd_applyCardStyle(radius: GlassDesign.controlRadius, role: .inset)
         leanSummary.isUserInteractionEnabled = false
         leanSummary.isHidden = true
         leanSummaryLabel.numberOfLines = 0
@@ -348,8 +376,6 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     private func updateMapButtons() {
         let theme = Theme.shared
         let expanded = expandedMap != nil
-        mapButtons.backgroundColor = theme.card
-        mapButtons.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
         mapButtonsDivider.backgroundColor = theme.border
         let mapControlSymbol = UIImage.SymbolConfiguration(pointSize: 16, weight: .regular)
 
@@ -365,7 +391,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         lean.image = UIImage(systemName: "gyroscope")
         lean.preferredSymbolConfigurationForImage = mapControlSymbol
         lean.contentInsets = .zero
-        lean.baseForegroundColor = showsLean ? .black : theme.text
+        lean.baseForegroundColor = showsLean ? .white : theme.text
         leanButton.configuration = lean
         leanButton.backgroundColor = showsLean ? theme.orange : .clear
         leanButton.accessibilityLabel = "轨迹倾角"
@@ -434,12 +460,15 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         navigateButton.setTitle("去这里", for: .normal)
         navigateButton.setImage(UIImage(systemName: "location"), for: .normal)
         navigateButton.addTarget(self, action: #selector(pickDestination), for: .touchUpInside)
-        for button in [timelineButton, navigateButton] {
-            button.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
-            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        }
-        let buttons = UIStackView(arrangedSubviews: [timelineButton, navigateButton])
+        timelineButton.rd_style(.secondary)
+        navigateButton.rd_style(.primary)
+        let buttons = routeButtons
+        [timelineButton, navigateButton].forEach { buttons.addArrangedSubview($0) }
         buttons.distribution = .fillEqually
+        buttons.spacing = GlassDesign.small
+        let sliderHeight = replaySlider.heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget)
+        sliderHeight.priority = .defaultHigh
+        sliderHeight.isActive = true
         replaySlider.minimumValue = 0
         replaySlider.maximumValue = Float(max(1, replayPoints.count - 1))
         replaySlider.accessibilityLabel = "沿轨迹回放"
@@ -534,10 +563,9 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         column.axis = .vertical
         column.alignment = .center
         column.spacing = 4
-        column.layer.cornerRadius = Theme.smallRadius
+        column.rd_applyCardStyle(radius: GlassDesign.controlRadius, role: .inset)
         column.isLayoutMarginsRelativeArrangement = true
         column.layoutMargins = UIEdgeInsets(top: 12, left: 8, bottom: 12, right: 8)
-        leanColumns.append(column)
         return column
     }
 
@@ -547,7 +575,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         chartTitleLabels.append(titleLabel)
         let unitLabel = overrideUnitLabel ?? UIView.rd_label(unit, size: 14, weight: .semibold)
         if !chartTitleLabels.contains(where: { $0 === unitLabel }) { chartTitleLabels.append(unitLabel) }
-        unitLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
+        unitLabel.rd_useFont(size: GlassDesign.body, weight: .semibold, monospaced: true)
         unitLabel.textAlignment = .right
         unitLabel.isAccessibilityElement = false
         chart.unit = unit
@@ -909,8 +937,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         titleLabel.textColor = theme.text
 
         [backButton, shareButton].forEach {
-            $0.rd_applyCardStyle(radius: GlassDesign.minimumTarget / 2, role: .inset)
-            $0.tintColor = theme.text
+            $0.rd_style(.icon, radius: GlassDesign.minimumTarget / 2)
         }
 
         mapCard.rd_applyCardStyle(radius: GlassDesign.insetRadius)
@@ -923,7 +950,6 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         secondaryLabels.forEach { $0.textColor = theme.secondaryText }
         dataIconViews.forEach { $0.tintColor = theme.secondaryText }
         separatorViews.forEach { $0.backgroundColor = theme.border }
-        leanColumns.forEach { $0.backgroundColor = theme.inset }
         chartTitleLabels.forEach { $0.textColor = theme.text }
 
         // 与原型一致：时间/速度绿，倾角/G 橙，海拔/爬升蓝。
@@ -937,21 +963,10 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         speedChart.lineColor = theme.green
         altitudeChart.lineColor = theme.chartBlue
 
-        backToListButton.rd_applyCardStyle(radius: Theme.mediumRadius)
-        backToListButton.setTitleColor(theme.text, for: .normal)
-        shareDataButton.backgroundColor = theme.text
-        shareDataButton.layer.borderWidth = 0
-        shareDataButton.layer.shadowOpacity = 0
-        shareDataButton.setTitleColor(theme.background, for: .normal)
-        deleteRecordButton.rd_applyCardStyle(radius: Theme.mediumRadius)
-        deleteRecordButton.setTitleColor(.systemRed, for: .normal)
-
-        routeControlsCard?.rd_applyCardStyle(radius: Theme.mediumRadius)
-        timelineButton.tintColor = theme.orange
-        navigateButton.tintColor = theme.orange
-        replaySlider.minimumTrackTintColor = theme.orange
+        routeControlsCard?.rd_applyCardStyle(radius: GlassDesign.insetRadius)
+        replaySlider.minimumTrackTintColor = theme.lean
+        replaySlider.maximumTrackTintColor = theme.border
         mapView.tintColor = theme.orange
-        leanSummary.backgroundColor = theme.card
         leanSummaryLabel.textColor = theme.text
         mapHintLabel.textColor = theme.secondaryText
         expandedMap?.view.backgroundColor = theme.background
@@ -995,8 +1010,8 @@ private final class RideLeanMapBadge: MKAnnotationView {
         collisionMode = .rectangle
         centerOffset = CGPoint(x: 0, y: -17)
         backgroundColor = .systemBackground
-        layer.cornerRadius = 7
-        label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        layer.cornerRadius = GlassDesign.badgeRadius
+        label.rd_useFont(size: GlassDesign.caption, weight: .semibold, monospaced: true, scaled: false)
         label.textAlignment = .center
         label.textColor = .label
         addSubview(label)

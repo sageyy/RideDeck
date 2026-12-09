@@ -2,10 +2,32 @@ import UIKit
 
 /// Long lists share one material behind the rows instead of creating a blur per record.
 enum GlassSurfaceRole: Equatable {
-    case card, chrome, backdrop, inset, row, live
+    case card, chrome, backdrop, inset, row, live, focusCard, focusInset
+    case selection, focusSelection, positive, action, media
 
-    var usesEffect: Bool { self == .card || self == .chrome || self == .backdrop }
-    var hasShadow: Bool { self == .card || self == .chrome }
+    var usesEffect: Bool { self == .card || self == .chrome || self == .backdrop || self == .focusCard }
+    var hasShadow: Bool { self == .card || self == .chrome || self == .focusCard }
+    var isFocus: Bool { self == .live || self == .focusCard || self == .focusInset || self == .focusSelection }
+
+    func fill(_ palette: GlassDesign.Palette) -> UInt32 {
+        switch self {
+        case .backdrop: return palette.canvas
+        case .inset, .focusInset: return palette.insetSurface
+        case .selection, .focusSelection: return palette.selection
+        case .positive: return palette.positive
+        case .action: return GlassDesign.action
+        case .media: return GlassDesign.mediaBlack
+        default: return palette.surface
+        }
+    }
+
+    func edge(_ palette: GlassDesign.Palette) -> UInt32 {
+        switch self {
+        case .selection, .focusSelection: return palette.lean
+        case .positive: return palette.speed
+        default: return palette.separator
+        }
+    }
 }
 
 /// Decorative backing: does not change the content view hierarchy, actions, or hit testing.
@@ -30,7 +52,10 @@ final class GlassSurfaceView: UIView {
         .layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner
     ]) {
         let roleChanged = self.role != role
+        let geometryChanged = layer.cornerRadius != radius || layer.maskedCorners != corners
+        guard roleChanged || geometryChanged || mode == nil else { return }
         self.role = role
+        overrideUserInterfaceStyle = role.isFocus ? .dark : .unspecified
         layer.cornerRadius = radius
         layer.maskedCorners = corners
         effectView?.layer.cornerRadius = radius
@@ -71,21 +96,21 @@ final class GlassSurfaceView: UIView {
     @objc private func accessibilityChanged() { updateMaterial() }
 
     private func updateMaterial(force: Bool = false) {
-        let dark = role == .live || traitCollection.userInterfaceStyle == .dark
-        let palette = GlassDesign.palette(dark: dark)
+        let dark = role.isFocus || traitCollection.userInterfaceStyle == .dark
+        let palette = role.isFocus ? GlassDesign.Focus.palette : GlassDesign.palette(dark: dark)
         let newMode = Self.resolvedMaterial(prefersSolid: !role.usesEffect || window == nil)
         guard force || newMode != mode || darkAppearance != dark else { return }
         mode = newMode; darkAppearance = dark
-        let surface = Theme.color(role == .backdrop ? palette.canvas : palette.surface)
+        let surface = Theme.color(role.fill(palette))
         let effect: UIVisualEffect?
         switch newMode {
         case .liquidGlass:
             if #available(iOS 26.0, *) {
                 let glass = UIGlassEffect(style: .regular)
-                glass.tintColor = surface.withAlphaComponent(dark ? 0.30 : 0.28)
+                glass.tintColor = surface.withAlphaComponent(dark ? 0.30 : GlassDesign.glassTint)
                 effect = glass
             } else { effect = nil }
-        case .legacyBlur: effect = UIBlurEffect(style: .systemMaterial)
+        case .legacyBlur: effect = UIBlurEffect(style: role.isFocus ? .systemMaterialDark : .systemMaterial)
         case .solid: effect = nil
         }
         UIView.performWithoutAnimation {
@@ -109,12 +134,15 @@ final class GlassSurfaceView: UIView {
                 effectView?.removeFromSuperview()
                 effectView = nil
             }
-            backgroundColor = role == .inset ? Theme.color(palette.insetSurface) : (effect == nil ? surface : .clear)
-            layer.borderWidth = role == .backdrop || role == .row ? 0 : 1 / max(traitCollection.displayScale, 1)
-            layer.borderColor = (newMode == .solid ? Theme.color(palette.separator)
+            backgroundColor = effect == nil ? surface : .clear
+            let selected = role == .selection || role == .focusSelection
+            let showsBorder = role != .backdrop && role != .row && role != .action && role != .media
+            layer.borderWidth = selected ? 2 / max(traitCollection.displayScale, 1)
+                : showsBorder ? 1 / max(traitCollection.displayScale, 1) : 0
+            layer.borderColor = (newMode == .solid ? Theme.color(role.edge(palette))
                                  : UIColor.white.withAlphaComponent(dark ? 0.16 : 0.68)).cgColor
             layer.shadowColor = UIColor.black.cgColor
-            layer.shadowRadius = 10
+            layer.shadowRadius = GlassDesign.shadowRadius
             layer.shadowOffset = CGSize(width: 0, height: 2)
             layer.shadowOpacity = role.hasShadow && newMode != .liquidGlass ? (dark ? 0.18 : 0.07) : 0
         }
@@ -184,14 +212,15 @@ enum GlassListStyle {
         table.separatorColor = Theme.shared.border
     }
 
-    static func style(_ cell: UITableViewCell, row: Int, count: Int) {
+    static func style(_ cell: UITableViewCell, row: Int, count: Int, drawsSurface: Bool = true) {
+        cell.backgroundConfiguration = nil
+        cell.backgroundColor = .clear
+        guard drawsSurface else { return }
         var corners = CACornerMask()
         if row == 0 { corners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
         if row == count - 1 { corners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
         let surface = GlassSurfaceView(role: .row, radius: GlassDesign.insetRadius)
         surface.configure(role: .row, radius: GlassDesign.insetRadius, corners: corners)
-        cell.backgroundConfiguration = nil
-        cell.backgroundColor = .clear
         cell.backgroundView = surface
         let selection = UIView()
         selection.backgroundColor = Theme.dynamicColor(\.insetSurface)

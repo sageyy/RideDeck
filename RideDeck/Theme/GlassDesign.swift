@@ -18,23 +18,44 @@ enum GlassDesign {
     static let caption: CGFloat = 12
     static let tabLabel: CGFloat = 11
     static let readout: CGFloat = 20
+    static let heroReadout: CGFloat = 56
+    static let watermark: CGFloat = 90
+    static let settingsIcon: CGFloat = 29
+    static let brandIcon: CGFloat = 56
+    static let badgeRadius: CGFloat = 8
+    static let scrollTail: CGFloat = 16
+    static let glassTint: CGFloat = 0.28
+    static let shadowRadius: CGFloat = 10
     static let dockWidthLimit: CGFloat = 580
     static let rideCircle: CGFloat = 46
+    static let mediaBlack: UInt32 = 0x000000
     static let action: UInt32 = 0xB9400D
 
     struct Palette {
         var canvas, surface, insetSurface, text, secondary, muted, separator: UInt32
-        var speed, lean, altitude, destructive: UInt32
+        var speed, lean, altitude, destructive, selection, positive: UInt32
     }
 
     private static let light = Palette(canvas: 0xF2F5F8, surface: 0xFFFFFF, insetSurface: 0xE9EEF3,
         text: 0x17222F, secondary: 0x505E6D, muted: 0x596879, separator: 0xD5DDE5,
-        speed: 0x006844, lean: 0xA24116, altitude: 0x1A55A2, destructive: 0xB42937)
+        speed: 0x006844, lean: 0xA24116, altitude: 0x1A55A2, destructive: 0xB42937, selection: 0xFFF0E7, positive: 0xE1F4E9)
     private static let dark = Palette(canvas: 0x0E141C, surface: 0x19222D, insetSurface: 0x222E3A,
         text: 0xF3F6FA, secondary: 0xBAC6D2, muted: 0xA0B0C1, separator: 0x374553,
-        speed: 0x70DBA6, lean: 0xFFAF80, altitude: 0x89B9F6, destructive: 0xFF8991)
+        speed: 0x70DBA6, lean: 0xFFAF80, altitude: 0x89B9F6, destructive: 0xFF8991, selection: 0x412D23, positive: 0x18382D)
 
     static func palette(dark: Bool) -> Palette { dark ? Self.dark : light }
+
+    /// Focus surfaces are intentionally dark regardless of the app's theme. Live overlays
+    /// use solid surfaces; the stationary setup overlay may use the regular glass policy.
+    enum Focus {
+        static let palette = GlassDesign.dark
+        static let scrimOpacity: CGFloat = 0.62
+        static let readout: CGFloat = 28
+        static let maximumReading: CGFloat = 40
+        static let maximumUnit: CGFloat = 19
+        static let controlSize: CGFloat = 48
+        static let menuSize: CGFloat = 54
+    }
 
     enum Material: Equatable { case liquidGlass, legacyBlur, solid }
 
@@ -42,6 +63,22 @@ enum GlassDesign {
                          reduceMotion: Bool, prefersSolid: Bool = false) -> Material {
         if reduceTransparency || reduceMotion || prefersSolid { return .solid }
         return supportsLiquidGlass ? .liquidGlass : .legacyBlur
+    }
+
+    /// Apply the actual uncovered viewport overlap without consuming the automatic inset twice.
+    static func scrollBottomInset(viewportBottom: CGFloat, dockTop: CGFloat?,
+                                  automaticInset: CGFloat, spacing: CGFloat) -> CGFloat {
+        let uncovered = dockTop.map {
+            dockOverlap(contentBottom: viewportBottom, stockSafeInset: automaticInset, dockTop: $0)
+        } ?? 0
+        return max(0, spacing) + uncovered
+    }
+
+    /// A compact viewport keeps the same readings but reflows their presentation.
+    static func columns(width: CGFloat, preferred: Int, largeType: Bool) -> Int {
+        if largeType { return preferred == 4 && width >= 370 ? 2 : 1 }
+        if preferred == 4 { return width >= 340 ? 4 : 2 }
+        return width >= 280 ? preferred : 1
     }
 
     /// Reserve only the overlap that UIKit has not already accounted for in the child.

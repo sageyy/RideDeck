@@ -18,11 +18,11 @@ struct GlassCard<Content: View>: View {
             card.background(Color(uiColor: Theme.color(palette.surface)), in: shape)
                 .overlay { shape.strokeBorder(Color(uiColor: Theme.color(palette.separator)), lineWidth: 0.5).allowsHitTesting(false) }
         } else if #available(iOS 26.0, *) {
-            card.glassEffect(.regular.tint(Color(uiColor: Theme.color(palette.surface, alpha: 0.28))), in: shape)
+            card.glassEffect(.regular.tint(Color(uiColor: Theme.color(palette.surface, alpha: GlassDesign.glassTint))), in: shape)
         } else {
             card.background(.regularMaterial, in: shape)
                 .overlay { shape.strokeBorder(Color.white.opacity(dark ? 0.16 : 0.68), lineWidth: 0.5).allowsHitTesting(false) }
-                .shadow(color: .black.opacity(dark ? 0.18 : 0.07), radius: 10, y: 2)
+                .shadow(color: .black.opacity(dark ? 0.18 : 0.07), radius: GlassDesign.shadowRadius, y: 2)
         }
     }
 }
@@ -40,6 +40,22 @@ struct GlassPageBackground: ViewModifier {
             } else {
                 Rectangle().fill(.regularMaterial).ignoresSafeArea()
             }
+        }
+    }
+}
+
+/// Preserve the existing native NavigationStack/List when hosted inside the tab container.
+final class GlassTabHostingController<Content: View>: UIHostingController<Content> {
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let tabs = tabBarController as? MainTabBarController,
+              let dockTop = tabs.dockTop(in: view) else { return }
+        var insets = additionalSafeAreaInsets
+        let stock = max(0, view.safeAreaInsets.bottom - insets.bottom)
+        let reserve = GlassDesign.dockOverlap(contentBottom: view.bounds.maxY, stockSafeInset: stock, dockTop: dockTop)
+        if abs(reserve - insets.bottom) > 0.5 {
+            insets.bottom = reserve
+            additionalSafeAreaInsets = insets
         }
     }
 }

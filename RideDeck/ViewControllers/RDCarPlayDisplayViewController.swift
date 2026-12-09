@@ -9,9 +9,9 @@ final class RDCarPlayDisplayViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        status.font = .preferredFont(forTextStyle: .footnote)
-        status.textColor = .white
-        status.numberOfLines = 2
+        status.rd_useFont(size: GlassDesign.caption)
+        status.textColor = Theme.color(GlassDesign.Focus.palette.text)
+        status.numberOfLines = 0
         status.textAlignment = .center
         let close = button("关闭显示", "xmark.circle") { [weak self] in self?.dismiss(animated: true) }
         let pip = button("画中画", "pip") { _ = CarPlayService.shared.startPictureInPicture() }
@@ -47,12 +47,12 @@ final class RDCarPlayDisplayViewController: UIViewController {
 
     private func button(_ title: String, _ icon: String, run: @escaping () -> Void) -> UIButton {
         let button = UIButton(type: .system)
-        button.tintColor = .white
+        button.rd_style(.focusIcon)
         button.accessibilityLabel = title
         button.setImage(UIImage(systemName: icon), for: .normal)
         button.addAction(UIAction { _ in run() }, for: .touchUpInside)
-        NSLayoutConstraint.activate([button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
-                                     button.heightAnchor.constraint(equalToConstant: 44)])
+        NSLayoutConstraint.activate([button.widthAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget),
+                                     button.heightAnchor.constraint(equalToConstant: GlassDesign.minimumTarget)])
         return button
     }
 }

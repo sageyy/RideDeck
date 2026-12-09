@@ -87,6 +87,7 @@ final class TelemetryLayoutViewController: UIViewController, UIScrollViewDelegat
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        scrollView.rd_reserveDock(in: self)
         updatePreviewVisibility()
     }
 
@@ -103,10 +104,10 @@ final class TelemetryLayoutViewController: UIViewController, UIScrollViewDelegat
         scrollView.delegate = self
         view.addSubview(scrollView)
         NSLayoutConstraint.activate([
-            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             scrollView.topAnchor.constraint(equalTo: view.topAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
         contentStack.axis = .vertical
         contentStack.spacing = 16
@@ -132,7 +133,7 @@ final class TelemetryLayoutViewController: UIViewController, UIScrollViewDelegat
         let previewHost = UIView()
         previewHost.addSubview(preview)
         preview.translatesAutoresizingMaskIntoConstraints = false
-        preview.layer.cornerRadius = 5
+        preview.layer.cornerRadius = GlassDesign.badgeRadius
         preview.layer.masksToBounds = true
         preview.accessibilityLabel = "CarPlay 仪表布局预览"
         let card = UIView.rd_card()
@@ -168,13 +169,11 @@ final class TelemetryLayoutViewController: UIViewController, UIScrollViewDelegat
     }
 
     private func styleAction(_ button: UIButton, title: String, filled: Bool) {
-        var configuration = filled ? UIButton.Configuration.filled() : UIButton.Configuration.gray()
+        var configuration = UIButton.Configuration.plain()
         configuration.title = title
-        configuration.cornerStyle = .medium
-        configuration.baseForegroundColor = Theme.shared.text
-        if filled { configuration.baseBackgroundColor = Theme.shared.orange }
+        configuration.titleLineBreakMode = .byWordWrapping
         button.configuration = configuration
-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        button.rd_style(filled ? .primary : .secondary)
     }
 
     private func buildOptions() {
@@ -254,11 +253,11 @@ final class TelemetryLayoutViewController: UIViewController, UIScrollViewDelegat
         let label = UIView.rd_label(title, size: 15, weight: .regular)
         label.numberOfLines = 0
         let button = UIButton(type: .system)
-        var configuration = UIButton.Configuration.gray()
+        var configuration = UIButton.Configuration.plain()
         configuration.title = options[min(max(0, selected), options.count - 1)]
-        configuration.cornerStyle = .small
-        configuration.baseForegroundColor = Theme.shared.text
+        configuration.titleLineBreakMode = .byWordWrapping
         button.configuration = configuration
+        button.rd_style(.secondary)
         button.showsMenuAsPrimaryAction = true
         button.menu = UIMenu(children: options.enumerated().map { index, text in
             UIAction(title: text, state: index == selected ? .on : .off) { _ in onSelect(index) }
@@ -274,6 +273,7 @@ final class TelemetryLayoutViewController: UIViewController, UIScrollViewDelegat
 
     private func toggleRow(_ title: String, isOn: Bool, onChange: @escaping (Bool) -> Void) -> UIView {
         let label = UIView.rd_label(title, size: 15, weight: .regular)
+        label.numberOfLines = 0
         let toggle = UISwitch()
         toggle.isOn = isOn
         toggle.addAction(UIAction { [weak toggle] _ in
@@ -595,14 +595,14 @@ private final class TelemetryPanelPreviewView: UIView {
         }
         outline.layer.borderColor = UIColor.systemOrange.cgColor
         outline.layer.borderWidth = 2
-        outline.layer.cornerRadius = 6
+        outline.layer.cornerRadius = GlassDesign.badgeRadius
         outline.isUserInteractionEnabled = false
         addSubview(outline)
-        handle.backgroundColor = .systemOrange
+        handle.backgroundColor = Theme.color(GlassDesign.Focus.palette.lean)
         handle.tintColor = .black
         handle.contentMode = .center
         handle.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)
-        handle.layer.cornerRadius = 6
+        handle.layer.cornerRadius = GlassDesign.badgeRadius
         handle.isUserInteractionEnabled = false
         addSubview(handle)
         editGesture.maximumNumberOfTouches = 1

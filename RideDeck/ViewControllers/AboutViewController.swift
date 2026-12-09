@@ -5,7 +5,7 @@ import SwiftUI
 /// 沿用 CarWithin 关于页的分组/行样式，但不包含任何支持或反馈入口。
 final class AboutViewController: RDSettingsPageHost {
 
-    private let identityCard = UIView()
+    private let identityCard = UIView.rd_card()
     private let appIconView = UIImageView(image: UIImage(named: "Logo") ?? UIImage(systemName: "car.fill"))
     private let nameLabel = UILabel()
     private let versionLabel = UILabel()
@@ -26,7 +26,7 @@ final class AboutViewController: RDSettingsPageHost {
             SettingsSection("版本与更新", [
                 .action("检查更新", icon: ("arrow.triangle.2.circlepath", .systemBlue)) { [weak self] in self?.checkUpdates() },
                 .page("版本历史", icon: ("clock.arrow.circlepath", .systemIndigo)) {
-                    UIHostingController(rootView: NavigationStack {
+                    GlassTabHostingController(rootView: NavigationStack {
                         ReleaseHistoryView(installed: Self.installedVersion, canDownload: { !CarPlayService.shared.isRunning })
                     })
                 },
@@ -59,29 +59,31 @@ final class AboutViewController: RDSettingsPageHost {
     private func buildIdentityCard() {
         appIconView.contentMode = .scaleAspectFill
         appIconView.clipsToBounds = true
-        appIconView.layer.cornerRadius = 16
+        appIconView.layer.cornerRadius = GlassDesign.insetRadius
         appIconView.layer.cornerCurve = .continuous
         appIconView.tintColor = Theme.shared.orange
 
         nameLabel.text = "RideDeck"
-        nameLabel.font = .systemFont(ofSize: GlassDesign.pageTitle, weight: .semibold)
+        nameLabel.rd_useFont(size: GlassDesign.pageTitle, weight: .semibold)
+        nameLabel.numberOfLines = 0
         nameLabel.textAlignment = .center
 
         versionLabel.text = Self.versionText
-        versionLabel.font = .preferredFont(forTextStyle: .subheadline)
+        versionLabel.rd_useFont(size: GlassDesign.body)
+        versionLabel.numberOfLines = 0
         versionLabel.textAlignment = .center
 
         introductionLabel.text = "摩托骑行记录 · CarPlay 投屏"
-        introductionLabel.font = .preferredFont(forTextStyle: .footnote)
+        introductionLabel.rd_useFont(size: GlassDesign.caption)
         introductionLabel.textAlignment = .center
         introductionLabel.numberOfLines = 0
 
         let stack = UIStackView(arrangedSubviews: [appIconView, nameLabel, versionLabel, introductionLabel])
         stack.axis = .vertical
         stack.alignment = .center
-        stack.spacing = 4
-        stack.setCustomSpacing(12, after: appIconView)
-        stack.setCustomSpacing(10, after: versionLabel)
+        stack.spacing = GlassDesign.tight
+        stack.setCustomSpacing(GlassDesign.gap, after: appIconView)
+        stack.setCustomSpacing(GlassDesign.gap, after: versionLabel)
         stack.isLayoutMarginsRelativeArrangement = true
         stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 18, leading: 8,
                                                                   bottom: 18, trailing: 8)

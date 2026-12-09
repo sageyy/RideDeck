@@ -70,7 +70,9 @@ private final class RideTabButton: UIButton {
         caption.text = item.title
         caption.textAlignment = .center
         caption.adjustsFontSizeToFitWidth = true
-        caption.minimumScaleFactor = 0.70
+        caption.minimumScaleFactor = 0.85
+        caption.numberOfLines = 2
+        caption.lineBreakMode = .byCharWrapping
         caption.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         caption.adjustsFontForContentSizeCategory = true
         let stack = UIStackView(arrangedSubviews: [iconSlot, caption])
@@ -92,8 +94,7 @@ private final class RideTabButton: UIButton {
     }
 
     private func updateStyle() {
-        caption.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-            for: .systemFont(ofSize: GlassDesign.tabLabel, weight: isSelected || isRide ? .semibold : .medium))
+        caption.rd_useFont(size: GlassDesign.tabLabel, weight: isSelected || isRide ? .semibold : .medium)
         caption.textColor = Theme.dynamicColor(isRide ? \.lean : (isSelected ? \.text : \.secondary))
         glyph.image = (isSelected ? item.selectedImage ?? item.image : item.image)?.withRenderingMode(.alwaysTemplate)
         glyph.tintColor = isRide ? .white : Theme.dynamicColor(isSelected ? \.text : \.secondary)

@@ -33,7 +33,8 @@ private final class VehicleRowView: UIView {
         thumbnail.layer.cornerRadius = Theme.smallRadius
 
         nameLabel.text = vehicle.name
-        nameLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        nameLabel.rd_useFont(size: GlassDesign.body, weight: .semibold)
+        nameLabel.numberOfLines = 0
         nameLabel.textColor = Theme.shared.text
 
         metaLabel.text = {

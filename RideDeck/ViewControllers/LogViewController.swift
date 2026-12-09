@@ -4,6 +4,7 @@ import UIKit
 /// 不引入任何新依赖，也不包含支持或反馈入口。
 final class LogViewController: RDSettingsPageHost {
 
+    private let logCard = UIView.rd_card(radius: GlassDesign.controlRadius, role: .inset)
     private let logView = UITextView()
     private let logQueue = DispatchQueue(label: "RideDeck.log.page", qos: .utility)
     private var refreshing = false
@@ -20,10 +21,13 @@ final class LogViewController: RDSettingsPageHost {
         logView.text = "正在读取日志…"
         logView.isEditable = false
         logView.isSelectable = true
-        logView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        logView.textContainerInset = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
-        logView.layer.cornerRadius = Theme.smallRadius
-        logView.layer.masksToBounds = true
+        logView.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(
+            for: .monospacedSystemFont(ofSize: GlassDesign.caption, weight: .regular))
+        logView.adjustsFontForContentSizeCategory = true
+        logView.textContainerInset = .init(top: GlassDesign.small, left: GlassDesign.small,
+                                           bottom: GlassDesign.small, right: GlassDesign.small)
+        logView.backgroundColor = .clear
+        logCard.rd_fill(with: logView)
         // 固定高度约束，保证 SettingsRow.view 在 insetGrouped 单元格中正确排版。
         logView.heightAnchor.constraint(equalToConstant: 360).isActive = true
         applyTheme()
@@ -38,7 +42,7 @@ final class LogViewController: RDSettingsPageHost {
         let theme = Theme.shared
         return [
             SettingsSection(footer: "显示当前会话日志。复现后可点刷新；分享时会附带上次会话与崩溃报告。", [
-                .view(logView)
+                .view(logCard)
             ]),
             SettingsSection("操作", [
                 .info("日志大小", detail: { [weak self] in self?.logSize ?? "—" }),
@@ -68,9 +72,6 @@ final class LogViewController: RDSettingsPageHost {
         super.applyTheme()
         let theme = Theme.shared
         logView.textColor = theme.text
-        logView.backgroundColor = theme.card
-        logView.layer.borderWidth = 1.0 / UIScreen.main.scale
-        logView.layer.borderColor = theme.border.cgColor
     }
 
     private func refreshLogText() {

@@ -145,7 +145,7 @@ struct ReleaseHistoryView: View {
                             Text(date, style: .date).font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, GlassDesign.tight)
                 }
                 .listRowBackground(Color(uiColor: Theme.dynamicColor(\.surface)))
                 .listRowSeparatorTint(Color(uiColor: Theme.dynamicColor(\.separator)))
@@ -307,25 +307,34 @@ struct ReleaseDetailView: View {
 /// Keep all release actions consistent across OS versions and download states.
 private struct ReleaseActionStyle: ButtonStyle {
     enum Kind { case primary, secondary, outline }
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let kind: Kind
+
+    private var foreground: Color {
+        kind == .primary ? .white : Color(uiColor: Theme.dynamicColor(kind == .secondary ? \.text : \.secondary))
+    }
+
+    private var fill: Color {
+        kind == .primary ? Color(uiColor: Theme.color(GlassDesign.action))
+                         : Color(uiColor: Theme.dynamicColor(kind == .secondary ? \.insetSurface : \.surface))
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .foregroundStyle(kind == .primary ? Color.white : kind == .secondary ? Color.blue : Color.secondary)
-            .background(kind == .primary ? Color.blue : kind == .secondary ? Color.blue.opacity(0.1) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous))
+            .padding(.horizontal, GlassDesign.inset)
+            .padding(.vertical, GlassDesign.gap)
+            .frame(maxWidth: .infinity, minHeight: GlassDesign.minimumTarget)
+            .foregroundStyle(foreground)
+            .background(fill, in: RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous))
             .overlay {
                 if kind == .outline {
-                    RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous).strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous).strokeBorder(Color(uiColor: Theme.dynamicColor(\.separator)), lineWidth: 1)
                 }
             }
             .contentShape(RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous))
-            .opacity(configuration.isPressed ? 0.65 : 1)
+            .opacity(configuration.isPressed && !reduceTransparency ? 0.82 : 1)
     }
 }
 
@@ -344,7 +353,7 @@ private struct ReleaseDownloadView: View {
         VStack(alignment: .leading, spacing: 10) {
             if download.isDownloading {
                 if let progress = download.progress {
-                    ProgressView(value: progress)
+                    ProgressView(value: progress).tint(Color(uiColor: Theme.dynamicColor(\.lean)))
                     Text(CWL("正在下载 {1}%", [String(describing: Int(progress * 100))])).font(.subheadline)
                 } else { ProgressView(CWL("正在连接下载…")) }
                 Button(CWL("取消下载"), role: .cancel) { download.cancel() }
@@ -377,7 +386,7 @@ private struct ReleaseDownloadView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let error = download.error {
-                Text(error).foregroundStyle(.red).font(.footnote)
+                Text(error).foregroundStyle(Color(uiColor: Theme.dynamicColor(\.destructive))).font(.footnote)
             }
         }
         .sheet(isPresented: $sharing) {
@@ -464,7 +473,9 @@ private struct ReleaseNotesView: View {
                 if block.code {
                     Text(block.text).font(.system(.footnote, design: .monospaced))
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .padding(GlassDesign.gap)
+                        .background(Color(uiColor: Theme.dynamicColor(\.insetSurface)),
+                                    in: RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous))
                 } else {
                     Text(.init(block.text))
                         .font(block.heading > 0 ? .headline : .body)

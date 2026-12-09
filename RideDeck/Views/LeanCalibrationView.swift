@@ -14,13 +14,13 @@ final class LeanCalibrationView: UIView {
 
     private let card = UIView()
     private let content = UIStackView()
-    private let mountGrid = UIStackView()
+    private let mountGrid = RDAdaptiveGrid()
+    private let buttons = UIStackView()
     private var mountTiles: [LeanMountTile] = []
     private var selectedPreset: LeanMountPreset?
-    private let titleLabel = UIView.rd_label("校准倾角", size: 22, weight: .heavy, color: .white)
-    private let hintLabel = UIView.rd_label("", size: 17, weight: .bold, color: Theme.color(GlassDesign.palette(dark: true).lean))
-    private let detailLabel = UIView.rd_label("", size: 12, weight: .regular,
-                                              color: UIColor.white.withAlphaComponent(0.6))
+    private let titleLabel = UIView.rd_label("校准倾角", size: GlassDesign.pageTitle, weight: .semibold, color: Theme.color(GlassDesign.Focus.palette.text), lines: 0)
+    private let hintLabel = UIView.rd_label("", size: GlassDesign.sectionTitle, weight: .semibold, color: Theme.color(GlassDesign.Focus.palette.lean), lines: 0)
+    private let detailLabel = UIView.rd_label("", size: GlassDesign.caption, color: Theme.color(GlassDesign.Focus.palette.secondary), lines: 0)
 
     private let dial = UIView()
     private let ringBase = CAShapeLayer()
@@ -64,8 +64,8 @@ final class LeanCalibrationView: UIView {
 
     @objc private func refreshMaterial() {
         let reduced = UIAccessibility.isReduceTransparencyEnabled || UIAccessibility.isReduceMotionEnabled
-        backgroundColor = reduced ? Theme.color(GlassDesign.palette(dark: true).canvas)
-                                  : UIColor.black.withAlphaComponent(0.55)
+        backgroundColor = reduced ? Theme.color(GlassDesign.Focus.palette.canvas)
+                                  : UIColor.black.withAlphaComponent(GlassDesign.Focus.scrimOpacity)
         if UIAccessibility.isReduceMotionEnabled {
             phone.layer.removeAllAnimations()
             arrow.layer.removeAllAnimations()
@@ -73,7 +73,7 @@ final class LeanCalibrationView: UIView {
     }
 
     private func setup() {
-        card.rd_applyCardStyle(radius: GlassDesign.cardRadius, role: .live)
+        card.rd_applyCardStyle(radius: GlassDesign.cardRadius, role: .focusCard)
         let scroll = UIScrollView()
         scroll.alwaysBounceVertical = false
         scroll.contentInsetAdjustmentBehavior = .never
@@ -113,21 +113,20 @@ final class LeanCalibrationView: UIView {
 
         titleLabel.textAlignment = .center
         hintLabel.textAlignment = .center
-        hintLabel.numberOfLines = 2
+        hintLabel.numberOfLines = 0
         detailLabel.textAlignment = .center
         detailLabel.numberOfLines = 0
 
         [titleLabel, hintLabel, detailLabel, buttonRow()].forEach { content.addArrangedSubview($0) }
+        for view in [titleLabel, hintLabel, detailLabel, buttons] as [UIView] {
+            view.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+        }
         content.axis = .vertical
         content.alignment = .center
-        content.spacing = 10
-        content.setCustomSpacing(14, after: hintLabel)
-        card.rd_fill(with: content, insets: UIEdgeInsets(top: 22, left: 18, bottom: 16, right: 18))
-
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.35
-        layer.shadowRadius = 24
-        layer.shadowOffset = CGSize(width: 0, height: 10)
+        content.spacing = GlassDesign.gap
+        content.setCustomSpacing(GlassDesign.inset, after: hintLabel)
+        card.rd_fill(with: content, insets: .init(top: GlassDesign.cardInset, left: GlassDesign.inset,
+                                                   bottom: GlassDesign.inset, right: GlassDesign.inset))
 
         showMounts(selected: nil)
     }
@@ -140,12 +139,12 @@ final class LeanCalibrationView: UIView {
         ])
 
         ringBase.fillColor = UIColor.clear.cgColor
-        ringBase.strokeColor = UIColor.white.withAlphaComponent(0.12).cgColor
+        ringBase.strokeColor = Theme.color(GlassDesign.Focus.palette.separator).cgColor
         ringBase.lineWidth = 7
         dial.layer.addSublayer(ringBase)
 
         ringFill.fillColor = UIColor.clear.cgColor
-        ringFill.strokeColor = Theme.shared.orange.cgColor
+        ringFill.strokeColor = Theme.color(GlassDesign.Focus.palette.lean).cgColor
         ringFill.lineWidth = 7
         ringFill.lineCap = .round
         ringFill.strokeEnd = 0
@@ -183,63 +182,55 @@ final class LeanCalibrationView: UIView {
     }
 
     private func makeChip(_ text: String) -> UIView {
-        let chip = UIView()
-        chip.layer.cornerRadius = 11
-        chip.backgroundColor = UIColor.white.withAlphaComponent(0.07)
-        let label = UIView.rd_label(text, size: 11, weight: .semibold,
-                                    color: UIColor.white.withAlphaComponent(0.6))
-        chip.rd_fill(with: label, insets: UIEdgeInsets(top: 5, left: 9, bottom: 5, right: 9))
+        let chip = UIView.rd_card(radius: GlassDesign.controlRadius, role: .focusInset)
+        let label = UIView.rd_label(text, size: GlassDesign.caption, weight: .semibold,
+                                   color: Theme.color(GlassDesign.Focus.palette.secondary), lines: 0)
+        chip.rd_fill(with: label, insets: .init(top: GlassDesign.tight, left: GlassDesign.small,
+                                                bottom: GlassDesign.tight, right: GlassDesign.small))
         stepChips.append(chip)
         stepLabels.append(label)
         return chip
     }
 
     private func setupMountGrid() {
-        mountGrid.axis = .vertical
-        mountGrid.spacing = 8
-        for (index, preset) in LeanMountPreset.allCases.enumerated() {
-            if index.isMultiple(of: 2) {
-                let row = UIStackView()
-                row.axis = .horizontal
-                row.distribution = .fillEqually
-                row.spacing = 8
-                mountGrid.addArrangedSubview(row)
-            }
+        mountGrid.gridSpacing = GlassDesign.small
+        mountTiles = LeanMountPreset.allCases.map { preset in
             let tile = LeanMountTile(preset: preset)
             tile.addTarget(self, action: #selector(presetTapped(_:)), for: .touchUpInside)
-            (mountGrid.arrangedSubviews.last as? UIStackView)?.addArrangedSubview(tile)
-            mountTiles.append(tile)
+            return tile
         }
+        mountGrid.setItems(mountTiles, columns: 2)
     }
 
     private func setupButtons() {
-        customButton.setTitleColor(.white, for: .normal)
-        customButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+        customButton.rd_style(.focusSecondary)
         customButton.addTarget(self, action: #selector(customTapped), for: .touchUpInside)
         skipButton.setTitle("跳过", for: .normal)
-        skipButton.setTitleColor(UIColor.white.withAlphaComponent(0.55), for: .normal)
-        skipButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+        skipButton.rd_style(.focusQuiet)
         skipButton.addTarget(self, action: #selector(skipTapped), for: .touchUpInside)
 
         actionButton.setTitle("确认直立", for: .normal)
-        actionButton.setTitleColor(Theme.color(GlassDesign.palette(dark: true).lean), for: .normal)
-        actionButton.setTitleColor(UIColor.white.withAlphaComponent(0.30), for: .disabled)
-        actionButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
+        actionButton.rd_style(.primary)
+        actionButton.setTitleColor(Theme.color(GlassDesign.Focus.palette.muted), for: .disabled)
         actionButton.addTarget(self, action: #selector(actionTapped), for: .touchUpInside)
         actionButton.isHidden = true
     }
 
     private func buttonRow() -> UIStackView {
-        let row = UIStackView(arrangedSubviews: [customButton, actionButton, skipButton])
-        row.axis = .horizontal
-        row.alignment = .center
-        row.spacing = 14
-        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        return row
+        [customButton, actionButton, skipButton].forEach { buttons.addArrangedSubview($0) }
+        buttons.axis = .horizontal
+        buttons.distribution = .fillEqually
+        buttons.spacing = GlassDesign.small
+        return buttons
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        let large = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        let axis: NSLayoutConstraint.Axis = large || card.bounds.width < 300 ? .vertical : .horizontal
+        if buttons.axis != axis { buttons.axis = axis }
+        if stepRow.axis != axis { stepRow.axis = axis }
+        mountGrid.setColumns(large ? 1 : 2)
         let center = CGPoint(x: dial.bounds.midX, y: dial.bounds.midY)
         let radius = min(dial.bounds.width, dial.bounds.height) / 2 - 10
         guard radius > 0 else { return }
@@ -300,7 +291,7 @@ final class LeanCalibrationView: UIView {
         CATransaction.setDisableActions(true)
         ringFill.strokeEnd = clamped
         CATransaction.commit()
-        ringFill.strokeColor = Theme.shared.orange.cgColor
+        ringFill.strokeColor = Theme.color(GlassDesign.Focus.palette.lean).cgColor
 
         let phaseChanged = renderedPhase != phase
         renderedPhase = phase
@@ -378,12 +369,9 @@ final class LeanCalibrationView: UIView {
     private func highlightStep(_ active: Int) {
         for (index, chip) in stepChips.enumerated() {
             let isActive = index == active
-            chip.backgroundColor = isActive
-                ? Theme.shared.orange.withAlphaComponent(0.9)
-                : UIColor.white.withAlphaComponent(0.07)
-            stepLabels[index].textColor = isActive
-                ? .white
-                : UIColor.white.withAlphaComponent(0.6)
+            chip.rd_applyCardStyle(radius: GlassDesign.controlRadius, role: isActive ? .focusSelection : .focusInset)
+            stepLabels[index].textColor = Theme.color(isActive ? GlassDesign.Focus.palette.lean
+                                                               : GlassDesign.Focus.palette.secondary)
         }
     }
 
@@ -504,10 +492,9 @@ private final class LeanMountTile: UIButton {
         super.init(frame: .zero)
         isAccessibilityElement = true
         accessibilityLabel = preset.title
-        layer.cornerRadius = 12
-        layer.borderWidth = 1
+        heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget).isActive = true
         let glyph = LeanMountGlyph(preset: preset)
-        let name = UIView.rd_label(preset.title, size: 13, weight: .semibold, color: .white)
+        let name = UIView.rd_label(preset.title, size: GlassDesign.caption, weight: .semibold, color: Theme.color(GlassDesign.Focus.palette.text), lines: 0)
         let stack = UIStackView(arrangedSubviews: [glyph, name])
         stack.axis = .vertical
         stack.alignment = .center
@@ -525,9 +512,7 @@ private final class LeanMountTile: UIButton {
     override var isSelected: Bool { didSet { refreshSelection() } }
 
     private func refreshSelection() {
-        let accent = Theme.shared.orange
-        backgroundColor = isSelected ? accent.withAlphaComponent(0.20) : UIColor.white.withAlphaComponent(0.07)
-        layer.borderColor = (isSelected ? accent : UIColor.white.withAlphaComponent(0.12)).cgColor
+        rd_applyCardStyle(radius: GlassDesign.controlRadius, role: isSelected ? .focusSelection : .focusInset)
         accessibilityTraits = isSelected ? [.button, .selected] : [.button]
     }
 }

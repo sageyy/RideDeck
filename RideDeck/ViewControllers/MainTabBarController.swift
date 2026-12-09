@@ -109,6 +109,14 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
         view.setNeedsLayout()
     }
 
+    /// For a scroller inside the tabs only: full-screen presentations have their own safe area.
+    func dockTop(in viewport: UIView) -> CGFloat? {
+        guard let dock, !dock.isHidden, dock.bounds.height > 0, isViewLoaded,
+              viewport.window != nil, viewport.window === view.window,
+              viewport.isDescendant(of: view) else { return nil }
+        return dock.convert(dock.bounds, to: viewport).minY
+    }
+
     private func updateContentInsets() {
         guard let dock, dock.bounds.height > 0,
               let child = selectedViewController, let content = child.viewIfLoaded else { return }

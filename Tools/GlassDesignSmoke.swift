@@ -19,9 +19,27 @@ struct GlassDesignSmoke {
         precondition(GlassDesign.dockOverlap(contentBottom: 844, stockSafeInset: 83, dockTop: 738) == 23)
         precondition(GlassDesign.dockOverlap(contentBottom: 734, stockSafeInset: 0, dockTop: 738) == 0)
 
+        // Settings nested table: same rendered dock, different automatic and viewport coverage.
+        precondition(GlassDesign.scrollBottomInset(viewportBottom: 844, dockTop: 738, automaticInset: 34, spacing: 16) == 88)
+        precondition(GlassDesign.scrollBottomInset(viewportBottom: 760, dockTop: 738, automaticInset: 10, spacing: 16) == 28)
+        precondition(GlassDesign.scrollBottomInset(viewportBottom: 734, dockTop: 738, automaticInset: 0, spacing: 16) == 16)
+        precondition(GlassDesign.scrollBottomInset(viewportBottom: 824, dockTop: nil, automaticInset: 34, spacing: 16) == 16)
+        // A scroll view's bounds.origin may be non-zero. Translation leaves the uncovered amount unchanged.
+        precondition(GlassDesign.scrollBottomInset(viewportBottom: 1260, dockTop: 1238, automaticInset: 10, spacing: 16) == 28)
+        precondition(GlassDesign.scrollBottomInset(viewportBottom: 375, dockTop: 286.75, automaticInset: 21, spacing: 16) == 84)
+        precondition(GlassDesign.columns(width: 361, preferred: 4, largeType: false) == 4)
+        precondition(GlassDesign.columns(width: 288, preferred: 4, largeType: false) == 2)
+        precondition(GlassDesign.columns(width: 361, preferred: 4, largeType: true) == 1)
+        precondition(GlassDesign.columns(width: 430, preferred: 4, largeType: true) == 2)
+        precondition(GlassDesign.columns(width: 360, preferred: 3, largeType: true) == 1)
+        precondition(GlassDesign.Focus.palette.surface == GlassDesign.palette(dark: true).surface)
+
         // WCAG nominal contrast on opaque backgrounds. Translucent and outdoor cases still need device review.
         for dark in [false, true] {
             let p = GlassDesign.palette(dark: dark)
+            precondition(contrast(p.lean, p.selection) >= 4.5)
+            precondition(contrast(p.speed, p.positive) >= 4.5)
+            precondition(contrast(p.destructive, p.insetSurface) >= 4.5)
             for foreground in [p.text, p.secondary, p.muted, p.speed, p.lean, p.altitude] {
                 for background in [p.surface, p.canvas, p.insetSurface] {
                     precondition(contrast(foreground, background) >= 4.5,
@@ -30,7 +48,7 @@ struct GlassDesignSmoke {
             }
         }
         precondition(contrast(0xFFFFFF, GlassDesign.action) >= 4.5)
-        print("RideDeck UI material, palette contrast and bottom-safe-area regression passed")
+        print("RideDeck UI material, palette contrast, adaptive grid and bottom-safe-area regression passed")
     }
 
     private static func contrast(_ a: UInt32, _ b: UInt32) -> Double {

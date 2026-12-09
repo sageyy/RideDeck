@@ -124,7 +124,7 @@ final class RideRoutePreview: UIView {
         mapImage.isHidden = true
         rd_fill(with: mapImage)
         mapUnavailable.isHidden = true
-        mapUnavailable.layer.cornerRadius = 5
+        mapUnavailable.rd_styleBadge(.inset)
         mapUnavailable.clipsToBounds = true
         mapUnavailable.translatesAutoresizingMaskIntoConstraints = false
         addSubview(mapUnavailable)
@@ -165,7 +165,6 @@ final class RideRoutePreview: UIView {
         trace.lineColor = theme.orange
         trace.guideColor = theme.border
         mapUnavailable.textColor = theme.secondaryText
-        mapUnavailable.backgroundColor = theme.card.withAlphaComponent(0.9)
         if let key, key.dark != theme.isDark { resetMap(); setNeedsLayout() }
     }
 

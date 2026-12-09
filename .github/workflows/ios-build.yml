@@ -24,7 +24,10 @@ jobs:
       - name: 检出源码
         uses: actions/checkout@v4
 
-      - name: 测试玻璃降级、色彩对比度与底栏安全区
+      - name: 检查 UI 材质可用性、滚动安全区与控件接入
+        run: python3 Tools/UIAuditSmoke.py
+
+      - name: 测试玻璃降级、色彩对比度、自适应栅格与底栏安全区
         run: |
           xcrun swiftc RideDeck/Theme/GlassDesign.swift Tools/GlassDesignSmoke.swift -o /tmp/ridedeck-glass-smoke
           /tmp/ridedeck-glass-smoke

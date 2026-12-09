@@ -35,10 +35,10 @@ class RDSettingsPageHost: UIViewController {
         view.addSubview(settingsPage.view)
         settingsPage.view.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            settingsPage.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            settingsPage.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            settingsPage.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            settingsPage.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             settingsPage.view.topAnchor.constraint(equalTo: view.topAnchor),
-            settingsPage.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            settingsPage.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
         settingsPage.didMove(toParent: self)
 

@@ -16,12 +16,13 @@ final class ChoiceMenu: UIControl {
         var configuration = UIButton.Configuration.plain()
         configuration.image = UIImage(systemName: "chevron.up.chevron.down",
                                       withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote, scale: .small))
-        configuration.imagePlacement = .trailing; configuration.imagePadding = 4
-        configuration.titleLineBreakMode = .byTruncatingTail
-        configuration.baseForegroundColor = .secondaryLabel
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 0)
+        configuration.imagePlacement = .trailing; configuration.imagePadding = GlassDesign.tight
+        configuration.titleLineBreakMode = .byWordWrapping
+        configuration.contentInsets = .init(top: GlassDesign.tight, leading: GlassDesign.small,
+                                             bottom: GlassDesign.tight, trailing: GlassDesign.small)
         button.configuration = configuration
-        button.titleLabel?.numberOfLines = 1
+        button.rd_style(.secondary)
+        button.titleLabel?.numberOfLines = 0
         button.showsMenuAsPrimaryAction = true
         button.translatesAutoresizingMaskIntoConstraints = false
         addSubview(button)
@@ -54,7 +55,7 @@ final class ChoiceMenu: UIControl {
         let insets = configuration.contentInsets
         let imageWidth = configuration.image.map { $0.size.width + configuration.imagePadding } ?? 0
         let width = ceil(titleWidth + insets.leading + insets.trailing + imageWidth + 2)
-        return CGSize(width: max(measured.width, width), height: measured.height)
+        return CGSize(width: max(measured.width, width), height: max(GlassDesign.minimumTarget, measured.height))
     }
     override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
 
@@ -70,7 +71,8 @@ final class ChoiceMenu: UIControl {
         })
         invalidateIntrinsicContentSize()
         // As a table accessory view the frame is not managed by Auto Layout.
-        if let superview { frame.size = intrinsicContentSize; superview.setNeedsLayout() }
+        if translatesAutoresizingMaskIntoConstraints { frame.size = intrinsicContentSize }
+        superview?.setNeedsLayout()
     }
 }
 
@@ -88,10 +90,10 @@ enum SettingsIcon {
     static func image(_ symbol: String, _ color: UIColor) -> UIImage {
         let key = "\(symbol)|\(color.description)"
         if let cached = cache[key] { return cached }
-        let size = CGSize(width: 29, height: 29)
+        let size = CGSize(width: GlassDesign.settingsIcon, height: GlassDesign.settingsIcon)
         let image = UIGraphicsImageRenderer(size: size).image { _ in
             color.setFill()
-            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 7).fill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: GlassDesign.badgeRadius).fill()
             let configuration = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
             let source = symbol == "bluetooth" ? BluetoothGlyph.image : UIImage(systemName: symbol, withConfiguration: configuration)
             if let glyph = source?.withTintColor(.white, renderingMode: .alwaysOriginal) {
@@ -170,9 +172,7 @@ struct SettingsRow {
 
     /// "Title ............ [text field]" as a full-width row.
     static func field(_ title: String, _ field: UITextField, placeholder: String? = nil) -> Self {
-        let label = UILabel(); label.text = title
-        label.setContentHuggingPriority(.required, for: .horizontal)
-        label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let label = UIView.rd_label(title, lines: 0)
         field.borderStyle = .none; field.textAlignment = .right; field.clearButtonMode = .whileEditing
         field.autocorrectionType = .no; field.autocapitalizationType = .none
         field.smartQuotesType = .no; field.smartDashesType = .no; field.spellCheckingType = .no
@@ -180,15 +180,60 @@ struct SettingsRow {
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         if let placeholder { field.placeholder = placeholder }
-        field.textColor = .secondaryLabel
-        let row = UIStackView(arrangedSubviews: [label, field]); row.spacing = 12
-        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
-        return .view(row)
+        field.textColor = Theme.dynamicColor(\.secondary)
+        field.tintColor = Theme.dynamicColor(\.lean)
+        field.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: GlassDesign.body))
+        field.adjustsFontForContentSizeCategory = true
+        return .view(SettingsValueStack(title: label, value: field))
     }
     /// Secondary text shown as its own row (live status lines).
     static func note(_ label: UILabel) -> Self {
-        label.font = .preferredFont(forTextStyle: .footnote); label.textColor = .secondaryLabel; label.numberOfLines = 0
+        label.rd_useFont(size: GlassDesign.caption)
+        label.textColor = Theme.dynamicColor(\.secondary)
+        label.numberOfLines = 0
         return .view(label)
+    }
+}
+
+/// The actual field/menu survives trait changes. Only its adjacent label and the axis reflow.
+private final class SettingsValueStack: UIStackView {
+    private let value: UIView
+
+    init(title: UILabel, value: UIView, icon: UIImage? = nil) {
+        self.value = value
+        super.init(frame: .zero)
+        title.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        let heading = UIStackView()
+        heading.alignment = .center
+        heading.spacing = GlassDesign.gap
+        if let icon {
+            let image = UIImageView(image: icon)
+            image.contentMode = .scaleAspectFit
+            image.widthAnchor.constraint(equalToConstant: GlassDesign.settingsIcon).isActive = true
+            image.heightAnchor.constraint(equalTo: image.widthAnchor).isActive = true
+            image.isAccessibilityElement = false
+            heading.addArrangedSubview(image)
+        }
+        heading.addArrangedSubview(title)
+        value.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        [heading, value].forEach { addArrangedSubview($0) }
+        alignment = .center
+        spacing = GlassDesign.gap
+        heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget).isActive = true
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func layoutSubviews() {
+        let column = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+            || (bounds.width > 0 && bounds.width < 260)
+        let direction: NSLayoutConstraint.Axis = column ? .vertical : .horizontal
+        if axis != direction {
+            axis = direction
+            alignment = column ? .fill : .center
+            (value as? UITextField)?.textAlignment = column ? .natural : .right
+        }
+        super.layoutSubviews()
     }
 }
 
@@ -223,10 +268,15 @@ final class SettingsPageController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         GlassListStyle.install(on: tableView)
+        tableView.contentInsetAdjustmentBehavior = .always
         tableView.keyboardDismissMode = .interactive
         navigationItem.largeTitleDisplayMode = .never
         NotificationCenter.default.addObserver(self, selector: #selector(statusChanged(_:)), name: StatusLabel.didChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(editingEnded(_:)), name: UITextField.textDidEndEditingNotification, object: nil)
+    }
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        tableView.rd_reserveDock(in: self, spacing: GlassDesign.scrollTail)
     }
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
@@ -290,9 +340,22 @@ final class SettingsPageController: UITableViewController {
         // Controls are shared objects owned by the main screen, so cells are never reused.
         let row = sections[indexPath.section].rows[indexPath.row]
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-        GlassListStyle.style(cell, row: indexPath.row, count: sections[indexPath.section].rows.count)
+        let customRow: UIView?
+        switch row.kind {
+        case .view(let content): customRow = content
+        case .control(let control):
+            if control is ChoiceMenu {
+                control.removeFromSuperview()
+                control.translatesAutoresizingMaskIntoConstraints = false
+                customRow = SettingsValueStack(title: UIView.rd_label(row.title, lines: 0), value: control,
+                    icon: row.icon.map { SettingsIcon.image($0.symbol, $0.color) })
+            } else { customRow = nil }
+        default: customRow = nil
+        }
+        GlassListStyle.style(cell, row: indexPath.row, count: sections[indexPath.section].rows.count,
+                             drawsSurface: customRow?.rd_hasCardSurface != true)
         cell.selectionStyle = .none
-        if case .view(let custom) = row.kind {
+        if let custom = customRow {
             custom.removeFromSuperview()
             custom.translatesAutoresizingMaskIntoConstraints = false
             cell.contentView.addSubview(custom)
@@ -307,11 +370,10 @@ final class SettingsPageController: UITableViewController {
             content.textProperties.color = Theme.dynamicColor(\.text)
             content.secondaryTextProperties.color = Theme.dynamicColor(\.secondary)
             content.secondaryText = subtitle ?? row.detail?()
-            if subtitle != nil {
-                content.secondaryTextProperties.numberOfLines = 0
-            }
+            content.textProperties.numberOfLines = 0
+            content.secondaryTextProperties.numberOfLines = 0
             if let icon = row.icon { content.image = SettingsIcon.image(icon.symbol, icon.color) }
-            if row.destructive { content.textProperties.color = .systemRed }
+            if row.destructive { content.textProperties.color = Theme.dynamicColor(\.destructive) }
             switch row.kind {
             case .page:
                 cell.accessoryType = .disclosureIndicator; cell.selectionStyle = .default
@@ -386,16 +448,12 @@ final class SettingsSegmentedControl: UIControl {
 
     init(items: [String]) {
         super.init(frame: .zero)
-        container.backgroundColor = Theme.dynamicColor(\.insetSurface)
+        container.rd_applyCardStyle(radius: GlassDesign.controlRadius, role: .inset)
         container.isUserInteractionEnabled = false
         addSubview(container)
 
-        indicator.backgroundColor = Theme.dynamicColor(\.surface)
-        indicator.layer.cornerCurve = .continuous
-        indicator.layer.shadowColor = UIColor.black.cgColor
-        indicator.layer.shadowOpacity = 0.10
-        indicator.layer.shadowRadius = 4
-        indicator.layer.shadowOffset = CGSize(width: 0, height: 1)
+        indicator.rd_applyCardStyle(radius: GlassDesign.badgeRadius, role: .row)
+        indicator.isUserInteractionEnabled = false
         addSubview(indicator)
 
         for (index, title) in items.enumerated() {
@@ -407,39 +465,67 @@ final class SettingsSegmentedControl: UIControl {
             buttons.append(button)
         }
         translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 44).isActive = true
         updateSelection(animated: false)
         accessibilityLabel = CWL("仪表显示")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    private var vertical = false
+    private var isAnimatingSelection = false
+
+    override var intrinsicContentSize: CGSize {
+        let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: GlassDesign.body),
+                                                                  compatibleWith: traitCollection)
+        let height = max(GlassDesign.minimumTarget, ceil(font.lineHeight) + 2 * GlassDesign.small)
+        let count = vertical || traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? buttons.count : 1
+        return CGSize(width: UIView.noIntrinsicMetric, height: height * CGFloat(max(1, count)))
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        container.frame = bounds
-        container.layer.cornerRadius = GlassDesign.controlRadius
-        container.layer.cornerCurve = .continuous
-        let width = bounds.width / CGFloat(max(1, buttons.count))
-        for (index, button) in buttons.enumerated() {
-            button.frame = CGRect(x: width * CGFloat(index), y: 0, width: width, height: bounds.height)
+        let newVertical = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+            || (bounds.width > 0 && bounds.width < 260)
+        if vertical != newVertical {
+            vertical = newVertical
+            invalidateIntrinsicContentSize()
         }
-        indicator.layer.cornerRadius = max(0, (bounds.height - 8) / 2)
+        container.frame = bounds
+        for (index, button) in buttons.enumerated() { button.frame = segmentFrame(at: index) }
         if !isAnimatingSelection { indicator.frame = selectedFrame }
     }
 
-    private var isAnimatingSelection = false
+    private func segmentFrame(at index: Int) -> CGRect {
+        let count = CGFloat(max(1, buttons.count))
+        if vertical {
+            let height = bounds.height / count
+            return CGRect(x: 0, y: height * CGFloat(index), width: bounds.width, height: height)
+        }
+        let width = bounds.width / count
+        return CGRect(x: width * CGFloat(index), y: 0, width: width, height: bounds.height)
+    }
 
     private var selectedFrame: CGRect {
-        guard bounds.width > 0, !buttons.isEmpty else { return .zero }
-        let width = bounds.width / CGFloat(buttons.count)
-        return CGRect(x: width * CGFloat(selectedSegmentIndex) + 3, y: 4,
-                      width: max(0, width - 6), height: max(0, bounds.height - 8))
+        let frame = segmentFrame(at: selectedSegmentIndex)
+        guard frame.width > 2 * GlassDesign.tight, frame.height > 2 * GlassDesign.tight else { return .zero }
+        return frame.insetBy(dx: GlassDesign.tight, dy: GlassDesign.tight)
     }
 
     private func updateSelection(animated: Bool) {
         for (index, button) in buttons.enumerated() {
             let selected = index == selectedSegmentIndex
             button.setTitleColor(Theme.dynamicColor(selected ? \.text : \.secondary), for: .normal)
-            button.titleLabel?.font = .systemFont(ofSize: GlassDesign.body, weight: selected ? .semibold : .regular)
+            button.titleLabel?.rd_useFont(size: GlassDesign.body, weight: selected ? .semibold : .regular)
+            button.titleLabel?.numberOfLines = 0
+            button.titleLabel?.textAlignment = .center
+            button.accessibilityTraits = selected ? [.button, .selected] : .button
         }
         guard animated, !UIAccessibility.isReduceMotionEnabled, selectedFrame.width > 1 else { indicator.frame = selectedFrame; return }
         isAnimatingSelection = true
@@ -486,7 +572,7 @@ final class DashboardSkinTile: UIView {
     }
 
     private func updateSelection() {
-        layer.borderWidth = isChosen ? 2 : 0
+        rd_applyCardStyle(radius: GlassDesign.controlRadius, role: isChosen ? .selection : .inset)
         chooseButton.setImage(UIImage(systemName: isChosen ? "checkmark.circle.fill" : "circle"), for: .normal)
         chooseButton.accessibilityTraits = isChosen ? [.button, .selected] : .button
     }
@@ -495,20 +581,18 @@ final class DashboardSkinTile: UIView {
          onEdit: @escaping () -> Void) {
         self.skin = skin
         super.init(frame: .zero)
-        backgroundColor = Theme.dynamicColor(\.insetSurface)
-        layer.cornerRadius = GlassDesign.controlRadius
+        rd_applyCardStyle(radius: GlassDesign.controlRadius, role: .inset)
+        layer.cornerRadius = GlassDesign.controlRadius // Clip dashboard media, not an independent card.
         layer.cornerCurve = .continuous
         layer.masksToBounds = true
-        layer.borderColor = UIColor.systemTeal.cgColor
         imageView.contentMode = .scaleAspectFit
         imageView.backgroundColor = .black
         imageView.translatesAutoresizingMaskIntoConstraints = false
         let badge = SettingsBadgeLabel()
         badge.text = skin.badge
-        badge.font = .systemFont(ofSize: 9, weight: .semibold)
-        badge.backgroundColor = UIColor.black.withAlphaComponent(0.72)
-        badge.textColor = .white
-        badge.layer.cornerRadius = 7; badge.clipsToBounds = true
+        badge.rd_useFont(size: GlassDesign.tabLabel, weight: .semibold, maximumPointSize: GlassDesign.Focus.maximumUnit)
+        badge.rd_styleBadge(.live)
+        badge.textColor = Theme.color(GlassDesign.Focus.palette.text)
         badge.translatesAutoresizingMaskIntoConstraints = false
 
         var configuration = UIButton.Configuration.plain()
@@ -516,8 +600,8 @@ final class DashboardSkinTile: UIView {
         configuration.imagePadding = 5
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
         chooseButton.configuration = configuration
-        chooseButton.titleLabel?.adjustsFontSizeToFitWidth = true
-        chooseButton.titleLabel?.minimumScaleFactor = 0.70
+        chooseButton.rd_style(.quiet)
+        chooseButton.titleLabel?.numberOfLines = 0
         chooseButton.contentHorizontalAlignment = .leading
         chooseButton.tintColor = .label
         chooseButton.accessibilityHint = CWL("使用这款皮肤")
@@ -565,14 +649,14 @@ final class DashboardSkinTile: UIView {
 
     private static func action(_ title: String, skin: DashboardSkin, run: @escaping () -> Void) -> UIButton {
         let button = UIButton(type: .system)
-        var style = UIButton.Configuration.tinted()
+        var style = UIButton.Configuration.plain()
         style.title = title
-        style.contentInsets = NSDirectionalEdgeInsets(top: 1, leading: 2, bottom: 1, trailing: 2)
-        style.baseForegroundColor = .systemTeal
+        style.titleLineBreakMode = .byWordWrapping
+        style.contentInsets = .init(top: GlassDesign.tight, leading: GlassDesign.tight,
+                                    bottom: GlassDesign.tight, trailing: GlassDesign.tight)
         button.configuration = style
-        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.rd_style(.secondary)
         button.accessibilityLabel = "\(skin.title) · \(title)"
-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         button.addAction(UIAction { _ in run() }, for: .touchUpInside)
         return button
     }

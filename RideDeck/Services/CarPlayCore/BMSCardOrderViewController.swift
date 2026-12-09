@@ -16,6 +16,11 @@ final class BMSCardOrderViewController: UITableViewController {
         GlassListStyle.install(on: tableView)
         tableView.setEditing(true, animated: false)
     }
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        tableView.rd_reserveDock(in: self, spacing: GlassDesign.scrollTail)
+    }
+
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { fields.count }
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { "已显示的字段" }
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {

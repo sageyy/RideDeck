@@ -37,7 +37,7 @@ final class BMSCardPreviewView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = false; isAccessibilityElement = true; accessibilityLabel = "BMS 卡片布局预览"
-        layer.cornerRadius = 12; clipsToBounds = true
+        layer.cornerRadius = GlassDesign.controlRadius; layer.cornerCurve = .continuous; clipsToBounds = true
         aspectConstraint = heightAnchor.constraint(equalTo: widthAnchor, multiplier: 480 / 848)
         aspectConstraint?.isActive = true
     }
