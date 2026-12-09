@@ -14,6 +14,7 @@ final class BMSCardOrderViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         GlassListStyle.install(on: tableView)
+        tableView.contentInsetAdjustmentBehavior = .always
         tableView.setEditing(true, animated: false)
     }
     override func viewDidLayoutSubviews() {

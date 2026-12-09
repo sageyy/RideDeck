@@ -1,5 +1,7 @@
 import UIKit
 
+private typealias DockLayout = GlassDesign.FloatingDock
+
 /// Bottom presentation of the existing UITabBarController slots, not a separate navigator.
 final class RideTabDock: UIView {
     var onSelect: ((Int) -> Void)?
@@ -10,17 +12,26 @@ final class RideTabDock: UIView {
             RideTabButton(item: item, isRide: index == rideIndex)
         }
         super.init(frame: .zero)
-        rd_applyCardStyle(radius: GlassDesign.dockRadius, role: .chrome)
+        isOpaque = false
+        rd_applyCardStyle(radius: 0, role: .floatingDock)
+        heightAnchor.constraint(greaterThanOrEqualToConstant: DockLayout.minimumHeight).isActive = true
         let row = UIStackView(arrangedSubviews: buttons)
         row.axis = .horizontal
         row.distribution = .fillEqually
-        rd_fill(with: row, insets: UIEdgeInsets(top: GlassDesign.tight, left: 0, bottom: GlassDesign.tight, right: 0))
+        let padding = GlassDesign.tight
+        rd_fill(with: row, insets: UIEdgeInsets(top: padding, left: padding, bottom: padding, right: padding))
         for (index, button) in buttons.enumerated() {
             button.addAction(UIAction { [weak self] _ in self?.onSelect?(index) }, for: .touchUpInside)
         }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        // The unpainted corners do not intercept touches on the page behind the dock.
+        super.point(inside: point, with: event) &&
+            UIBezierPath(roundedRect: bounds, cornerRadius: DockLayout.cornerRadius(for: bounds.size)).contains(point)
+    }
 
     func updateSelection(_ index: Int) {
         for (i, button) in buttons.enumerated() { button.isSelected = i == index }
@@ -32,7 +43,7 @@ private final class RideTabButton: UIButton {
     private let isRide: Bool
     private let caption = UILabel()
     private let glyph = UIImageView()
-    private let circle = UIView()
+    private let glyphBackground = RideDockBadge()
 
     init(item: UITabBarItem, isRide: Bool) {
         self.item = item
@@ -42,27 +53,24 @@ private final class RideTabButton: UIButton {
         accessibilityLabel = item.title
 
         let iconSlot = UIView()
-        iconSlot.heightAnchor.constraint(equalToConstant: GlassDesign.rideCircle).isActive = true
-        let iconBackground = isRide ? circle : iconSlot
-        if isRide {
-            iconSlot.addSubview(circle)
-            circle.translatesAutoresizingMaskIntoConstraints = false
-            circle.backgroundColor = Theme.color(GlassDesign.action)
-            circle.layer.cornerCurve = .continuous
-            let diameter = circle.widthAnchor.constraint(equalToConstant: GlassDesign.rideCircle)
-            diameter.priority = .defaultHigh
-            NSLayoutConstraint.activate([diameter,
-                circle.widthAnchor.constraint(lessThanOrEqualTo: iconSlot.widthAnchor),
-                circle.heightAnchor.constraint(equalTo: circle.widthAnchor),
-                circle.centerXAnchor.constraint(equalTo: iconSlot.centerXAnchor),
-                circle.centerYAnchor.constraint(equalTo: iconSlot.centerYAnchor)])
-        }
+        iconSlot.heightAnchor.constraint(equalToConstant: DockLayout.rideDiameter).isActive = true
+        iconSlot.addSubview(glyphBackground)
+        glyphBackground.translatesAutoresizingMaskIntoConstraints = false
+        let width = glyphBackground.widthAnchor.constraint(equalToConstant: isRide ? DockLayout.rideDiameter : DockLayout.selectionWidth)
+        width.priority = .defaultHigh
+        let height = isRide ? glyphBackground.heightAnchor.constraint(equalTo: glyphBackground.widthAnchor)
+            : glyphBackground.heightAnchor.constraint(equalToConstant: DockLayout.selectionHeight)
+        NSLayoutConstraint.activate([width, height,
+            glyphBackground.widthAnchor.constraint(lessThanOrEqualTo: iconSlot.widthAnchor),
+            glyphBackground.centerXAnchor.constraint(equalTo: iconSlot.centerXAnchor),
+            glyphBackground.centerYAnchor.constraint(equalTo: iconSlot.centerYAnchor)
+        ])
         glyph.contentMode = .scaleAspectFit
-        iconBackground.addSubview(glyph)
+        glyphBackground.addSubview(glyph)
         glyph.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            glyph.centerXAnchor.constraint(equalTo: iconBackground.centerXAnchor),
-            glyph.centerYAnchor.constraint(equalTo: iconBackground.centerYAnchor),
+            glyph.centerXAnchor.constraint(equalTo: glyphBackground.centerXAnchor),
+            glyph.centerYAnchor.constraint(equalTo: glyphBackground.centerYAnchor),
             glyph.widthAnchor.constraint(equalToConstant: isRide ? 20 : 22),
             glyph.heightAnchor.constraint(equalTo: glyph.widthAnchor)
         ])
@@ -77,9 +85,9 @@ private final class RideTabButton: UIButton {
         caption.adjustsFontForContentSizeCategory = true
         let stack = UIStackView(arrangedSubviews: [iconSlot, caption])
         stack.axis = .vertical
-        stack.spacing = GlassDesign.tight
+        stack.spacing = DockLayout.labelGap
         stack.isUserInteractionEnabled = false
-        rd_fill(with: stack, insets: UIEdgeInsets(top: GlassDesign.tight, left: 2, bottom: GlassDesign.tight, right: 2))
+        rd_fill(with: stack, insets: UIEdgeInsets(top: 0, left: DockLayout.labelGap, bottom: 0, right: DockLayout.labelGap))
         heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget).isActive = true
         updateStyle()
     }
@@ -88,16 +96,23 @@ private final class RideTabButton: UIButton {
     override var isSelected: Bool { didSet { if oldValue != isSelected { updateStyle() } } }
     override var isHighlighted: Bool { didSet { glyph.alpha = isHighlighted ? 0.66 : 1 } }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        if isRide { circle.layer.cornerRadius = circle.bounds.height / 2 }
-    }
-
     private func updateStyle() {
         caption.rd_useFont(size: GlassDesign.tabLabel, weight: isSelected || isRide ? .semibold : .medium)
-        caption.textColor = Theme.dynamicColor(isRide ? \.lean : (isSelected ? \.text : \.secondary))
+        let accent = Theme.dynamicColor(\.lean)
+        let secondary = Theme.dynamicColor(\.secondary)
+        caption.textColor = isRide || isSelected ? accent : secondary
         glyph.image = (isSelected ? item.selectedImage ?? item.image : item.image)?.withRenderingMode(.alwaysTemplate)
-        glyph.tintColor = isRide ? .white : Theme.dynamicColor(isSelected ? \.text : \.secondary)
+        glyph.tintColor = isRide ? .white : (isSelected ? accent : secondary)
+        glyphBackground.backgroundColor = isRide ? Theme.color(GlassDesign.action)
+            : (isSelected ? Theme.dynamicColor(\.selection) : .clear)
         accessibilityTraits = isSelected ? [.button, .selected] : .button
+    }
+}
+
+/// Rounds itself after its own Auto Layout pass, even when a compact width shrinks it.
+private final class RideDockBadge: UIView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = DockLayout.cornerRadius(for: bounds.size)
     }
 }

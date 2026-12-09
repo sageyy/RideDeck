@@ -203,10 +203,13 @@ final class RDAdaptiveGrid: UIStackView {
 }
 
 extension UIScrollView {
-    /// Use the actual viewport edge and UIKit's implicit adjustment, not tab bar frame heights.
+    /// Protect the last content from the dock without shortening the scroll viewport.
     func rd_reserveDock(in owner: UIViewController, spacing: CGFloat = 0) {
         let tabs = (owner.tabBarController ?? owner.parent?.tabBarController) as? MainTabBarController
         let dockTop = tabs?.dockTop(in: self)
+        if #available(iOS 26.0, *), dockTop != nil, !bottomEdgeEffect.isHidden {
+            bottomEdgeEffect.isHidden = true
+        }
         let automatic = max(0, adjustedContentInset.bottom - contentInset.bottom)
         let target = GlassDesign.scrollBottomInset(viewportBottom: bounds.maxY, dockTop: dockTop,
                                                   automaticInset: automatic, spacing: spacing)

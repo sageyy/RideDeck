@@ -98,6 +98,7 @@ final class TelemetryLayoutViewController: UIViewController, UIScrollViewDelegat
     // MARK: - 构建界面
 
     private func setupScroll() {
+        scrollView.contentInsetAdjustmentBehavior = .always
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.alwaysBounceVertical = true
         scrollView.delaysContentTouches = false
@@ -107,7 +108,7 @@ final class TelemetryLayoutViewController: UIViewController, UIScrollViewDelegat
             scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             scrollView.topAnchor.constraint(equalTo: view.topAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         contentStack.axis = .vertical
         contentStack.spacing = 16

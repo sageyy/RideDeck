@@ -27,6 +27,21 @@ struct GlassDesignSmoke {
         // A scroll view's bounds.origin may be non-zero. Translation leaves the uncovered amount unchanged.
         precondition(GlassDesign.scrollBottomInset(viewportBottom: 1260, dockTop: 1238, automaticInset: 10, spacing: 16) == 28)
         precondition(GlassDesign.scrollBottomInset(viewportBottom: 375, dockTop: 286.75, automaticInset: 21, spacing: 16) == 84)
+        // With a full-height viewport only the reserved scroll range changes, not the safe area.
+        let dock = GlassDesign.FloatingDock.self
+        precondition((16...20).contains(dock.horizontalInset) && (8...12).contains(dock.bottomGap))
+        precondition((48...52).contains(dock.rideDiameter))
+        precondition(dock.cornerRadius(for: CGSize(width: 357, height: 74)) == 37)
+        precondition(dock.cornerRadius(for: CGSize(width: dock.rideDiameter, height: dock.rideDiameter)) == 25)
+        precondition(dock.cornerRadius(for: CGSize(width: dock.selectionWidth, height: dock.selectionHeight)) == 13)
+        for (screenBottom, safeBottom, height) in [(844.0, 34.0, 74.0), (375, 21, 92), (667, 0, 72)] {
+            let bottom = CGFloat(screenBottom), safe = CGFloat(safeBottom), measuredHeight = CGFloat(height)
+            let top = bottom - safe - dock.bottomGap - measuredHeight
+            let extra = GlassDesign.scrollBottomInset(viewportBottom: bottom, dockTop: top,
+                                                      automaticInset: safe, spacing: GlassDesign.scrollTail)
+            precondition(extra == measuredHeight + dock.bottomGap + GlassDesign.scrollTail)
+            precondition(bottom - safe - extra == top - GlassDesign.scrollTail)
+        }
         precondition(GlassDesign.columns(width: 361, preferred: 4, largeType: false) == 4)
         precondition(GlassDesign.columns(width: 288, preferred: 4, largeType: false) == 2)
         precondition(GlassDesign.columns(width: 361, preferred: 4, largeType: true) == 1)

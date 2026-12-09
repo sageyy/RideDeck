@@ -30,26 +30,63 @@ class UIAuditSmoke(unittest.TestCase):
                 self.assertEqual(name, "RideDeck/Theme/GlassSurface.swift")
         self.assertEqual(set(allowed), observed)
 
-    def test_tab_scrollers_use_actual_dock_coverage(self):
+    def test_tab_scrollers_extend_to_the_view_bottom_and_use_actual_dock_coverage(self):
         for name in ("HomeViewController", "RecordsViewController", "RideDetailViewController", "TelemetryLayoutViewController"):
             path = f"RideDeck/ViewControllers/{name}.swift"
             with self.subTest(path=path):
                 src = read(path)
                 self.assertIn("scrollView.rd_reserveDock(in: self)", src)
-                self.assertIn("scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)", src)
+                self.assertIn("scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor)", src)
+                self.assertIn("scrollView.contentInsetAdjustmentBehavior = .always", src)
         host = read("RideDeck/ViewControllers/SettingsViewController.swift")
-        self.assertIn("settingsPage.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)", host)
+        self.assertIn("settingsPage.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)", host)
         for name in ("SettingsUI", "BMSCardOrderViewController"):
-            self.assertIn("tableView.rd_reserveDock(in: self, spacing: GlassDesign.scrollTail)",
-                          read(f"RideDeck/Services/CarPlayCore/{name}.swift"))
+            src = read(f"RideDeck/Services/CarPlayCore/{name}.swift")
+            self.assertIn("tableView.contentInsetAdjustmentBehavior = .always", src)
+            self.assertIn("tableView.rd_reserveDock(in: self, spacing: GlassDesign.scrollTail)", src)
         self.assertIn("GlassTabHostingController(rootView:", read("RideDeck/ViewControllers/AboutViewController.swift"))
+        swiftui = read("RideDeck/Theme/GlassCard.swift")
+        self.assertNotIn("additionalSafeAreaInsets", swiftui)
+        self.assertIn("Color.clear.frame(height: clearance)", swiftui)
+        self.assertIn("GlassDesign.scrollBottomInset(viewportBottom: view.bounds.maxY", swiftui)
+        self.assertRegex(swiftui, r"if #available\(iOS 26\.0, \*\) \{\s*page\.scrollEdgeEffectHidden\(true, for: \.bottom\)")
+        release = read("RideDeck/Services/Releases/AppReleaseViews.swift")
+        self.assertEqual(release.count("FloatingDockSpacer()"), 2)
+        self.assertIn("ignoresSafeAreaEdges: floatingDockClearance > 0 ? [] : .all", release)
         helper = read("RideDeck/Views/UIKitHelpers.swift")
         self.assertIn("adjustedContentInset.bottom - contentInset.bottom", helper)
         self.assertIn("verticalScrollIndicatorInsets.bottom = target", helper)
+        self.assertRegex(helper, r"if #available\(iOS 26\.0, \*\), dockTop != nil, !bottomEdgeEffect\.isHidden \{\s*bottomEdgeEffect\.isHidden = true")
         tab = read("RideDeck/ViewControllers/MainTabBarController.swift")
         self.assertIn("viewport.isDescendant(of: view)", tab)
         self.assertIn("dock.convert(dock.bounds, to: viewport).minY", tab)
-        self.assertRegex(tab, r"if #available\(iOS 18\.0, \*\) \{ setTabBarHidden")
+        self.assertIn("dock.frame != measuredDockFrame || measuredTab !== selected", tab)
+        self.assertNotIn("additionalSafeAreaInsets", tab)
+
+    def test_dock_is_one_capsule_without_native_or_custom_underlay(self):
+        tab = read("RideDeck/ViewControllers/MainTabBarController.swift")
+        self.assertRegex(tab, r"if #available\(iOS 18\.0, \*\) \{\s*setTabBarHidden\(true, animated: false\)\s*\} else \{")
+        self.assertIn("transparent.configureWithTransparentBackground()", tab)
+        for state in ("standardAppearance", "scrollEdgeAppearance"):
+            self.assertIn(f"tabBar.{state} = transparent", tab)
+        self.assertIn("tabBar.isHidden = true", tab)
+        self.assertIn("tabBar.isUserInteractionEnabled = false", tab)
+        self.assertNotIn("UITabBar.appearance(", tab)
+        self.assertIn("view.addSubview(dock)", tab)
+        self.assertIn("constant: -GlassDesign.FloatingDock.bottomGap", tab)
+        self.assertIn("constant: GlassDesign.FloatingDock.horizontalInset", tab)
+        self.assertIn("constant: -GlassDesign.FloatingDock.horizontalInset", tab)
+        dock = read("RideDeck/Views/RideTabDock.swift")
+        self.assertEqual(dock.count("rd_applyCardStyle("), 1)
+        self.assertIn("rd_applyCardStyle(radius: 0, role: .floatingDock)", dock)
+        self.assertIn("DockLayout.cornerRadius(for: bounds.size)", dock)
+        self.assertIn("glyphBackground.heightAnchor.constraint(equalTo: glyphBackground.widthAnchor)", dock)
+        self.assertIn("Theme.dynamicColor(\\.selection)", dock)
+        surface = read("RideDeck/Theme/GlassSurface.swift")
+        self.assertNotIn(".floatingDock", re.search(r"var hasShadow: Bool \{([^\n]+)", surface)[1])
+        self.assertIn("floatingDock ? .systemThinMaterial", surface)
+        self.assertIn("backing.contentView.backgroundColor = newMode == .legacyBlur && !floatingDock", surface)
+        self.assertRegex(surface, r"if #available\(iOS 26\.0, \*\), floatingDock \{\s*backing\.cornerConfiguration = \.capsule\(\)")
 
     def test_key_controls_use_shared_style(self):
         expected = {

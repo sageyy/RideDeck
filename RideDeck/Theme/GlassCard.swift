@@ -44,18 +44,70 @@ struct GlassPageBackground: ViewModifier {
     }
 }
 
-/// Preserve the existing native NavigationStack/List when hosted inside the tab container.
-final class GlassTabHostingController<Content: View>: UIHostingController<Content> {
+private struct FloatingDockClearanceKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    var floatingDockClearance: CGFloat {
+        get { self[FloatingDockClearanceKey.self] }
+        set { self[FloatingDockClearanceKey.self] = newValue }
+    }
+}
+
+/// Transparent scroll clearance; it must not introduce a new bar or intercept scrolling.
+struct FloatingDockSpacer: View {
+    @Environment(\.floatingDockClearance) private var clearance
+
+    var body: some View {
+        Color.clear.frame(height: clearance)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+final class GlassTabScrollInsets: ObservableObject {
+    @Published var bottom: CGFloat = 0
+}
+
+struct GlassTabContent<Content: View>: View {
+    let content: Content
+    @ObservedObject var insets: GlassTabScrollInsets
+
+    var body: some View {
+        let page = content.environment(\.floatingDockClearance, insets.bottom)
+        if #available(iOS 26.0, *) {
+            page.scrollEdgeEffectHidden(true, for: .bottom)
+        } else {
+            page
+        }
+    }
+}
+
+/// Keep the native NavigationStack and a full-bleed viewport; update only its scroll clearance.
+final class GlassTabHostingController<Content: View>: UIHostingController<GlassTabContent<Content>> {
+    private let insets: GlassTabScrollInsets
+
+    init(rootView: Content) {
+        let insets = GlassTabScrollInsets()
+        self.insets = insets
+        super.init(rootView: GlassTabContent(content: rootView, insets: insets))
+    }
+
+    required dynamic init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        guard let tabs = tabBarController as? MainTabBarController,
-              let dockTop = tabs.dockTop(in: view) else { return }
-        var insets = additionalSafeAreaInsets
-        let stock = max(0, view.safeAreaInsets.bottom - insets.bottom)
-        let reserve = GlassDesign.dockOverlap(contentBottom: view.bounds.maxY, stockSafeInset: stock, dockTop: dockTop)
-        if abs(reserve - insets.bottom) > 0.5 {
-            insets.bottom = reserve
-            additionalSafeAreaInsets = insets
-        }
+        let dockTop = (tabBarController as? MainTabBarController)?.dockTop(in: view)
+        let inset = dockTop.map {
+            GlassDesign.scrollBottomInset(viewportBottom: view.bounds.maxY, dockTop: $0,
+                                         automaticInset: view.safeAreaInsets.bottom, spacing: GlassDesign.scrollTail)
+        } ?? 0
+        if abs(insets.bottom - inset) > 0.5 { insets.bottom = inset }
     }
 }

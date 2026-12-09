@@ -1,11 +1,13 @@
 import UIKit
 
-/// The same five UITabBarController slots, with a safe-area dock instead of an overlaid button.
+/// The same five native tab slots; only their presentation is the floating overlay.
 final class MainTabBarController: UITabBarController, UITabBarControllerDelegate {
 
     private var didOfferRecovery = false
     private let ridePlaceholder = UIViewController()
     private var dock: RideTabDock?
+    private var measuredDockFrame = CGRect.null
+    private weak var measuredTab: UIViewController?
 
     override var selectedIndex: Int { didSet { updateDockSelection() } }
     override var selectedViewController: UIViewController? { didSet { updateDockSelection() } }
@@ -61,16 +63,36 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard let dock else { return }
-        view.bringSubviewToFront(dock)
-        updateContentInsets()
+        if view.subviews.last !== dock { view.bringSubviewToFront(dock) }
+        let selected = selectedViewController
+        guard view.window != nil, dock.bounds.height > 0,
+              dock.frame != measuredDockFrame || measuredTab !== selected else { return }
+        measuredDockFrame = dock.frame
+        measuredTab = selected
+        invalidateScrollClearance(in: selected)
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
 
-    private func installDock() {
-        if #available(iOS 18.0, *) { setTabBarHidden(true, animated: false) }
-        else { tabBar.isHidden = true }
+    private func hideNativeTabBar() {
+        if #available(iOS 18.0, *) {
+            setTabBarHidden(true, animated: false)
+        } else {
+            // Hide the legacy bar, and leave no opaque underlay or shadow if UIKit reserves its geometry.
+            let transparent = UITabBarAppearance()
+            transparent.configureWithTransparentBackground()
+            tabBar.standardAppearance = transparent
+            tabBar.scrollEdgeAppearance = transparent
+            tabBar.backgroundColor = .clear
+            tabBar.isTranslucent = true
+            tabBar.isHidden = true
+        }
+        tabBar.isUserInteractionEnabled = false
         tabBar.accessibilityElementsHidden = true
+    }
+
+    private func installDock() {
+        hideNativeTabBar()
         let dock = RideTabDock(items: viewControllers?.compactMap { $0.tabBarItem } ?? [], rideIndex: 2)
         self.dock = dock
         dock.accessibilityIdentifier = "RideDeck.tabDock"
@@ -78,15 +100,10 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
         dock.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(dock)
         let safe = view.safeAreaLayoutGuide
-        let fill = dock.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -2 * GlassDesign.gap)
-        fill.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            dock.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-            dock.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -GlassDesign.small),
-            dock.leadingAnchor.constraint(greaterThanOrEqualTo: safe.leadingAnchor, constant: GlassDesign.small),
-            dock.trailingAnchor.constraint(lessThanOrEqualTo: safe.trailingAnchor, constant: -GlassDesign.small),
-            dock.widthAnchor.constraint(lessThanOrEqualToConstant: GlassDesign.dockWidthLimit),
-            fill
+            dock.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: GlassDesign.FloatingDock.horizontalInset),
+            dock.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -GlassDesign.FloatingDock.horizontalInset),
+            dock.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -GlassDesign.FloatingDock.bottomGap)
         ])
         updateDockSelection()
     }
@@ -117,17 +134,15 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
         return dock.convert(dock.bounds, to: viewport).minY
     }
 
-    private func updateContentInsets() {
-        guard let dock, dock.bounds.height > 0,
-              let child = selectedViewController, let content = child.viewIfLoaded else { return }
-        var insets = child.additionalSafeAreaInsets
-        let bottom = content.convert(content.bounds, to: view).maxY
-        let reserve = GlassDesign.dockOverlap(contentBottom: bottom,
-                                            stockSafeInset: content.safeAreaInsets.bottom - insets.bottom,
-                                            dockTop: dock.frame.minY)
-        if abs(insets.bottom - reserve) > 0.5 {
-            insets.bottom = reserve
-            child.additionalSafeAreaInsets = insets
+    /// Relayout only the mounted page and its embedded scrollers when dock geometry or tab changes.
+    /// Never shrink the tab's safe area: the page must still render behind the capsule.
+    private func invalidateScrollClearance(in controller: UIViewController?) {
+        guard let controller, let content = controller.viewIfLoaded, content.isDescendant(of: view) else { return }
+        content.setNeedsLayout()
+        if let navigation = controller as? UINavigationController {
+            invalidateScrollClearance(in: navigation.topViewController)
+        } else {
+            for child in controller.children { invalidateScrollClearance(in: child) }
         }
     }
 

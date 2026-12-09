@@ -38,7 +38,7 @@ class RDSettingsPageHost: UIViewController {
             settingsPage.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             settingsPage.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             settingsPage.view.topAnchor.constraint(equalTo: view.topAnchor),
-            settingsPage.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+            settingsPage.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         settingsPage.didMove(toParent: self)
 

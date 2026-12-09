@@ -10,7 +10,6 @@ enum GlassDesign {
     static let controlRadius: CGFloat = 12
     static let insetRadius: CGFloat = 16
     static let cardRadius: CGFloat = 24
-    static let dockRadius: CGFloat = 26
     static let minimumTarget: CGFloat = 44
     static let pageTitle: CGFloat = 22
     static let sectionTitle: CGFloat = 17
@@ -26,10 +25,24 @@ enum GlassDesign {
     static let scrollTail: CGFloat = 16
     static let glassTint: CGFloat = 0.28
     static let shadowRadius: CGFloat = 10
-    static let dockWidthLimit: CGFloat = 580
-    static let rideCircle: CGFloat = 46
     static let mediaBlack: UInt32 = 0x000000
     static let action: UInt32 = 0xB9400D
+
+    enum FloatingDock {
+        static let horizontalInset: CGFloat = 18
+        static let bottomGap: CGFloat = 10
+        static let minimumHeight: CGFloat = 72
+        static let rideDiameter: CGFloat = 50
+        static let labelGap: CGFloat = 2
+        static let selectionWidth: CGFloat = 38
+        static let selectionHeight: CGFloat = 26
+        static let legacyLightStroke: CGFloat = 0.42
+        static let legacyDarkStroke: CGFloat = 0.18
+
+        static func cornerRadius(for size: CGSize) -> CGFloat {
+            max(0, min(size.width, size.height) / 2)
+        }
+    }
 
     struct Palette {
         var canvas, surface, insetSurface, text, secondary, muted, separator: UInt32

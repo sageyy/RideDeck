@@ -2,10 +2,10 @@ import UIKit
 
 /// Long lists share one material behind the rows instead of creating a blur per record.
 enum GlassSurfaceRole: Equatable {
-    case card, chrome, backdrop, inset, row, live, focusCard, focusInset
+    case card, chrome, floatingDock, backdrop, inset, row, live, focusCard, focusInset
     case selection, focusSelection, positive, action, media
 
-    var usesEffect: Bool { self == .card || self == .chrome || self == .backdrop || self == .focusCard }
+    var usesEffect: Bool { self == .card || self == .chrome || self == .floatingDock || self == .backdrop || self == .focusCard }
     var hasShadow: Bool { self == .card || self == .chrome || self == .focusCard }
     var isFocus: Bool { self == .live || self == .focusCard || self == .focusInset || self == .focusSelection }
 
@@ -88,6 +88,11 @@ final class GlassSurfaceView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if role == .floatingDock {
+            let radius = GlassDesign.FloatingDock.cornerRadius(for: bounds.size)
+            layer.cornerRadius = radius
+            if mode == .legacyBlur { effectView?.layer.cornerRadius = radius }
+        }
         if role.hasShadow {
             layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
         }
@@ -102,15 +107,18 @@ final class GlassSurfaceView: UIView {
         guard force || newMode != mode || darkAppearance != dark else { return }
         mode = newMode; darkAppearance = dark
         let surface = Theme.color(role.fill(palette))
+        let floatingDock = role == .floatingDock
         let effect: UIVisualEffect?
         switch newMode {
         case .liquidGlass:
             if #available(iOS 26.0, *) {
                 let glass = UIGlassEffect(style: .regular)
-                glass.tintColor = surface.withAlphaComponent(dark ? 0.30 : GlassDesign.glassTint)
+                // The dock uses the system's adaptive glass without an additional white wash.
+                if !floatingDock { glass.tintColor = surface.withAlphaComponent(dark ? 0.30 : GlassDesign.glassTint) }
                 effect = glass
             } else { effect = nil }
-        case .legacyBlur: effect = UIBlurEffect(style: role.isFocus ? .systemMaterialDark : .systemMaterial)
+        case .legacyBlur:
+            effect = UIBlurEffect(style: floatingDock ? .systemThinMaterial : role.isFocus ? .systemMaterialDark : .systemMaterial)
         case .solid: effect = nil
         }
         UIView.performWithoutAnimation {
@@ -122,13 +130,16 @@ final class GlassSurfaceView: UIView {
                     backing.layer.cornerCurve = .continuous
                     backing.layer.cornerRadius = layer.cornerRadius
                     backing.layer.maskedCorners = layer.maskedCorners
+                    if #available(iOS 26.0, *), floatingDock {
+                        backing.cornerConfiguration = .capsule()
+                    }
                     backing.frame = bounds
                     backing.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                     addSubview(backing)
                     effectView = backing
                 }
                 backing.effect = effect
-                backing.contentView.backgroundColor = newMode == .legacyBlur
+                backing.contentView.backgroundColor = newMode == .legacyBlur && !floatingDock
                     ? surface.withAlphaComponent(dark ? 0.20 : 0.34) : .clear
             } else {
                 effectView?.removeFromSuperview()
@@ -137,14 +148,19 @@ final class GlassSurfaceView: UIView {
             backgroundColor = effect == nil ? surface : .clear
             let selected = role == .selection || role == .focusSelection
             let showsBorder = role != .backdrop && role != .row && role != .action && role != .media
+                && (!floatingDock || newMode != .liquidGlass)
             layer.borderWidth = selected ? 2 / max(traitCollection.displayScale, 1)
                 : showsBorder ? 1 / max(traitCollection.displayScale, 1) : 0
+            let borderAlpha = floatingDock
+                ? (dark ? GlassDesign.FloatingDock.legacyDarkStroke : GlassDesign.FloatingDock.legacyLightStroke)
+                : (dark ? 0.16 : 0.68)
             layer.borderColor = (newMode == .solid ? Theme.color(role.edge(palette))
-                                 : UIColor.white.withAlphaComponent(dark ? 0.16 : 0.68)).cgColor
+                                 : UIColor.white.withAlphaComponent(borderAlpha)).cgColor
+            let castsShadow = role.hasShadow && newMode != .liquidGlass
             layer.shadowColor = UIColor.black.cgColor
-            layer.shadowRadius = GlassDesign.shadowRadius
-            layer.shadowOffset = CGSize(width: 0, height: 2)
-            layer.shadowOpacity = role.hasShadow && newMode != .liquidGlass ? (dark ? 0.18 : 0.07) : 0
+            layer.shadowRadius = castsShadow ? GlassDesign.shadowRadius : 0
+            layer.shadowOffset = castsShadow ? CGSize(width: 0, height: 2) : .zero
+            layer.shadowOpacity = castsShadow ? (dark ? 0.18 : 0.07) : 0
         }
     }
 

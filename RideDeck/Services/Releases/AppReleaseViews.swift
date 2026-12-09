@@ -167,6 +167,7 @@ struct ReleaseHistoryView: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .bottom, spacing: 0) { FloatingDockSpacer() }
         .modifier(GlassPageBackground())
         .navigationTitle(CWL("版本记录"))
         .navigationBarTitleDisplayMode(.inline)
@@ -203,6 +204,7 @@ struct ReleaseDetailView: View {
     let canDownload: () -> Bool
     var automatic = false
     var close: (() -> Void)?
+    @Environment(\.floatingDockClearance) private var floatingDockClearance
     @Environment(\.dismiss) private var dismiss
     @State private var expandedNotes = false
 
@@ -257,33 +259,10 @@ struct ReleaseDetailView: View {
         }
         .modifier(GlassPageBackground())
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 10) {
-                if !supportedOS {
-                    Text(CWL("此版本需要 iOS {1} 或更高版本。", [String(describing: release.update?.minimumOSVersion ?? "")]))
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else if let asset = release.ipa {
-                    ReleaseDownloadView(asset: asset, canDownload: canDownload)
-                } else {
-                    Text(CWL("此版本暂无 IPA 附件。")).font(.footnote).foregroundStyle(.secondary)
-                }
-                if automatic {
-                    Button(CWL("下次再说")) {
-                        AppUpdatePolicy().snooze()
-                        finish()
-                    }.buttonStyle(ReleaseActionStyle(kind: .secondary))
-                    Button(CWL("此版本不再提醒")) {
-                        AppUpdatePolicy().ignore(release)
-                        finish()
-                    }.buttonStyle(ReleaseActionStyle(kind: .outline))
-                }
+            VStack(spacing: 0) {
+                downloadFooter
+                FloatingDockSpacer()
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
-            .frame(maxWidth: 720)
-            .frame(maxWidth: .infinity)
-            .background(Color(uiColor: Theme.dynamicColor(\.surface)))
-            .overlay(alignment: .top) { Divider() }
         }
         .navigationTitle(automatic ? CWL("版本更新") : CWL("版本详情"))
         .navigationBarTitleDisplayMode(.inline)
@@ -297,6 +276,37 @@ struct ReleaseDetailView: View {
                 }
             }
         }
+    }
+
+    private var downloadFooter: some View {
+        VStack(spacing: 10) {
+            if !supportedOS {
+                Text(CWL("此版本需要 iOS {1} 或更高版本。", [String(describing: release.update?.minimumOSVersion ?? "")]))
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if let asset = release.ipa {
+                ReleaseDownloadView(asset: asset, canDownload: canDownload)
+            } else {
+                Text(CWL("此版本暂无 IPA 附件。")).font(.footnote).foregroundStyle(.secondary)
+            }
+            if automatic {
+                Button(CWL("下次再说")) {
+                    AppUpdatePolicy().snooze()
+                    finish()
+                }.buttonStyle(ReleaseActionStyle(kind: .secondary))
+                Button(CWL("此版本不再提醒")) {
+                    AppUpdatePolicy().ignore(release)
+                    finish()
+                }.buttonStyle(ReleaseActionStyle(kind: .outline))
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity)
+        .background(Color(uiColor: Theme.dynamicColor(\.surface)),
+                    ignoresSafeAreaEdges: floatingDockClearance > 0 ? [] : .all)
+        .overlay(alignment: .top) { Divider() }
     }
 
     private func finish() {
