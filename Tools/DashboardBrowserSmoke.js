@@ -27,10 +27,10 @@ const sport = {
     secondaryTicks: ['0.0','','0.25','','0.50','','0.75','','1.0'],
     stats: [{label: 'Lean', value: '+12.4°'}, {label: 'Top speed', value: '92 km/h'}, {label: 'Time', value: '10:09'}],
     sport: {wideStage: [0,0,1,1], compactStage: [0,.126,1,.601], compactMapStage: [0,.025,1,.483],
-            footer: [.387,.894,.234,.084], compactFooter: [.14,.784,.72,.092], compactMapFooter: [.14,.876,.72,.092],
+            footer: [.383,.894,.234,.084], compactFooter: [.14,.784,.72,.092], compactMapFooter: [.14,.876,.72,.092],
             minAspect: 1.25, compactArtHeightPerWidth: .52, compactFooterHeightPerWidth: .106, compactFooterGap: .022},
 };
-const sportViewport = {wide: [.323,.198,.396,.611], compact: [.045,.516,.91,.327]};
+const sportViewport = {wide: [.302,.198,.396,.611], compact: [.045,.516,.91,.327]};
 
 for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', 'RideDeck/Resources/Localization/Receiver.en.html']) {
     const html = fs.readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
@@ -246,20 +246,46 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     context.sportMap = {...nav.map, ...sportViewport, sidebarPercent:0};
     window.innerWidth = 800; window.innerHeight = 386;
     context.fmt = {width: 800, height: 386}; view.width = 800; view.height = 386;
-    const points = d => d.match(/[\d.]+/g).map(Number);
-    const progress = () => [...body.innerHTML.matchAll(/class="sprogress" d="([^"]+)"/g)].map(([, d]) => points(d));
+    const paths = cls => [...body.innerHTML.matchAll(new RegExp(`class="${cls}" d="([^"]+)"`, 'g'))]
+        .map(([, d]) => d.match(/[\d.]+/g).map(Number));
+    const progress = () => paths('sprogress');
+    const assertMirrored = ([left, right]) => {
+        assert.equal(left.length, right.length);
+        for (let i = 0; i < left.length; i += 2) {
+            approx(left[i] + right[i], sportArt.size[0]);
+            assert.equal(left[i + 1], right[i + 1]);
+        }
+    };
     const [blue, red] = sportArt.wings;
     call('receiveReadout(sport)');
     assert.match(body.innerHTML, /dash sport"/);
     assert.match(body.innerHTML, /class="scenter"/);
     assert.equal((body.innerHTML.match(/class="s-facet"/g) || []).length, 6);
     assert.equal((body.innerHTML.match(/class="s-stripe"/g) || []).length, 2);
-    assert.match(body.innerHTML, /class="s-outer-rail" d="M387 58 L149 53 L83 175 L184 355 L571 373"/);
+    for (const cls of ['s-outer-rail', 's-inner-rail']) {
+        const rails = paths(cls);
+        assert.equal(rails.length, 2);
+        assertMirrored(rails);
+        for (const rail of rails) {
+            assert.equal(rail.length, 10);
+            assert.equal(rail[1], rail[3], 'roof extension must be level');
+            assert.equal(rail[7], rail[9], 'floor extension must be level');
+        }
+    }
+    const [leftX, rightX] = [blue, red].map(w => w.readout[0] + w.readout[2] / 2);
+    assert.equal(leftX + rightX, sportArt.size[0]);
+    assert.deepEqual(blue.readout.slice(1), red.readout.slice(1));
+    const footer = body.innerHTML.match(/class="sfooter" style="left:([\d.]+)%;top:[\d.]+%;width:([\d.]+)%/);
+    assert.ok(footer);
+    approx(Number(footer[1]) + Number(footer[2]) / 2, 50);
     assert.match(body.innerHTML, /<span>Time<\/span><b>10:09<\/b>/);
     assert.equal((body.innerHTML.match(/<div><span>/g) || []).length, 3);
     assert.match(body.innerHTML, /class="s-digit"[^>]*fill-rule="evenodd"/);
     assert.equal(progress().length, 0, 'a zero reading must not paint any active band');
-    assert.match(body.innerHTML, /class="stip" d="M184 355 L230 356"/, 'the reference white cursor sits on the zero line');
+    const zeroCursors = paths('stip');
+    assert.deepEqual(zeroCursors, [blue, red].map(w => [...w.outer[0], ...w.inner[0]]), 'the cursor sits on the zero line');
+    assertMirrored(zeroCursors);
+    assert.equal(zeroCursors[0][1], zeroCursors[0][3]);
     assert.equal(call('readoutWindow'), null);
     const beforeTap = messages.length;
     tap(400, 180);
@@ -275,6 +301,9 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     approx(leftBand[3], (blue.outer[0][1] + blue.outer[2][1]) / 2);
     approx(rightBand[3], (red.outer[0][1] + red.outer[2][1]) / 2);
     assert.ok(rightBand[2] - rightBand[4] > 39);
+    const cursors = paths('stip');
+    assertMirrored(cursors);
+    assert.equal(cursors[0][1], cursors[0][3], 'the moving cursor stays level across the band');
     call("receiveReadout({...sport,speed:175,ratio:2,secondaryLevel:-1,ticks:['0','15','30','45','60','75','105','135','165']})");
     assert.equal(progress().length, 1);
     assert.deepEqual(progress()[0].slice(4,6), blue.outer[2]);
@@ -286,7 +315,9 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.doesNotMatch(body.innerHTML, /class="scenter"/);
     const sportClip = call('readoutWindow.clip');
     approx(sportClip.w, 800 * sportViewport.wide[2]);
-    approx(sportClip.x0, 800 * sportViewport.wide[0]);
+    approx(sportClip.x0 + sportClip.w / 2, 400);
+    assert.ok(sportClip.x0 > 800 * (blue.readout[0] + blue.readout[2]) / sportArt.size[0]);
+    assert.ok(sportClip.x0 + sportClip.w < 800 * red.readout[0] / sportArt.size[0]);
     assert.equal(sidebar.hidden, true, 'sport defaults to the uncropped source');
     tap(sportClip.x0 - 2, sportClip.y0 + sportClip.h / 2);
     assert.equal(messages.length, beforeTap);

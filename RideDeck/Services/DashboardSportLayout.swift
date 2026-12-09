@@ -34,12 +34,12 @@ struct DashboardSportArtwork: Decodable {
 }
 
 enum DashboardSportLayout {
-    static let wideCenter = CGRect(x: 0.323, y: 0.198, width: 0.396, height: 0.611)
+    static let wideCenter = CGRect(x: 0.302, y: 0.198, width: 0.396, height: 0.611)
     static let compactCenter = CGRect(x: 0.045, y: 0.516, width: 0.91, height: 0.327)
     static let wideStage = CGRect(x: 0, y: 0, width: 1, height: 1)
     static let compactStage = CGRect(x: 0, y: 0.126, width: 1, height: 0.601)
     static let compactMapStage = CGRect(x: 0, y: 0.025, width: 1, height: 0.483)
-    static let wideFooter = CGRect(x: 0.387, y: 0.894, width: 0.234, height: 0.084)
+    static let wideFooter = CGRect(x: 0.383, y: 0.894, width: 0.234, height: 0.084)
     static let compactFooter = CGRect(x: 0.14, y: 0.784, width: 0.72, height: 0.092)
     static let compactMapFooter = CGRect(x: 0.14, y: 0.876, width: 0.72, height: 0.092)
     static let compactArtHeightPerWidth: CGFloat = 0.52

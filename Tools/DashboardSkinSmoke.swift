@@ -195,14 +195,40 @@ struct DashboardSkinSmoke {
         let art = try JSONDecoder().decode(DashboardSportArtwork.self, from: Data(contentsOf: artURL))
         precondition(art.size == [1152, 432] && art.wings.count == 2 && art.digitMasks.count == 10)
         precondition(art.facets.count == 7 && art.stripes.count == 2)
+        let (left, right) = (art.wings[0], art.wings[1])
+        func verifyMirror(_ a: [CGFloat], _ b: [CGFloat]) {
+            precondition(a[0] + b[0] == art.size[0] && a[1] == b[1], "Corresponding wing points must be level and mirrored")
+        }
+        for (a, b) in [(left.outer, right.outer), (left.inner, right.inner), (left.spill, right.spill)] {
+            precondition(a.count == b.count)
+            for (leftPoint, rightPoint) in zip(a, b) { verifyMirror(leftPoint, rightPoint) }
+        }
+        verifyMirror(left.roof, right.roof)
+        verifyMirror(left.floor, right.floor)
+        for (a, b) in [(left.readout, right.readout), (left.legend, right.legend)] {
+            precondition(a[0] + a[2] + b[0] == art.size[0] && a.dropFirst() == b.dropFirst())
+        }
+        for point in art.shell {
+            precondition(art.shell.contains([art.size[0] - point[0], point[1]]), "The housing must not introduce perspective tilt")
+        }
+        for contour in [art.shell, art.facets[3]] + art.stripes + art.wings.map(\.spill) {
+            let ys = contour.map { $0[1] }
+            let top = ys.min()!, bottom = ys.max()!
+            precondition(ys.filter { $0 == top }.count == 2 && ys.filter { $0 == bottom }.count == 2,
+                         "Keep the top and bottom edges level, including the glow below the lower rails")
+        }
         for (side, wing) in art.wings.enumerated() {
             precondition(wing.outer.count == 3 && wing.inner.count == 3)
             let outer = layout.vertices(wing.outer), inner = layout.vertices(wing.inner)
+            precondition(outer[2].y == wing.roof[1] && inner[2].y == wing.roof[1])
+            precondition(outer[0].y == wing.floor[1] && inner[0].y == wing.floor[1])
+            precondition(wing.spill[0][0] == outer[0].x && wing.spill[3][0] == outer[0].x)
+            precondition(wing.spill[1][0] == wing.floor[0] && wing.spill[2][0] == wing.floor[0])
             var y: CGFloat = outer[0].y + 1
             for tick in 0...8 {
                 let fraction = CGFloat(tick) / 8
                 let a = layout.point(at: fraction, along: outer), b = layout.point(at: fraction, along: inner)
-                precondition(abs(a.x - b.x) > 39 && abs(a.y - b.y) <= 2)
+                precondition(abs(a.x - b.x) > 39 && a.y == b.y, "The cursor stays level across the full band, including at zero")
                 precondition(side == 0 ? a.x < b.x : a.x > b.x)
                 precondition(a.y < y)
                 y = a.y
@@ -219,13 +245,16 @@ struct DashboardSkinSmoke {
             let center = DashboardMapLayout.viewport(in: bounds, skin: .sport)
             precondition([stage, foot, center].allSatisfy { bounds.contains($0) })
             precondition(foot.minY > center.maxY)
+            precondition(abs(center.midX - bounds.midX) < 0.001 && abs(foot.midX - bounds.midX) < 0.001)
             if DashboardMapLayout.isCompact(size) {
                 precondition(stage.maxY < center.minY)
                 precondition(layout.stage(in: bounds, showsMap: false).maxY < layout.footer(in: bounds, showsMap: false).minY)
             } else {
                 precondition(stage == bounds)
-                precondition(center.minX > bounds.minX + bounds.width * 366 / art.size[0])
-                precondition(center.maxX < bounds.minX + bounds.width * 837 / art.size[0])
+                let leftReadoutMaxX = (left.readout[0] + left.readout[2]) / art.size[0]
+                let rightReadoutMinX = right.readout[0] / art.size[0]
+                precondition(center.minX > bounds.minX + bounds.width * leftReadoutMaxX)
+                precondition(center.maxX < bounds.minX + bounds.width * rightReadoutMinX)
             }
             let video = DashboardMapLayout.coreImageViewport(in: bounds, skin: .sport)
             precondition(abs(center.minY + video.maxY - bounds.minY - bounds.maxY) < 0.001)

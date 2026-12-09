@@ -193,10 +193,9 @@ enum DashboardSkinRenderer {
         }
 
         let footer = DashboardSportLayout.footer(in: rect, showsMap: readout.showsMap)
-        let tileWidth = footer.width / CGFloat(readout.footer.count)
+        let tileWidth = footer.width / CGFloat(readout.footer.count), height = footer.height
         for (index, metric) in readout.footer.enumerated() {
-            let height = footer.height * (1 - CGFloat(index) * 0.024)
-            let tile = CGRect(x: footer.minX + CGFloat(index) * tileWidth, y: footer.minY + footer.height - height,
+            let tile = CGRect(x: footer.minX + CGFloat(index) * tileWidth, y: footer.minY,
                               width: tileWidth, height: height)
             let slant = min(tileWidth * 0.26, height * 0.52), gap = max(1, tileWidth * 0.023)
             let outline = sportPath([CGPoint(x: tile.minX + slant, y: tile.minY),
