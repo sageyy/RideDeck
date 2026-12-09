@@ -21,19 +21,25 @@ import Foundation
 enum BrowserReceiverPage {
     /// Sent with hello/format. An open page from an older app build reloads itself,
     /// because its in-page reconnect would otherwise keep running the old script.
-    static var version: String { "1.0.17-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
+    static var version: String { "1.0.18-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
     static var html: Data {
         if CarWithinLanguage.isEnglish,
            let url = Bundle.main.url(forResource: "Receiver.en", withExtension: "html"),
            let page = try? String(contentsOf: url, encoding: .utf8) {
-            return withSportArtwork(page.replacingOccurrences(of: "\\#(version)", with: version))
+            return withReadoutResources(page.replacingOccurrences(of: "\\#(version)", with: version))
         }
         return chineseHTML
     }
-    private static func withSportArtwork(_ page: String) -> Data {
-        Data(page.replacingOccurrences(of: "/*sport-artwork*/null", with: DashboardSportArtwork.browserJSON).utf8)
+    private static let speedScript = Bundle.main.url(forResource: "ReceiverSpeed", withExtension: "js")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        ?? "const speedDisplay={track(){return false},bind(){},reset(){}};"
+
+    private static func withReadoutResources(_ page: String) -> Data {
+        let text = page.replacingOccurrences(of: "/*sport-artwork*/null", with: DashboardSportArtwork.browserJSON)
+            .replacingOccurrences(of: "/*speed-display-script*/", with: speedScript)
+        return Data(text.utf8)
     }
-    private static let chineseHTML = withSportArtwork(#"""
+    private static let chineseHTML = withReadoutResources(#"""
 <!doctype html>
 <html lang="zh-CN">
 <head>
@@ -428,6 +434,7 @@ function teardown(){
  clearTimeout(firstFrameTimer);clearTimeout(keyframeTimer);keyframeWaits=0;
  if(ws){ws.onopen=ws.onmessage=ws.onclose=ws.onerror=null;try{ws.close()}catch(e){}ws=null}
  fmt=null;shown=false;receiverReady=false;clockOffset=null;bestRtt=Infinity;
+ lastReadout=null;speedDisplay.reset();
  audioOffered=false;clearAudio();audioStateChanged();
  teardownMSE();teardownWC();
 }
@@ -485,6 +492,9 @@ function connect(){
 // Align telemetry to the full CarPlay canvas. In navigation mode only the existing player
 // moves into the center viewport; its decoded size, frame rate and aspect-fit stay unchanged.
 let readoutWindow=null,picturePlacement='',restoreSidebar=false,lastReadout=null,lastPanelSig='',lastDashboardSig='';
+let lastReadoutAt=0,sportSpeedWriter=null;
+/*speed-display-script*/
+function withoutSpeed(m){const {speed,ratio,speedMotion,...rest}=m;return rest}
 function alignReadout(el){
  const vw=fmt&&fmt.width||window.innerWidth,vh=fmt&&fmt.height||window.innerHeight;
  const s=Math.min(window.innerWidth/vw,window.innerHeight/vh),w=vw*s,h=vh*s;
@@ -524,7 +534,7 @@ function placeReadoutPicture(frame){
  }else layer.removeAttribute('style');
  document.body.classList.toggle('navigation-on',!!frame);
 }
-function receiveReadout(message){lastReadout=message;refreshReadout()}
+function receiveReadout(message){lastReadout=message;lastReadoutAt=performance.now();refreshReadout()}
 function refreshReadout(){
  if(document.hidden)return;
  if(lastReadout&&lastReadout.type==='dashboard')applyDashboard(lastReadout);
@@ -564,12 +574,14 @@ function applyReadout(m){
  const bodyPanels=panels.filter(p=>p.kind!=='gravity');
  if(!bodyPanels.length&&!hasGravity){
   if(!el.hidden)base.innerHTML='';
+  speedDisplay.reset();sportSpeedWriter=null;
   el.hidden=true;lastPanelSig='';lastDashboardSig='';return
  }
- const H=bounds.h;
- const sig=JSON.stringify(bodyPanels)+'|'+Math.round(H);
- if(sig===lastPanelSig){el.hidden=false;return}
- lastPanelSig=sig;lastDashboardSig='';
+ const H=bounds.h,speed=bodyPanels.find(p=>p.kind==='speed'&&p.showSpeed);
+ const animated=speedDisplay.track(speed&&m.speedMotion,'panels',speed?.speed,speed?.ratio,lastReadoutAt);
+ const sig=JSON.stringify(animated?bodyPanels.map(p=>p===speed?withoutSpeed(p):p):bodyPanels)+'|'+Math.round(H);
+ if(sig===lastPanelSig){speedDisplay.bind(base);el.hidden=false;return}
+ lastPanelSig=sig;lastDashboardSig='';sportSpeedWriter=null;
  base.innerHTML=bodyPanels.map(function(p){
   const cls=p.accent==='warn'?' warn':p.accent==='danger'?' danger':'';
   const u=Math.max(8,p.h*H);
@@ -577,7 +589,7 @@ function applyReadout(m){
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   let body='';
   if(p.kind==='speed'){
-   if(p.showSpeed)body+='<div class="row"><b class="speedval">'+esc(p.speed)+'</b><span class="unit">'+esc(p.unit)+'</span></div><div class="bar"><i class="'+(p.danger?'danger':'')+'" style="width:'+(p.ratio*100).toFixed(1)+'%"></i></div>';
+   if(p.showSpeed)body+='<div class="row"><b class="speedval" data-speed-value>'+esc(p.speed)+'</b><span class="unit">'+esc(p.unit)+'</span></div><div class="bar"><i data-speed-bar class="'+(p.danger?'danger':'')+'" style="width:'+(p.ratio*100).toFixed(1)+'%"></i></div>';
    const l=p.showPeak?'<span>'+esc(p.peakLabel)+' <b>'+esc(p.peak)+'</b> '+esc(p.unit)+'</span>':'';
    const r=p.showGear?'<span>'+esc(p.gearLabel)+' <b>'+esc(p.gear)+'</b></span>':'';
    if(l||r)body+='<div class="smeta">'+l+r+'</div>';
@@ -603,6 +615,7 @@ function applyReadout(m){
   }
   return '<div class="tpanel'+cls+'" style="'+pos+'"><div class="tt">'+esc(p.title)+'</div>'+body+'</div>';
  }).join('');
+ speedDisplay.bind(base,null,true);
  el.hidden=false;
 }
 function dashboardWindowStyle(frame,bounds,spec){
@@ -676,12 +689,32 @@ function sportDashboard(m,bounds,frame,windowStyle,validRect,esc){
   return [a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]),y];
  };
  const edge=(t,points)=>{const tip=at(t,points);return tip[1]<points[1][1]?[points[0],points[1],tip]:[points[0],tip]};
+ const band=(w,i,level)=>level>0?paint([...edge(level,w.outer),...edge(level,w.inner).reverse()],ink('fill'+i),1,'sprogress'):'';
+ const tip=(w,level)=>{
+  const cursor=[at(level,w.outer),at(level,w.inner)];
+  return line(cursor,7,'#060a11')+line(cursor,3.8,'#fff',1,'stip');
+ };
+ const wingValue=(w,left,value,danger)=>{
+  const read=w.readout,[rx,ry,rw,rh]=read,color=danger?'#ff273a':'#fff';
+  return (left&&digits(value,[rx,ry+3,rw,rh-6],color))||lettering(value,read,left?44:39,color);
+ };
+ const speedGroup=(name,body)=>`<g data-sport-${name}>${body}</g>`;
+ sportSpeedWriter=root=>{
+  const fill=root.querySelector('[data-sport-fill]'),marker=root.querySelector('[data-sport-tip]'),number=root.querySelector('[data-sport-number]');
+  if(!fill||!marker||!number)return null;
+  const w=art.wings[0];let previousLevel=null,previousText=null;
+  return (text,level)=>{
+   if(level!==previousLevel){fill.innerHTML=band(w,0,level);marker.innerHTML=tip(w,level);previousLevel=level}
+   if(text!==previousText){number.innerHTML=wingValue(w,true,text,m.danger);previousText=text}
+  };
+ };
  const wing=(w,i,metric,ticks,ratio,danger=false)=>{
   const left=i===0,color=left?'#2e9dff':'#ff273a',light=left?'#79dfff':'#ff6370',dim='#b6d1eb';
   const level=Number.isFinite(ratio)?Math.max(0,Math.min(1,ratio)):0;
   const outer=[...w.outer].reverse(),inner=[...w.inner].reverse();
   let out=paint(w.spill,color,.20)+paint([...w.outer,...inner],ink('groove'+i),1,'s-groove');
-  if(level>0)out+=paint([...edge(level,w.outer),...edge(level,w.inner).reverse()],ink('fill'+i),1,'sprogress');
+  const fill=band(w,i,level);
+  out+=left?speedGroup('fill',fill):fill;
   const main=[w.roof,...outer,w.floor];
   out+=line(main,15,color,.07)+line(main,9,color,.23)+line(main,5,color,1,'s-outer-rail')+line(main,2,light,.76)+line([w.roof,...inner,w.floor],2.6,light,.79,'s-inner-rail');
   const scale=Array.isArray(ticks)?ticks.slice(0,9):[];
@@ -692,13 +725,11 @@ function sportDashboard(m,bounds,frame,windowStyle,validRect,esc){
    if(scale[j]&&(!compact||j%2===0))out+=(left&&digits(scale[j],r,dim,true))||lettering(scale[j],r,20,left?dim:light,left?'end':'start');
   }
   if(!metric)return '<g class="swing '+(left?'left':'right')+'">'+out+'</g>';
-  if(Number.isFinite(ratio)){
-   const cursor=[at(level,w.outer),at(level,w.inner)];
-   out+=line(cursor,7,'#060a11')+line(cursor,3.8,'#fff',1,'stip');
-  }
-  const read=w.readout,[rx,ry,rw,rh]=read,valueColor=danger?'#ff273a':'#fff';
+  const cursor=Number.isFinite(ratio)?tip(w,level):'';
+  out+=left?speedGroup('tip',cursor):cursor;
+  const [rx,ry,rw,rh]=w.readout,value=wingValue(w,left,metric.value,danger);
   out+=lettering(metric.label,w.legend,16,light,left?'start':'end',500);
-  out+=(left&&digits(metric.value,[rx,ry+3,rw,rh-6],valueColor))||lettering(metric.value,read,left?44:39,valueColor);
+  out+=left?speedGroup('number',value):value;
   if(left)out+=lettering(metric.label,[rx,ry+rh+1,rw,20],16,dim,'middle',500);
   return '<g class="swing '+(left?'left':'right')+'">'+out+'</g>';
  };
@@ -718,7 +749,7 @@ function sportDashboard(m,bounds,frame,windowStyle,validRect,esc){
  return `<div class="dash sport${frame?' with-map':''}${compact?' compact':''}">${matte}<svg class="sface" style="${pct(scene)}" viewBox="${art.viewBox.join(' ')}" preserveAspectRatio="none" aria-hidden="true"><defs>${defs}</defs><g${cut?' mask="url(#cockpit-hole)"':''}>${face}</g>${wing(art.wings[0],0,{label:m.unit,value:m.speed},m.ticks,m.ratio,m.danger)}${wing(art.wings[1],1,m.secondary,m.secondaryTicks,m.secondaryLevel)}</svg>${stats}</div>`;
 }
 function applyDashboard(m){
- const el=$('#telemetry'),bounds=alignReadout(el);
+ const el=$('#telemetry'),bounds=alignReadout(el),base=$('#telemetryBody');
  const skin=['neon','race','minimal','track','navigation','sport'].includes(m.skin)?m.skin:'neon';
  if(!largeReadout){applyReadout(null);return}
  applyGravity(null);
@@ -735,12 +766,13 @@ function applyDashboard(m){
  placeReadoutPicture(frame);
  const H=compact?Math.min(bounds.h,bounds.w*.85):bounds.h;
  const sportSize=skin==='sport'?'|'+bounds.w+'x'+bounds.h:'';
- const sig=JSON.stringify(m)+'|'+Math.round(H)+'|'+compact+'|'+picturePlacement+sportSize;
- if(sig===lastDashboardSig){el.hidden=false;return}
- lastDashboardSig=sig;lastPanelSig='';
+ const animated=speedDisplay.track(m.speedMotion,'dashboard/'+skin,m.speed,m.ratio,lastReadoutAt);
+ const sig=JSON.stringify(animated?withoutSpeed(m):m)+'|'+Math.round(H)+'|'+compact+'|'+picturePlacement+sportSize;
+ if(sig===lastDashboardSig){speedDisplay.bind(base,sportSpeedWriter);el.hidden=false;return}
+ lastDashboardSig=sig;lastPanelSig='';sportSpeedWriter=null;
  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
  const stats='<div class="dstats">'+(m.stats||[]).map(p=>p?'<div><span>'+esc(p.label)+'</span><b>'+esc(p.value)+'</b></div>':'<div></div>').join('')+'</div>';
- const speed='<div class="dspeed">'+esc(m.speed)+'<span class="dunit">'+esc(m.unit)+'</span></div>';
+ const speed='<div class="dspeed"><span data-speed-value>'+esc(m.speed)+'</span><span class="dunit">'+esc(m.unit)+'</span></div>';
  const style='--u:'+H.toFixed(1)+'px';
  const ratio=n=>Math.max(0,Math.min(1,Number(n)||0));
  let body;
@@ -769,7 +801,7 @@ function applyDashboard(m){
     +'<path d="'+edge+'Z" fill="url(#'+shade+')"/>'
     +'<path d="'+edge+'" fill="none" stroke="currentColor" stroke-width="2.1" opacity=".25" stroke-linejoin="round"/>'
     +'<path d="'+edge+'" fill="none" stroke="currentColor" stroke-width=".85" opacity=".86" stroke-linejoin="round"/>'
-    +(ratio(level)>0?'<path d="'+edge+'" fill="none" pathLength="1" stroke="currentColor" stroke-width="1.6" stroke-dasharray="'+ratio(level)+' 1" stroke-linejoin="round"/>':'')
+    +(side==='left'||ratio(level)>0?'<path '+(side==='left'?'data-speed-rail ':'')+'d="'+edge+'" fill="none" pathLength="1" stroke="currentColor" stroke-width="1.6" stroke-dasharray="'+ratio(level)+' 1" stroke-linejoin="round"/>':'')
     +marks+'</svg>';
    const numbers=compact?'':(ticks||[]).slice(0,5).map((t,i)=>{
     const y=100-i*25,x=5+(y<50?44:42)*Math.abs(y-50)/50;
@@ -778,7 +810,8 @@ function applyDashboard(m){
    const digits=value?String(value.value):'';
    const em=[...digits].reduce((sum,ch)=>sum+(ch.codePointAt(0)<0x250?.64:1),0);
    const fontSize=Math.min(H*(side==='left'?.16:.106),bounds.w*ww*.68/Math.max(1,em));
-   const label=value?'<div class="dvalue" style="font-size:'+fontSize.toFixed(2)+'px">'+esc(digits)+'</div><div class="dlabel">'+esc(value.label)+'</div>':'';
+   const speedFit=side==='left'?' data-speed-value data-speed-fit="'+(H*.16)+','+(bounds.w*ww*.68)+'"':'';
+   const label=value?'<div class="dvalue"'+speedFit+' style="font-size:'+fontSize.toFixed(2)+'px">'+esc(digits)+'</div><div class="dlabel">'+esc(value.label)+'</div>':'';
    return '<div class="dwing '+side+(danger?' danger':'')+'">'+gauge+numbers+label+'</div>';
   };
   body='<div class="dash navigation'+(compact?' compact':'')+'" style="'+style+wingStyle+'"><div class="dmap" style="'+windowStyle+'"></div>'
@@ -787,14 +820,15 @@ function applyDashboard(m){
    +wing('right',m.secondary,m.secondaryLevel,[],false)+stats+'</div>';
  }else if(skin==='race'){
   const deg=(ratio(m.ratio)*270).toFixed(1);
-  body='<div class="dash race" style="'+style+';--p:'+deg+'deg"><div class="ddial">'+speed+'</div>'
+  body='<div class="dash race" data-speed-arc style="'+style+';--p:'+deg+'deg"><div class="ddial">'+speed+'</div>'
    +(m.secondary?'<div class="dpeak">'+esc(m.secondary.label)+' '+esc(m.secondary.value)+'</div>':'')+stats+'</div>';
  }else{
   body='<div class="dash '+(skin==='navigation'?'neon':skin)+'" style="'+style+'">'+speed
-   +'<div class="dbar"><i class="'+(m.danger?'danger':'')+'" style="width:'+(ratio(m.ratio)*100).toFixed(1)+'%"></i></div>'
+   +'<div class="dbar"><i data-speed-bar class="'+(m.danger?'danger':'')+'" style="width:'+(ratio(m.ratio)*100).toFixed(1)+'%"></i></div>'
    +stats+'</div>';
  }
- $('#telemetryBody').innerHTML=body;
+ base.innerHTML=body;
+ speedDisplay.bind(base,sportSpeedWriter,true);
  el.hidden=false;
 }
 function onText(m){
@@ -1120,7 +1154,7 @@ document.addEventListener('mousemove',wake);
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)clearAudio();
  ensureAudioPlayback();
- if(document.hidden)clearFingers();
+ if(document.hidden){clearFingers();speedDisplay.reset()}
  else refreshReadout();
  if(largeReadout)send({type:'readoutVisibility',visible:!document.hidden});
  if(!document.hidden&&useWebCodecs&&decoder){wcWaiting=true;askKey('页面回到前台')}

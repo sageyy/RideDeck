@@ -185,7 +185,12 @@ struct DashboardSkinSmoke {
         precondition(!gate.complete(late) && gate.complete(fresh))
         navigation.mapFraming = .hide14
         precondition(gate.select(.skin(navigation)), "在线修改地图窗口也清除旧采样")
-        precondition(gate.request(at: 30) != nil)
+        let previousProfile = gate.request(at: 30)!
+        precondition(gate.select(.skin(navigation), refreshSamePresentation: true), "刷新档位变化应立即生效")
+        let smoothProfile = gate.request(at: 30, interval: 0.125)!
+        precondition(!gate.complete(previousProfile) && gate.complete(smoothProfile))
+        precondition(gate.request(at: 30.124, interval: 0.125) == nil)
+        precondition(gate.request(at: 30.125, interval: 0.125) != nil)
         print("虚拟仪表设置隔离、时间读数、双翼进度、地图窗口与遮边、在线切换与按需刷新测试通过")
     }
 

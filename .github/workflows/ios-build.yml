@@ -77,7 +77,12 @@ jobs:
             exit 1
           fi
 
-      - name: 测试浏览器导航窗口、适配与触点
+      - name: 测试车速显示过渡、急减速与刷新档位
+        run: |
+          xcrun swiftc RideDeck/Services/SpeedDisplayMotion.swift Tools/SpeedDisplaySmoke.swift -o /tmp/ridedeck-speed-smoke
+          /tmp/ridedeck-speed-smoke
+
+      - name: 测试浏览器导航窗口、适配、触点与车速过渡
         run: |
           log=$(mktemp)
           if ! node Tools/DashboardBrowserSmoke.js 2>"$log"; then
@@ -187,6 +192,10 @@ jobs:
           done
           if [ ! -s Payload/RideDeck.app/SportCockpit.json ]; then
             echo "::error::竞速双翼的矢量布局资源未打包进 RideDeck.app"
+            exit 1
+          fi
+          if [ ! -s Payload/RideDeck.app/ReceiverSpeed.js ]; then
+            echo "::error::浏览器车速过渡脚本未打包进 RideDeck.app"
             exit 1
           fi
           if [ ! -s Payload/RideDeck.app/WeChatCoffeeQR.png ]; then

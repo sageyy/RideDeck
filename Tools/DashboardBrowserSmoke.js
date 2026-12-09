@@ -20,6 +20,7 @@ const nav = {
 };
 
 const sportArt = JSON.parse(fs.readFileSync('RideDeck/Resources/SportCockpit.json', 'utf8'));
+const speedScript = fs.readFileSync('RideDeck/Resources/ReceiverSpeed.js', 'utf8');
 const sport = {
     type: 'dashboard', skin: 'sport', speed: '0', unit: 'km/h', ratio: 0,
     ticks: ['0','30','60','90','120','150','210','270','330'],
@@ -38,11 +39,39 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.match(html, /id="picture"><video.*id="hold" hidden><\/canvas><\/div>/);
     const scripts = [...html.matchAll(/<script>([\s\S]+?)<\/script>/g)].map(m => m[1]);
     assert.equal(scripts.length, 2);
+    scripts[1] = scripts[1].replace('/*speed-display-script*/', speedScript);
     for (const script of scripts) new vm.Script(script, {filename: path});
     const controls = new Map(), events = new Map(), messages = [];
     const telemetry = {style: {}, hidden: true};
     let bodyHTML = '', bodyUpdates = 0;
-    const body = {get innerHTML() { return bodyHTML; }, set innerHTML(value) { bodyUpdates++; bodyHTML = value; }};
+    let now = 0, nextTimer = 0;
+    const timers = new Map();
+    const advance = (ms) => {
+        const end = now + ms;
+        for (;;) {
+            const pending = [...timers].sort(([, a], [, b]) => a.at - b.at)[0];
+            if (!pending || pending[1].at > end) break;
+            const [id, {at, callback}] = pending;
+            timers.delete(id); now = at; callback();
+        }
+        now = end;
+    };
+    const makeNode = () => ({style: style(), textContent: '', innerHTML: '', attributes: {},
+        getAttribute(name) { return this.attributes[name]; }, setAttribute(name, value) { this.attributes[name] = value; }});
+    let nodes = new Map();
+    const body = {
+        get innerHTML() { return bodyHTML; },
+        set innerHTML(value) {
+            bodyUpdates++; bodyHTML = value; nodes = new Map();
+            for (const attribute of ['data-speed-value', 'data-speed-bar', 'data-speed-arc', 'data-speed-rail',
+                                     'data-sport-fill', 'data-sport-tip', 'data-sport-number']) {
+                if (value.includes(attribute)) nodes.set(`[${attribute}]`, makeNode());
+            }
+            const fit = value.match(/data-speed-fit="([^"]+)"/);
+            if (fit) nodes.get('[data-speed-value]').setAttribute('data-speed-fit', fit[1]);
+        },
+        querySelector(selector) { return nodes.get(selector) || null; },
+    };
     const classes = new Set();
     const dial = {style: {}, hidden: true, classList: {toggle(name, on) { on ? classes.add(name) : classes.delete(name); }}};
     const marker = {style: {}}, fill = {style: {}};
@@ -66,12 +95,80 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
         window, document, largeReadout: true, fmt: {width: 800, height: 386}, shown: true,
         useWebCodecs: true, decoder: null, showTouches: false, view, touchLayer,
         wake() {}, clearAudio() {}, ensureAudioPlayback() {}, send: fakeSend,
+        performance: {now: () => now},
+        setTimeout(callback, ms) { timers.set(++nextTimer, {at: now + ms, callback}); return nextTimer; },
+        clearTimeout(id) { timers.delete(id); },
     });
     const script = scripts[1].replace('/*sport-artwork*/null', JSON.stringify(sportArt));
     vm.runInContext(part(script, 'let readoutWindow=', 'function onText(m)')
         + part(script, 'const fingers=new Map()', "$('#full').onclick="), context, {filename: path});
     const call = code => vm.runInContext(code, context);
     const approx = (x, y) => assert.ok(Math.abs(x - y) < 0.001, `${x} ≠ ${y}`);
+    const transmit = message => { context.newReadout = message; call('receiveReadout(newReadout)'); };
+    const motion = (kph, overrides = {}) => ({kph, maximumKPH: 100, unitFactor: 1, stepMS: 1000 / 12,
+        durationMS: 200, dropDurationMS: 120, quickDrop: 4, stop: 1, minChange: .5, staleMS: 750, ...overrides});
+    const speedPanel = {kind: 'speed', x: .1, y: .1, w: .3, h: .4, visible: true, title: 'Speed', unit: 'km/h', showSpeed: true};
+    const panelMessage = (kph, options) => ({type: 'readout', panels: [{...speedPanel, speed: String(kph), ratio: kph / 100}],
+        speedMotion: motion(kph, options)});
+    const digit = () => nodes.get('[data-speed-value]').textContent;
+    const barWidth = () => nodes.get('[data-speed-bar]').style.width;
+    transmit(panelMessage(10));
+    assert.equal(digit(), '10'); assert.equal(barWidth(), '10.0%'); assert.equal(timers.size, 0);
+    const originalMarkup = bodyUpdates;
+    transmit(panelMessage(20));
+    assert.equal(digit(), '10'); assert.equal(bodyUpdates, originalMarkup, 'only speed nodes should update on speed changes');
+    advance(84);
+    assert.equal(digit(), '14'); assert.equal(barWidth(), '14.2%');
+    transmit(panelMessage(20));
+    advance(83);
+    assert.equal(digit(), '18'); assert.equal(barWidth(), '18.3%');
+    advance(33);
+    assert.equal(digit(), '20'); assert.equal(barWidth(), '20.0%'); assert.equal(timers.size, 0);
+    transmit(panelMessage(40)); advance(84);
+    assert.equal(digit(), '28'); assert.equal(timers.size, 1);
+    transmit(panelMessage(16));
+    assert.equal(digit(), '16'); assert.equal(timers.size, 0, 'hard braking immediately cancels a pending animation');
+    transmit(panelMessage(0)); assert.equal(digit(), '0'); assert.equal(barWidth(), '0.0%');
+    transmit(panelMessage(10)); assert.equal(timers.size, 1);
+    document.hidden = true; events.get('visibilitychange')();
+    assert.equal(timers.size, 0);
+    transmit(panelMessage(40)); advance(200);
+    assert.equal(digit(), '0', 'hidden viewer must not render');
+    document.hidden = false; events.get('visibilitychange')();
+    assert.equal(digit(), '40'); assert.equal(timers.size, 0, 'restored viewer shows latest speed without replay');
+    advance(751); transmit(panelMessage(60)); assert.equal(digit(), '60', 'stale data must not be interpolated');
+    const smooth = {stepMS: 1000 / 24};
+    transmit(panelMessage(10, smooth)); transmit(panelMessage(20, smooth)); advance(42);
+    assert.equal(digit(), '12'); assert.equal(barWidth(), '12.1%');
+    const direct = panelMessage(20); delete direct.speedMotion;
+    transmit(direct); assert.match(body.innerHTML, /data-speed-value>20<\/b>/); assert.equal(timers.size, 0);
+
+    for (const skin of ['neon', 'track', 'minimal', 'race', 'navigation']) {
+        const dash = (kph) => ({...nav, skin, speed: String(kph), ratio: kph / 100, speedMotion: motion(kph)});
+        transmit(dash(10)); transmit(dash(20)); advance(84);
+        assert.equal(digit(), '14', `${skin} should animate its speed digits`);
+        if (skin === 'race') assert.equal(nodes.get('[data-speed-arc]').style['--p'], '38.3deg');
+        else if (skin === 'navigation') approx(parseFloat(nodes.get('[data-speed-rail]').attributes['stroke-dasharray']), .141667);
+        else assert.equal(barWidth(), '14.2%');
+        advance(116);
+        assert.equal(digit(), '20'); assert.equal(timers.size, 0);
+    }
+    const ticksKPH = [0,30,60,90,120,150,210,270,330];
+    const sportMessage = (kph, ratio) => ({...sport, speed: String(kph), ratio,
+        speedMotion: motion(kph, {maximumKPH: 330, ticksKPH})});
+    const sportNode = name => nodes.get(`[data-sport-${name}]`).innerHTML;
+    transmit(sportMessage(0, 0));
+    assert.equal(sportNode('fill'), '');
+    const zero = sportNode('number');
+    transmit(sportMessage(60, .25)); advance(84);
+    assert.match(sportNode('fill'), /class="sprogress"/); assert.notEqual(sportNode('number'), zero);
+    assert.equal((sportNode('number').match(/class="s-digit"/g)||[]).length, 2);
+    // At 25 km/h the first of 8 non-linear divisions (0–30) is 5/6 filled.
+    const cursorY = 368 - (368 - 58) * .104;
+    assert.match(sportNode('tip'), new RegExp(String(Number(cursorY.toFixed(3))).replace('.', '\\.')));
+    transmit({...sportMessage(60, .25), type:'readout',panels:[]});
+    assert.equal(timers.size, 0, 'a disabled readout clears its pending animation');
+    messages.length = 0;
     context.nav = nav;
     // The handshake advertises capability even if the instrument starts off.
     call("receiveReadout({type:'readout',panels:[]})");
@@ -380,5 +477,5 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     call('refreshReadout()');
     const squareStage = readRect('sface'), squareFoot = readRect('sfooter');
     assert.ok(squareStage.y + squareStage.h < squareFoot.y && squareFoot.y + squareFoot.h < 1);
-    console.log(`${path}: navigation/sport layouts, progress, touch routing, clock, gravity dial and visibility OK`);
+    console.log(`${path}: navigation/sport layouts, touch routing, clock, gravity dial, speed transitions and visibility OK`);
 }

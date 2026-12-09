@@ -9,15 +9,45 @@ struct DashboardMetric: Equatable {
     var browserValue: [String: String] { ["label": label, "value": value] }
 }
 
+/// Unit and scale are part of a motion's identity; a settings change must not animate
+/// between two different scales. Both digits and fill use the same interpolated speed.
+struct SpeedDisplayGauge: Equatable {
+    let units: RideUnitSystem
+    let maximumKPH: Double
+    var sport = false
+
+    func ratio(for kph: Double) -> Double {
+        guard kph.isFinite, maximumKPH.isFinite, maximumKPH > 0 else { return 0 }
+        if sport { return DashboardSportSpeedScale.fraction(speedKPH: kph, maximumKPH: Int(maximumKPH)) }
+        return min(1, max(0, kph / maximumKPH))
+    }
+
+    func browserSpecification(kph: Double, mode: SpeedDisplayMode) -> [String: Any] {
+        var data: [String: Any] = [
+            "kph": kph.isFinite ? max(0, kph) : 0,
+            "unitFactor": units.speed(1), "maximumKPH": maximumKPH,
+            "stepMS": mode.frameInterval * 1000,
+            "durationMS": SpeedDisplayMotion.durationLimit * 1000,
+            "dropDurationMS": SpeedDisplayMotion.gentleDropDuration * 1000,
+            "staleMS": SpeedDisplayMotion.lifetime * 1000,
+            "quickDrop": SpeedDisplayMotion.quickDropKPH, "stop": SpeedDisplayMotion.stopThresholdKPH,
+            "minChange": SpeedDisplayMotion.minimumChangeKPH,
+        ]
+        if sport { data["ticksKPH"] = DashboardSportSpeedScale.ticks(maximumKPH: Int(maximumKPH)) }
+        return data
+    }
+}
+
 /// Fully formatted once per display snapshot and shared by the bitmap and browser renderers.
 struct DashboardReadout: Equatable {
     let skin: DashboardSkin
     let mapFraming: DashboardMapFraming
     let showsMap: Bool
     let sidebarOnRight: Bool
-    let speedText: String
+    private(set) var speedText: String
     let speedUnit: String
-    let speedRatio: Double
+    private(set) var speedRatio: Double
+    let speedGauge: SpeedDisplayGauge
     let speedBarDanger: Bool
     let speedTicks: [String]
     let secondary: DashboardMetric?
@@ -79,10 +109,11 @@ struct DashboardReadout: Equatable {
         mapFraming = configuration.mapFraming
         showsMap = configuration.showsMap
         self.sidebarOnRight = sidebarOnRight
+        let gauge = SpeedDisplayGauge(units: telemetry.units, maximumKPH: speedMaximum, sport: sport)
+        speedGauge = gauge
         speedText = telemetry.speedText
         speedUnit = telemetry.speedUnit
-        speedRatio = sport ? DashboardSportSpeedScale.fraction(speedKPH: telemetry.speed, maximumKPH: configuration.maximumSpeedKPH)
-                          : (level(telemetry.speed, scale: speedMaximum) ?? 0)
+        speedRatio = (gauge.ratio(for: telemetry.speed) * 1000).rounded() / 1000
         speedBarDanger = telemetry.speedBarDanger
         let tickSpeeds = sport ? DashboardSportSpeedScale.ticks(maximumKPH: configuration.maximumSpeedKPH)
             : (configuration.skin == .navigation ? (0...4).map { speedMaximum * Double($0) / 4 } : [])
@@ -91,6 +122,14 @@ struct DashboardReadout: Equatable {
         secondary = metric(secondaryField)
         secondaryTicks = configuration.skin == .sport ? Self.ticks(for: secondaryField, telemetry: telemetry, speedMaximum: speedMaximum) : []
         footer = DashboardSlot.footer.map { metric(configuration[$0]) }
+    }
+
+    /// Artwork override only: keep warnings, peak and other telemetry at their actual values.
+    func displayingSpeed(_ kph: Double) -> Self {
+        var result = self
+        result.speedText = speedGauge.units.formattedSpeed(kph, digits: 0)
+        result.speedRatio = speedGauge.ratio(for: kph)
+        return result
     }
 
     private static func ticks(for field: DashboardField, telemetry: TelemetryReadout, speedMaximum: Double) -> [String] {

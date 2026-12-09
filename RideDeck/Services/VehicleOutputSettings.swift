@@ -43,6 +43,7 @@ final class VehicleOutputSettings {
         static let largeReadout = "ridedeck.settings.largeReadout"
         static let telemetryDisplay = "ridedeck.settings.telemetryDisplay"
         static let dashboardSkin = "ridedeck.settings.dashboardSkin"
+        static let speedDisplay = "ridedeck.settings.speedDisplay"
     }
 
     private let vehicle: Vehicle
@@ -180,6 +181,11 @@ final class VehicleOutputSettings {
         set { set(newValue.rawValue, Key.telemetryDisplay, changesPresentation: true) }
     }
 
+    var speedDisplayMode: SpeedDisplayMode {
+        get { SpeedDisplayMode(storedValue: string(forKey: Key.speedDisplay)) }
+        set { set(newValue.rawValue, Key.speedDisplay, changesPresentation: true) }
+    }
+
     var dashboardSkin: DashboardSkin {
         get { DashboardSkin(rawValue: string(forKey: Key.dashboardSkin) ?? "") ?? .neon }
         set { set(newValue.rawValue, Key.dashboardSkin, changesPresentation: true) }
@@ -194,13 +200,15 @@ final class VehicleOutputSettings {
         set(overrides.isEmpty ? nil : overrides, configuration.skin.configurationKey, changesPresentation: true)
     }
 
-    func liveDashboardPresentation() -> DashboardPresentation {
+    func liveDashboardConfiguration() -> (presentation: DashboardPresentation, speedMode: SpeedDisplayMode) {
         let live = frozen == nil ? self : VehicleOutputSettings(vehicle: vehicle, preferences: preferences)
+        let presentation: DashboardPresentation
         switch live.telemetryDisplayMode {
-        case .off: return .off
-        case .panels: return .panels
-        case .dashboard: return .skin(live.dashboardConfiguration(for: live.dashboardSkin))
+        case .off: presentation = .off
+        case .panels: presentation = .panels
+        case .dashboard: presentation = .skin(live.dashboardConfiguration(for: live.dashboardSkin))
         }
+        return (presentation, live.speedDisplayMode)
     }
 
     func outputTitle(for mode: DashboardOutput) -> String {

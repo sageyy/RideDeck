@@ -118,6 +118,7 @@ final class VideoOutputServer {
     private var hlsKeyframeTimer: DispatchSourceTimer?
     private var readoutOverlay: LargeReadoutOverlay?
     private var largeReadoutTimer: DispatchSourceTimer?
+    private var largeReadoutInterval: TimeInterval?
     #if DEBUG
     private var airPlayRequestDiagnostics = Set<String>()
     #endif
@@ -810,7 +811,7 @@ final class VideoOutputServer {
 
     private func stopOnQueue() {
         hlsKeyframeTimer?.cancel(); hlsKeyframeTimer = nil
-        largeReadoutTimer?.cancel(); largeReadoutTimer = nil
+        stopLargeReadoutTimer()
         readoutOverlay = nil
         generation = UUID(); listener?.cancel(); listener = nil
         secureListener?.cancel(); secureListener = nil; securePort = nil
@@ -832,9 +833,7 @@ final class VideoOutputServer {
         queue.async { [weak self] in
             guard let self, let overlay = self.readoutOverlay else { return }
             self.updateLargeReadoutTimer()
-            if overlay.isEnabled {
-                self.broadcastLargeReadout()
-            } else {
+            if !overlay.isEnabled {
                 for client in self.clients.values where client.mode == .webSocket && client.browserReady {
                     self.sendJSON(LargeReadout.emptyMessage, to: client)
                 }
@@ -842,31 +841,48 @@ final class VideoOutputServer {
         }
     }
 
+    private var visibleReadoutViewers: [Client] {
+        clients.values.filter { $0.mode == .webSocket && $0.browserReady && $0.readoutVisible }
+    }
+
+    private func stopLargeReadoutTimer() {
+        largeReadoutTimer?.cancel(); largeReadoutTimer = nil; largeReadoutInterval = nil
+    }
+
     /// Text only, on the existing WebSocket, and only with a visible receiver.
     private func updateLargeReadoutTimer() {
-        let hasViewer = readoutOverlay?.isEnabled == true && clients.values.contains { $0.mode == .webSocket && $0.browserReady && $0.readoutVisible }
-        guard hasViewer else {
-            largeReadoutTimer?.cancel(); largeReadoutTimer = nil
+        guard let interval = readoutOverlay?.browserReadoutInterval,
+              clients.values.contains(where: { $0.mode == .webSocket && $0.browserReady && $0.readoutVisible }) else {
+            stopLargeReadoutTimer()
             return
         }
-        guard largeReadoutTimer == nil else { return }
+        guard largeReadoutInterval != interval else { return }
+        stopLargeReadoutTimer()
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 0.25, repeating: 0.25, leeway: .milliseconds(20))
+        timer.schedule(deadline: .now(), repeating: interval, leeway: .milliseconds(interval < 0.2 ? 10 : 20))
         timer.setEventHandler { [weak self] in self?.broadcastLargeReadout() }
-        timer.resume()
+        largeReadoutInterval = interval
         largeReadoutTimer = timer
+        timer.resume()
     }
 
     private func sendReadout(to client: Client) {
         guard client.readoutVisible, let overlay = readoutOverlay else { return }
-        let message: [String: Any]? = overlay.isEnabled ? overlay.browserMessage() : LargeReadout.emptyMessage
+        let message = overlay.isEnabled ? overlay.cachedBrowserSnapshot()?.browserMessage : LargeReadout.emptyMessage
         if let message { sendJSON(message, to: client) }
     }
 
     private func broadcastLargeReadout() {
-        let viewers = clients.values.filter { $0.mode == .webSocket && $0.browserReady && $0.readoutVisible }
-        guard !viewers.isEmpty, let message = readoutOverlay?.browserMessage() else { return }
-        for client in viewers { sendJSON(message, to: client) }
+        guard let overlay = readoutOverlay, largeReadoutTimer != nil else { return }
+        overlay.requestBrowserSnapshot { [weak self, weak overlay] sample in
+            self?.queue.async { [weak self, weak overlay] in
+                guard let self, let overlay, self.readoutOverlay === overlay, overlay.isCurrent(sample) else { return }
+                let viewers = self.visibleReadoutViewers
+                guard !viewers.isEmpty else { return }
+                let message = sample.browserMessage
+                for client in viewers { self.sendJSON(message, to: client) }
+            }
+        }
     }
 
     /// Push a status line to browser viewers that have not started decoding yet.

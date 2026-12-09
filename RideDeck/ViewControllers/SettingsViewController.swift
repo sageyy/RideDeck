@@ -308,6 +308,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     private let aspectMenu = ChoiceMenu(items: VehicleProjectionLayout.Aspect.allCases.map { $0.title(for: .automatic) })
     private let audioMenu = ChoiceMenu(items: ["App 播放", "手机 / 系统音频", "浏览器播放"])
     private let pxcMenu = ChoiceMenu(items: ["5 寸", "6.2 寸", "按车型 / 自动"])
+    private let speedDisplayMenu = ChoiceMenu(items: [CWL("省电（默认）"), CWL("流畅"), CWL("直显（无过渡）")])
     private let performanceMenu = ChoiceMenu(items: BrowserPerformance.allCases.map(\.title))
     private let zeehoFPSMenu = ChoiceMenu(items: ZeehoFrameRate.allCases.map(\.title))
     private let zeehoVideoMenu = ChoiceMenu(items: ZeehoVideoMode.allCases.map(\.title))
@@ -333,7 +334,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     override func viewDidLoad() {
         super.viewDidLoad()
         for menu in [modeMenu, connectionMenu, iconMenu, directionMenu, aspectMenu, audioMenu, pxcMenu,
-                     performanceMenu, zeehoFPSMenu, zeehoVideoMenu, zeehoCanvasMenu, resolutionMenu, appearanceMenu] {
+                     speedDisplayMenu, performanceMenu, zeehoFPSMenu, zeehoVideoMenu, zeehoCanvasMenu, resolutionMenu, appearanceMenu] {
             menu.addTarget(self, action: #selector(selectionChanged(_:)), for: .valueChanged)
         }
         addressField.keyboardType = .numbersAndPunctuation
@@ -429,6 +430,11 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
             telemetryModeControl.selectedSegmentIndex = displayMode.rawValue
             sections.append(SettingsSection("仪表显示", footer: displayMode.explanation,
                                             [.view(telemetryModeControl)]))
+            if displayMode != .off {
+                sections.append(SettingsSection(CWL("车速显示刷新"),
+                    footer: CWL("省电：每秒最多取 4 次读数，仅在速度变化时做短过渡。流畅：最多取 8 次，过渡更细，可能更耗电。直显：关闭过渡。每辆车单独保存，不改变 GPS 采样和视频帧率。"),
+                    [.control("车速显示刷新", speedDisplayMenu)]))
+            }
             switch displayMode {
             case .panels:
                 sections.append(SettingsSection("遥测面板", [
@@ -507,6 +513,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
                                 selectedIndex: aspects.firstIndex(of: layout.aspect) ?? 0)
         audioMenu.selectedSegmentIndex = store.audioRouteIndex
         pxcMenu.selectedSegmentIndex = store.cfmotoScreenIndex
+        speedDisplayMenu.selectedSegmentIndex = SpeedDisplayMode.allCases.firstIndex(of: store.speedDisplayMode) ?? 0
         performanceMenu.selectedSegmentIndex = BrowserPerformance.allCases.firstIndex(of: store.browserPerformance) ?? 0
         zeehoFPSMenu.selectedSegmentIndex = ZeehoFrameRate.allCases.firstIndex(of: store.zeehoFrameRate) ?? 0
         zeehoVideoMenu.selectedSegmentIndex = store.zeehoVideoMode.rawValue
@@ -548,6 +555,9 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
             store.setProjectionAspect(aspects[index])
         case audioMenu: store.audioRouteIndex = index
         case pxcMenu: store.cfmotoScreenIndex = index
+        case speedDisplayMenu:
+            guard SpeedDisplayMode.allCases.indices.contains(index) else { return }
+            store.speedDisplayMode = SpeedDisplayMode.allCases[index]
         case performanceMenu: store.browserPerformance = BrowserPerformance.allCases[index]
         case zeehoFPSMenu: store.zeehoFrameRate = ZeehoFrameRate.allCases[index]
         case zeehoVideoMenu: store.zeehoVideoMode = ZeehoVideoMode(rawValue: index) ?? .transcode

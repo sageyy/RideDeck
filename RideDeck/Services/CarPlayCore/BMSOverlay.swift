@@ -113,11 +113,26 @@ struct LargeReadout {
     let signature: Signature
     let gravity: GravityDialReading?
 
-    var browserMessage: [String: Any] {
+    var speedGauge: SpeedDisplayGauge? {
         switch signature {
-        case .dashboard(let model): return model.browserMessage
-        case .panels: return ["type": "readout", "panels": readout.browserPanels(layout: layout, gravity: gravity)]
+        case .dashboard(let model): return model.speedGauge
+        case .panels:
+            let config = layout.config(.speed)
+            guard config.visible, config.shows(.speedCurrent) else { return nil }
+            return SpeedDisplayGauge(units: readout.units, maximumKPH: max(1, readout.thresholds.speedFullScale))
         }
+    }
+
+    func browserMessage(speedMode: SpeedDisplayMode) -> [String: Any] {
+        var message: [String: Any]
+        switch signature {
+        case .dashboard(let model): message = model.browserMessage
+        case .panels: message = ["type": "readout", "panels": readout.browserPanels(layout: layout, gravity: gravity)]
+        }
+        if speedMode != .direct, let speedGauge {
+            message["speedMotion"] = speedGauge.browserSpecification(kph: readout.speed, mode: speedMode)
+        }
+        return message
     }
 
     var mapDashboard: DashboardReadout? {
@@ -136,6 +151,10 @@ final class LargeReadoutOverlay: @unchecked Sendable {
         let model: LargeReadout?
         let presentation: DashboardPresentation
         let gravityMotion: GravityDialMotion?
+        let speedMotion: SpeedDisplayMotion?
+        let speedMode: SpeedDisplayMode
+
+        var browserMessage: [String: Any] { model?.browserMessage(speedMode: speedMode) ?? LargeReadout.emptyMessage }
     }
 
     struct Scene {
@@ -149,30 +168,41 @@ final class LargeReadoutOverlay: @unchecked Sendable {
         let mapPicture: CGRect?
         let signature: LargeReadout.Signature
     }
+    private struct SpeedPatchKey: Equatable {
+        let base: BitmapKey
+        let kph: Double
+    }
 
     let vehicleID: UUID
     private let sidebarOnRight: Bool
     private let lock = NSLock()
     private var refresh = DashboardRefreshGate()
+    private var speedMode: SpeedDisplayMode
     private var latest: Snapshot?
     private var bitmap: (key: BitmapKey, image: CIImage)?
+    private var speedPatch: (key: SpeedPatchKey, image: CIImage)?
     // Accessed only while taking a snapshot on the main queue. No weather task is started.
     private var weatherCache = DashboardWeatherCacheReader()
     private var clock = DashboardClock()
 
-    init(vehicleID: UUID, presentation: DashboardPresentation, sidebarOnRight: Bool) {
+    init(vehicleID: UUID, presentation: DashboardPresentation, sidebarOnRight: Bool, speedMode: SpeedDisplayMode) {
         self.vehicleID = vehicleID
         self.sidebarOnRight = sidebarOnRight
+        self.speedMode = speedMode
         refresh.select(presentation)
     }
 
+    var browserReadoutInterval: TimeInterval? { lock.withLock { refresh.active ? speedMode.readoutInterval : nil } }
     var isEnabled: Bool { lock.withLock { refresh.active } }
 
     // Called from the main queue; no telemetry work until an output requests its next frame.
     @discardableResult
-    func select(_ presentation: DashboardPresentation) -> Bool {
+    func select(_ presentation: DashboardPresentation, speedMode: SpeedDisplayMode? = nil) -> Bool {
         lock.withLock {
-            guard refresh.select(presentation) else { return false }
+            let mode = speedMode ?? self.speedMode
+            guard refresh.select(presentation, refreshSamePresentation: mode != self.speedMode) else { return false }
+            self.speedMode = mode
+            speedPatch = nil
             // A skin-to-skin switch may show the last valid frame until the first new sample.
             // Turning everything off releases the sample and bitmap immediately.
             if !presentation.isEnabled {
@@ -183,15 +213,33 @@ final class LargeReadoutOverlay: @unchecked Sendable {
         }
     }
 
-    func browserMessage() -> [String: Any]? {
-        guard let sample = snapshot() else { return nil }
-        return sample.model?.browserMessage ?? LargeReadout.emptyMessage
+    func cachedBrowserSnapshot() -> Snapshot? {
+        lock.withLock {
+            guard let latest, refresh.active, latest.epoch == refresh.epoch,
+                  ProcessInfo.processInfo.systemUptime - latest.time < SpeedDisplayMotion.lifetime else { return nil }
+            return latest
+        }
     }
 
-    func snapshot() -> Snapshot? {
+    func isCurrent(_ sample: Snapshot) -> Bool {
+        lock.withLock { refresh.active && refresh.epoch == sample.epoch }
+    }
+
+    /// The browser's visible-viewer timer owns the cadence; push the fresh snapshot, not
+    /// the previous timer tick's data. The gate still limits requests in flight to one.
+    func requestBrowserSnapshot(_ deliver: @escaping (Snapshot) -> Void) {
+        _ = poll(onFresh: deliver)
+    }
+
+    func snapshot() -> Snapshot? { poll() }
+
+    private func poll(onFresh: ((Snapshot) -> Void)? = nil) -> Snapshot? {
         let now = ProcessInfo.processInfo.systemUptime
         let result = lock.withLock {
-            (latest.flatMap { now - $0.time < 0.75 ? $0 : nil }, refresh.request(at: now))
+            let sample = latest.flatMap { now - $0.time < SpeedDisplayMotion.lifetime ? $0 : nil }
+            if sample == nil { speedPatch = nil }
+            let interval = onFresh == nil ? speedMode.readoutInterval : 0
+            return (sample, refresh.request(at: now, interval: interval))
         }
         if let epoch = result.1 {
             DispatchQueue.main.async { [weak self] in
@@ -199,20 +247,25 @@ final class LargeReadoutOverlay: @unchecked Sendable {
                     self.refresh.active && self.refresh.epoch == epoch ? self.refresh.presentation : nil
                 }) else { return }
                 let model = self.collect(presentation)
-                self.lock.withLock {
-                    guard self.refresh.complete(epoch) else { return }
+                let sample: Snapshot? = self.lock.withLock {
+                    guard self.refresh.complete(epoch) else { return nil }
                     let time = ProcessInfo.processInfo.systemUptime
-                    var motion: GravityDialMotion?
-                    if let target = model?.gravity?.position {
-                        let from = self.latest.flatMap { prior in
-                            time - prior.time < 0.75 ? prior.gravityMotion?.position(at: time) : nil
-                        }
-                        motion = GravityDialMotion(from: from ?? target, target: target, start: time)
+                    let prior = self.latest.flatMap { time - $0.time < SpeedDisplayMotion.lifetime ? $0 : nil }
+                    let gravity = (model?.gravity?.position).map { target in
+                        GravityDialMotion(from: prior?.gravityMotion?.position(at: time) ?? target, target: target, start: time)
                     }
-                    self.latest = Snapshot(epoch: epoch, time: time, model: model, presentation: presentation,
-                                           gravityMotion: motion)
-                    if model == nil { self.bitmap = nil }
+                    var motion: SpeedDisplayMotion?
+                    if onFresh == nil, let model, let gauge = model.speedGauge, self.speedMode != .direct {
+                        let previous = prior?.epoch == epoch && prior?.model?.speedGauge == gauge ? prior?.speedMotion : nil
+                        motion = SpeedDisplayMotion(target: model.readout.speed, at: time, mode: self.speedMode, previous: previous)
+                    }
+                    let sample = Snapshot(epoch: epoch, time: time, model: model, presentation: presentation,
+                                          gravityMotion: gravity, speedMotion: motion, speedMode: self.speedMode)
+                    self.latest = sample
+                    if model == nil { self.bitmap = nil; self.speedPatch = nil }
+                    return sample
                 }
+                if let sample { onFresh?(sample) }
             }
         }
         return result.0
@@ -273,7 +326,11 @@ final class LargeReadoutOverlay: @unchecked Sendable {
             return DashboardMapLayout.place(source: source.extent, in: aperture, framing: dashboard.mapFraming,
                                             sidebarOnRight: dashboard.sidebarOnRight)
         }
-        let graphic = model.flatMap { overlay?.graphic(for: $0, bounds: bounds, mapPicture: map?.picture, epoch: sample?.epoch ?? 0) }
+        let graphic = model.flatMap { model in
+            guard let overlay, let sample else { return nil as CIImage? }
+            let intermediate = sample.speedMotion?.intermediate(at: ProcessInfo.processInfo.systemUptime)
+            return overlay.graphic(for: model, bounds: bounds, mapPicture: map?.picture, epoch: sample.epoch, speedKPH: intermediate)
+        }
         let visibleMap = graphic == nil ? nil : map
         let region = visibleMap?.source ?? source.extent
         let fit = visibleMap?.picture ?? DashboardMapLayout.aspectFit(region.size, in: clip)
@@ -308,11 +365,12 @@ final class LargeReadoutOverlay: @unchecked Sendable {
 
     private static let gravityMarker = TelemetryPanelRenderer.gravityMarkerImage.map { CIImage(cgImage: $0) }
 
-    private func graphic(for model: LargeReadout, bounds: CGRect, mapPicture: CGRect?, epoch: UInt64) -> CIImage? {
-        // One bitmap, capped at 2M pixels. Draw into a private graphics context on the output queue.
+    private func graphic(for model: LargeReadout, bounds: CGRect, mapPicture: CGRect?, epoch: UInt64, speedKPH: Double?) -> CIImage? {
+        // One base bitmap, capped at 2M pixels, and at most one cropped animation frame.
         let scale = min(1, sqrt(2_000_000 / (bounds.width * bounds.height)))
         let size = CGSize(width: max(8, (bounds.width * scale).rounded(.down)),
                           height: max(8, (bounds.height * scale).rounded(.down)))
+        let canvas = CGRect(origin: .zero, size: size)
         // Align the feather to the actual fitted image, not to the nominal viewport/letterbox.
         let mapInBitmap = mapPicture.map { picture -> CGRect in
             let x = size.width / bounds.width, y = size.height / bounds.height
@@ -320,39 +378,85 @@ final class LargeReadoutOverlay: @unchecked Sendable {
                           width: picture.width * x, height: picture.height * y)
         }
         let key = BitmapKey(size: size, mapPicture: mapInBitmap, signature: model.signature)
-        let image: CIImage
-        if let cached = lock.withLock({ bitmap?.key == key ? bitmap?.image : nil }) {
-            image = cached
-        } else {
+        func render(_ region: CGRect, speed: Double?) -> CIImage? {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             format.preferredRange = .standard
             if case .dashboard = model.signature { format.opaque = mapInBitmap == nil }
             else { format.opaque = false }
-            let rendered = UIGraphicsImageRenderer(size: size, format: format).image { output in
-                let canvas = CGRect(origin: .zero, size: size)
+            let rendered = UIGraphicsImageRenderer(size: region.size, format: format).image { output in
+                let context = output.cgContext
+                context.translateBy(x: -region.minX, y: -region.minY)
                 switch model.signature {
                 case .dashboard(let readout):
-                    DashboardSkinRenderer.draw(readout, in: canvas, context: output.cgContext, mapPicture: mapInBitmap)
+                    DashboardSkinRenderer.draw(speed.map(readout.displayingSpeed) ?? readout,
+                                               in: canvas, context: context, mapPicture: mapInBitmap)
                 case .panels:
-                    // Match both the dial and separate dot to the final pixel canvas, even if the bitmap is capped.
-                    output.cgContext.scaleBy(x: size.width / bounds.width, y: size.height / bounds.height)
+                    context.scaleBy(x: size.width / bounds.width, y: size.height / bounds.height)
                     for panel in TelemetryPanel.renderingOrder {
                         let config = model.layout.config(panel)
                         guard config.visible else { continue }
                         TelemetryPanelRenderer.draw(panel: panel, config: config, readout: model.readout,
                                                     in: panel.rect(for: config.frame, in: bounds.size),
-                                                    context: output.cgContext, gravity: model.gravity)
+                                                    context: context, gravity: model.gravity, displaySpeedKPH: speed)
                     }
                 }
             }
-            guard let cgImage = rendered.cgImage else { return nil }
-            image = CIImage(cgImage: cgImage)
+            return rendered.cgImage.map { CIImage(cgImage: $0) }
+        }
+
+        let base: CIImage
+        if let cached = lock.withLock({ bitmap?.key == key ? bitmap?.image : nil }) {
+            base = cached
+        } else {
+            guard let rendered = render(canvas, speed: nil) else { return nil }
+            base = rendered
             lock.withLock {
-                if refresh.active, refresh.epoch == epoch, latest?.model?.signature == key.signature { bitmap = (key, image) }
+                if refresh.active, refresh.epoch == epoch, latest?.model?.signature == key.signature {
+                    bitmap = (key, base); speedPatch = nil
+                }
             }
+        }
+
+        let image: CIImage
+        if let speedKPH, isEpochActive(epoch) {
+            let patchKey = SpeedPatchKey(base: key, kph: speedKPH)
+            if let cached = lock.withLock({ speedPatch?.key == patchKey ? speedPatch?.image : nil }) {
+                image = cached
+            } else {
+                let speedRegion: CGRect
+                switch model.signature {
+                case .dashboard(let readout): speedRegion = DashboardSkinRenderer.speedRegion(of: readout, in: canvas)
+                case .panels: speedRegion = TelemetryPanel.speed.rect(for: model.layout.config(.speed).frame, in: size)
+                }
+                let patch = speedRegion.integral.intersection(canvas)
+                if !patch.isEmpty, let tile = render(patch, speed: speedKPH) {
+                    // Replace, rather than layer over, the old digits and fill; panel backgrounds
+                    // and a map feather can be translucent. Rectangles are aligned to bitmap pixels.
+                    let placed = tile.transformed(by: CGAffineTransform(translationX: patch.minX, y: canvas.maxY - patch.maxY))
+                    let mask = CIImage(color: .white).cropped(to: placed.extent)
+                        .composited(over: CIImage(color: .black).cropped(to: canvas))
+                    let composed = placed.applyingFilter("CIBlendWithMask", parameters: [
+                        kCIInputBackgroundImageKey: base, kCIInputMaskImageKey: mask,
+                    ]).cropped(to: canvas)
+                    image = composed
+                    lock.withLock {
+                        if refresh.active, refresh.epoch == epoch, bitmap?.key == key { speedPatch = (patchKey, composed) }
+                    }
+                } else {
+                    image = base
+                }
+            }
+        } else {
+            if speedKPH == nil { lock.withLock { speedPatch = nil } }
+            image = base
         }
         return image.transformed(by: CGAffineTransform(scaleX: bounds.width / size.width, y: bounds.height / size.height))
             .transformed(by: CGAffineTransform(translationX: bounds.minX, y: bounds.minY))
     }
+
+    private func isEpochActive(_ epoch: UInt64) -> Bool {
+        lock.withLock { refresh.active && refresh.epoch == epoch }
+    }
+
 }

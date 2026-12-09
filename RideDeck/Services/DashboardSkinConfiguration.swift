@@ -356,18 +356,18 @@ struct DashboardRefreshGate {
     private var next = 0.0
 
     @discardableResult
-    mutating func select(_ presentation: DashboardPresentation) -> Bool {
-        guard presentation != self.presentation else { return false }
+    mutating func select(_ presentation: DashboardPresentation, refreshSamePresentation: Bool = false) -> Bool {
+        guard presentation != self.presentation || refreshSamePresentation else { return false }
         self.presentation = presentation
         epoch &+= 1
         pending = false; next = 0
         return true
     }
 
-    mutating func request(at now: TimeInterval) -> UInt64? {
+    mutating func request(at now: TimeInterval, interval: TimeInterval = 0.25) -> UInt64? {
         guard active, !pending, now >= next else { return nil }
         pending = true
-        next = now + 0.25
+        next = now + interval
         return epoch
     }
 

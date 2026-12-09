@@ -37,6 +37,39 @@ enum DashboardSkinRenderer {
     }
 
     /// Sample telemetry and a schematic, offline map; never attach to a live CarPlay session.
+    /// Conservative bounds for just the current digits/progress (including strokes and glow).
+    /// Painting the same scene into this tile also preserves map alpha and ordering.
+    static func speedRegion(of readout: DashboardReadout, in rect: CGRect) -> CGRect {
+        switch readout.skin {
+        case .navigation:
+            let compact = DashboardMapLayout.isCompact(rect.size)
+            let wing = denormalize(compact ? DashboardMapLayout.compactWing : DashboardMapLayout.wideWing, in: rect)
+            let pad = max(8, min(rect.height, rect.width) * 0.07)
+            return wing.insetBy(dx: -pad, dy: -pad)
+        case .sport:
+            if let art = DashboardSportArtwork.bundled, let wing = art.wings.first {
+                let stage = DashboardSportLayout.stage(in: rect, showsMap: readout.showsMap)
+                let meter = (wing.outer + wing.inner).reduce(CGRect.null) { bounds, point in
+                    bounds.union(CGRect(x: point[0], y: point[1], width: 1, height: 1))
+                }
+                let label = CGRect(x: wing.readout[0], y: wing.readout[1], width: wing.readout[2], height: wing.readout[3])
+                let tile = meter.union(label).insetBy(dx: -9, dy: -9)
+                let x = stage.width / art.canvas.width, y = stage.height / art.canvas.height
+                return CGRect(x: stage.minX + (tile.minX - art.canvas.minX) * x,
+                              y: stage.minY + (tile.minY - art.canvas.minY) * y,
+                              width: tile.width * x, height: tile.height * y).insetBy(dx: -2, dy: -2)
+            }
+            fallthrough // Missing artwork is drawn with the track layout.
+        case .neon, .track, .minimal:
+            return CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height * 0.72)
+        case .race:
+            let radius = min(rect.height * 0.34, rect.width * 0.29)
+            let extent = radius * 1.45 + 3
+            return CGRect(x: rect.midX - extent, y: rect.height * 0.55 - extent,
+                          width: 2 * extent, height: 2 * extent)
+        }
+    }
+
     static func previewImage(configuration: DashboardSkinConfiguration, size: CGSize, units: RideUnitSystem,
                              navigation: NavigationPreview? = nil) -> UIImage {
         let telemetry = TelemetryReadout(speed: configuration.skin == .sport ? 0 : 68, peakSpeed: 92, lean: 12.4, signedLean: 12.4, gForce: 0.31,

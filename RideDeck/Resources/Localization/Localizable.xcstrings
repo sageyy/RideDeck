@@ -9023,6 +9023,46 @@
         }
       }
     },
+    "省电（默认）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Economy (Default)"
+          }
+        }
+      }
+    },
+    "流畅": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smooth"
+          }
+        }
+      }
+    },
+    "直显（无过渡）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direct (No Animation)"
+          }
+        }
+      }
+    },
+    "省电：每秒最多取 4 次读数，仅在速度变化时做短过渡。流畅：最多取 8 次，过渡更细，可能更耗电。直显：关闭过渡。每辆车单独保存，不改变 GPS 采样和视频帧率。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Economy reads up to 4 updates per second and briefly animates speed changes. Smooth reads up to 8 and animates more finely, which may use more battery. Direct turns off animation. Saved per vehicle; GPS sampling and video frame rate are unchanged."
+          }
+        }
+      }
+    },
     "系统 CarPlay 控制服务未出现，请在 iPhone 忘记当前 Wi-Fi 后重新允许 CarPlay 自动加入，并关闭 VPN 或代理。": {
       "extractionState": "manual",
       "localizations": {
@@ -16963,6 +17003,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "车辆名称显示在 iPhone 的 CarPlay 车辆列表中。"
+          }
+        }
+      }
+    },
+    "车速显示刷新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speed display refresh"
           }
         }
       }
