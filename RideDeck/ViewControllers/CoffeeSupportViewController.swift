@@ -28,8 +28,8 @@ final class CoffeeSupportViewController: RDSettingsPageHost {
     }
 
     private func openAlipay() {
-        // Open the recipient-specific URL on every explicit tap. iOS can report opening the
-        // app, but it cannot report whether Alipay showed or blocked the transfer screen.
+        // Like upstream, open the full collection link on every explicit tap. iOS does not
+        // report whether the payment page was displayed after the URL was opened.
         Task { @MainActor [weak self] in
             let opened = await UIApplication.shared.open(CoffeeSupport.alipayURL)
             if !opened {

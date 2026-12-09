@@ -4,10 +4,8 @@ import Foundation
 @main
 struct CoffeeSupportSmoke {
     static func main() throws {
-        let url = URLComponents(url: CoffeeSupport.alipayURL, resolvingAgainstBaseURL: false)!
-        precondition(url.scheme == "alipays" && url.host == "platformapi" && url.path == "/startapp")
-        let params = Dictionary(uniqueKeysWithValues: (url.queryItems ?? []).map { ($0.name, $0.value ?? "") })
-        precondition(params == ["appId": "20000116", "actionType": "toAccount", "sourceId": "globalSearch", "userId": "2088102771768412"])
+        precondition(CoffeeSupport.alipayURL.absoluteString == "https://qr.alipay.com/fkx14851whyqepewwpazva9",
+                     "Hand off the verified Alipay collection URL unchanged")
 
         let codeURL = URL(fileURLWithPath: "RideDeck/Resources/Support/\(CoffeeSupport.weChatCodeFilename)")
         let png = try Data(contentsOf: codeURL)
@@ -17,6 +15,6 @@ struct CoffeeSupportSmoke {
         let info = try Data(contentsOf: URL(fileURLWithPath: "RideDeck/Info.plist"))
         let plist = try PropertyListSerialization.propertyList(from: info, options: [], format: nil) as! [String: Any]
         precondition((plist["NSPhotoLibraryAddUsageDescription"] as? String)?.isEmpty == false)
-        print("Coffee support: amount-free Alipay handoff, original WeChat code and add-only Photos usage OK")
+        print("Coffee support: verified Alipay collection URL without an amount, original WeChat code and add-only Photos usage OK")
     }
 }
