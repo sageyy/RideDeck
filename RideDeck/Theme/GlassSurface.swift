@@ -93,10 +93,14 @@ final class GlassSurfaceView: UIView {
             layer.cornerRadius = radius
             if mode == .legacyBlur { effectView?.layer.cornerRadius = radius }
         }
-        if role.hasShadow {
+        if role.hasShadow || castsLegacyDockShadow {
             layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
+        } else if layer.shadowPath != nil {
+            layer.shadowPath = nil
         }
     }
+
+    private var castsLegacyDockShadow: Bool { role == .floatingDock && mode == .legacyBlur }
 
     @objc private func accessibilityChanged() { updateMaterial() }
 
@@ -108,6 +112,7 @@ final class GlassSurfaceView: UIView {
         mode = newMode; darkAppearance = dark
         let surface = Theme.color(role.fill(palette))
         let floatingDock = role == .floatingDock
+        let dockStyle = GlassDesign.FloatingDock.self
         let effect: UIVisualEffect?
         switch newMode {
         case .liquidGlass:
@@ -139,8 +144,10 @@ final class GlassSurfaceView: UIView {
                     effectView = backing
                 }
                 backing.effect = effect
-                backing.contentView.backgroundColor = newMode == .legacyBlur && !floatingDock
-                    ? surface.withAlphaComponent(dark ? 0.20 : 0.34) : .clear
+                let legacyTint = floatingDock ? (dark ? dockStyle.legacyDarkTint : dockStyle.legacyLightTint)
+                    : (dark ? 0.20 : 0.34)
+                backing.contentView.backgroundColor = newMode == .legacyBlur
+                    ? surface.withAlphaComponent(legacyTint) : .clear
             } else {
                 effectView?.removeFromSuperview()
                 effectView = nil
@@ -151,16 +158,30 @@ final class GlassSurfaceView: UIView {
                 && (!floatingDock || newMode != .liquidGlass)
             layer.borderWidth = selected ? 2 / max(traitCollection.displayScale, 1)
                 : showsBorder ? 1 / max(traitCollection.displayScale, 1) : 0
-            let borderAlpha = floatingDock
-                ? (dark ? GlassDesign.FloatingDock.legacyDarkStroke : GlassDesign.FloatingDock.legacyLightStroke)
-                : (dark ? 0.16 : 0.68)
-            layer.borderColor = (newMode == .solid ? Theme.color(role.edge(palette))
-                                 : UIColor.white.withAlphaComponent(borderAlpha)).cgColor
-            let castsShadow = role.hasShadow && newMode != .liquidGlass
+            let border: UIColor
+            if newMode == .solid {
+                border = Theme.color(role.edge(palette))
+            } else if floatingDock {
+                // A neutral hairline remains visible even over a pale page.
+                border = dark ? UIColor.white.withAlphaComponent(dockStyle.legacyDarkStroke)
+                    : Theme.color(palette.text, alpha: dockStyle.legacyLightStroke)
+            } else {
+                border = UIColor.white.withAlphaComponent(dark ? 0.16 : 0.68)
+            }
+            layer.borderColor = border.cgColor
             layer.shadowColor = UIColor.black.cgColor
-            layer.shadowRadius = castsShadow ? GlassDesign.shadowRadius : 0
-            layer.shadowOffset = castsShadow ? CGSize(width: 0, height: 2) : .zero
-            layer.shadowOpacity = castsShadow ? (dark ? 0.18 : 0.07) : 0
+            if floatingDock {
+                // Keep the soft shadow local to the capsule, never a full-width underlay.
+                layer.shadowRadius = castsLegacyDockShadow ? dockStyle.legacyShadowRadius : 0
+                layer.shadowOffset = castsLegacyDockShadow ? CGSize(width: 0, height: dockStyle.legacyShadowOffsetY) : .zero
+                layer.shadowOpacity = castsLegacyDockShadow ? (dark ? dockStyle.legacyDarkShadow : dockStyle.legacyLightShadow) : 0
+                setNeedsLayout()
+            } else {
+                let castsShadow = role.hasShadow && newMode != .liquidGlass
+                layer.shadowRadius = castsShadow ? GlassDesign.shadowRadius : 0
+                layer.shadowOffset = castsShadow ? CGSize(width: 0, height: 2) : .zero
+                layer.shadowOpacity = castsShadow ? (dark ? 0.18 : 0.07) : 0
+            }
         }
     }
 

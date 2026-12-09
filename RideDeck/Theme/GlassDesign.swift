@@ -33,14 +33,35 @@ enum GlassDesign {
         static let bottomGap: CGFloat = 10
         static let minimumHeight: CGFloat = 72
         static let rideDiameter: CGFloat = 50
+        static let tabGlyphSize: CGFloat = 22
+        static let rideGlyphSize: CGFloat = 20
         static let labelGap: CGFloat = 2
-        static let selectionWidth: CGFloat = 38
-        static let selectionHeight: CGFloat = 26
-        static let legacyLightStroke: CGFloat = 0.42
+        static let selectionWidthFraction: CGFloat = 0.88
+        static let selectionHeightFraction: CGFloat = 0.75
+        static let springDuration: TimeInterval = 0.42
+        static let springDamping: CGFloat = 0.86
+        static let legacyLightTint: CGFloat = 0.22
+        static let legacyDarkTint: CGFloat = 0.26
+        static let legacyLightStroke: CGFloat = 0.14
         static let legacyDarkStroke: CGFloat = 0.18
+        static let legacyShadowRadius: CGFloat = 8
+        static let legacyShadowOffsetY: CGFloat = 2
+        static let legacyLightShadow: Float = 0.10
+        static let legacyDarkShadow: Float = 0.24
 
         static func cornerRadius(for size: CGSize) -> CGFloat {
             max(0, min(size.width, size.height) / 2)
+        }
+
+        /// Each slot fills the dock's inner row height. Keep the highlight centered on that slot.
+        static func selectionFrame(in slot: CGRect) -> CGRect {
+            slot.insetBy(dx: slot.width * (1 - selectionWidthFraction) / 2,
+                         dy: slot.height * (1 - selectionHeightFraction) / 2)
+        }
+
+        static func selectionFill(dark: Bool, solid: Bool) -> (rgb: UInt32, alpha: CGFloat) {
+            if solid { return (GlassDesign.palette(dark: dark).selection, 1) }
+            return dark ? (0xFF924D, 0.22) : (0xFFB27D, 0.32)
         }
     }
 
