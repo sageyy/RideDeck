@@ -13,9 +13,6 @@ final class CoffeeSupportViewController: RDSettingsPageHost {
         let alipay = SettingsSection(CWL("支付宝"), [
             .externalLink(CWL("打开支付宝"), icon: ("arrow.up.right.square", .systemBlue)) { [weak self] in
                 self?.openAlipay()
-            },
-            .action(CWL("复制支付宝账号"), icon: ("doc.on.doc", .systemBlue)) { [weak self] in
-                self?.copyAlipayAccount()
             }
         ])
         guard let qrPreview else {
@@ -39,12 +36,6 @@ final class CoffeeSupportViewController: RDSettingsPageHost {
                 self?.showNotice(CWL("未能打开支付宝"), message: CWL("请确认已安装支付宝后重试。"))
             }
         }
-    }
-
-    private func copyAlipayAccount() {
-        UIPasteboard.general.setItems([["public.utf8-plain-text": CoffeeSupport.alipayAccount]],
-                                      options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
-        showNotice(CWL("已复制"), message: CWL("可在支付宝转账中粘贴该账号。"))
     }
 
     private func makeQRPreview() -> UIView? {

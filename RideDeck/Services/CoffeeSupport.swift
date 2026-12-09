@@ -3,8 +3,6 @@ import Foundation
 /// Only hands off a recipient. Payment stays inside the selected payment app.
 enum CoffeeSupport {
     private static let recipientID = "2088102771768412"
-    // An explicit fallback when Alipay opens without showing the transfer page.
-    static let alipayAccount = "xjyy20@126.com"
 
     static let weChatCodeFilename = "WeChatCoffeeQR.png"
     static let weChatCodeURL = Bundle.main.url(forResource: weChatCodeFilename, withExtension: nil)

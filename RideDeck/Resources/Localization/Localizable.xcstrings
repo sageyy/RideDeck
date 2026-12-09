@@ -20035,28 +20035,6 @@
         }
       }
     },
-    "复制支付宝账号": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy Alipay account"
-          }
-        }
-      }
-    },
-    "可在支付宝转账中粘贴该账号。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paste the account in Alipay Transfer."
-          }
-        }
-      }
-    },
     "可在微信「扫一扫」中从相册选择这张收款码。": {
       "extractionState": "manual",
       "localizations": {
