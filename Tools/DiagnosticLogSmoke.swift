@@ -16,6 +16,7 @@ struct DiagnosticLogSmoke {
         precondition(pending.contains("磁盘日志暂不可写"))
         precondition(!pending.contains("dropped-pending-line"), "内存暂存有上限")
         let report = store.exportableText()
+        precondition(report.hasPrefix("==== RideDeck Diagnostics ====\n"))
         precondition(report.contains("pending-line-39 地图"))
         precondition(store.exportableReportURL(text: report) == nil, "不可写时分享应回退到纯文本")
 
@@ -25,8 +26,16 @@ struct DiagnosticLogSmoke {
         let disk = try String(contentsOf: current, encoding: .utf8)
         precondition(disk.contains("pending-line-39 地图"), "文件恢复后写回暂存日志")
         precondition(!store.currentLogText().contains("磁盘日志暂不可写"))
-        let reportURL = store.exportableReportURL(text: store.exportableText())
-        precondition(reportURL.map { files.fileExists(atPath: $0.path) } == true)
+        let exportedText = store.exportableText()
+        guard let reportURL = store.exportableReportURL(text: exportedText) else { fatalError("诊断文件未生成") }
+        precondition(reportURL.lastPathComponent == "RideDeck-diagnostics.txt")
+        let writtenReport = try String(contentsOf: reportURL, encoding: .utf8)
+        precondition(writtenReport == exportedText)
+        let legacyReport = reportURL.deletingLastPathComponent().appendingPathComponent("CarWithin-diagnostics.txt")
+        try Data("old export".utf8).write(to: legacyReport)
+        store.clearCrashReports()
+        precondition(!files.fileExists(atPath: reportURL.path) && !files.fileExists(atPath: legacyReport.path))
+        precondition(files.fileExists(atPath: current.path), "不要清除当前会话日志")
 
         let previous = root.appendingPathComponent("previous.log")
         var damaged = Data("before\n".utf8)

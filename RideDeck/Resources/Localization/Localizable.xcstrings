@@ -8989,36 +8989,87 @@
         }
       }
     },
-    "已连接 RideDeck，正在等待关键帧": {
+    "已连接 RideDeck，等待 iPhone 启动 CarPlay…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connected to RideDeck; Waiting for a Keyframe"
+            "value": "Connected to RideDeck; waiting for the iPhone to start CarPlay…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已连接 RideDeck，正在等待关键帧"
+            "value": "已连接 RideDeck，等待 iPhone 启动 CarPlay…"
           }
         }
       }
     },
-    "一直没有收到画面，请确认 RideDeck 已启动 CarPlay": {
+    "iPhone 尚未建立 CarPlay 连接，请检查 CarPlay 授权和仪表 Wi-Fi。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No CarPlay frame yet. Make sure RideDeck has started CarPlay."
+            "value": "The iPhone has not started a CarPlay session. Check CarPlay permission and the dashboard Wi-Fi connection."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "一直没有收到画面，请确认 RideDeck 已启动 CarPlay"
+            "value": "iPhone 尚未建立 CarPlay 连接，请检查 CarPlay 授权和仪表 Wi-Fi。"
+          }
+        }
+      }
+    },
+    "CarPlay 控制连接已建立，正在等待画面…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay connected; waiting for video…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay 控制连接已建立，正在等待画面…"
+          }
+        }
+      }
+    },
+    "尚未收到可解码的 CarPlay 画面，正在等待关键帧…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No decodable CarPlay video yet; waiting for a keyframe…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未收到可解码的 CarPlay 画面，正在等待关键帧…"
+          }
+        }
+      }
+    },
+    "等待 AirPlay Bonjour 注册超时，继续尝试 CarPlay 回连": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirPlay Bonjour registration timed out; trying the CarPlay connection anyway"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待 AirPlay Bonjour 注册超时，继续尝试 CarPlay 回连"
           }
         }
       }

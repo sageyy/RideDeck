@@ -18,7 +18,7 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 .tp{position:fixed;z-index:4;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid rgba(255,255,255,.9);background:rgba(10,132,255,.35);pointer-events:none}
 #status,#fast,#statsButton,#full,#mapSidebar{transition:opacity .3s,visibility .3s}
 .idle #top:not(:focus-within) :is(#status,#fast,#statsButton,#full,#mapSidebar){opacity:0;visibility:hidden}
-.fullscreen :is(#status,.actions,#stats,#startPlayback){display:none}
+.fullscreen :is(#status.ok,.actions,#stats){display:none}
 .fullscreen #top{justify-content:flex-end}
 #telemetry{position:fixed;left:0;top:0;width:100%;height:100%;z-index:4;pointer-events:none;font-variant-numeric:tabular-nums;text-shadow:0 2px 8px rgba(0,0,0,.7)}
 .tpanel{position:absolute;--accent:#22d3ee;--u:14px;background:rgba(8,12,18,.72);border:1px solid var(--accent);border-radius:calc(var(--u) * .09);padding:calc(var(--u) * .05) calc(var(--u) * .07);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 0 12px -2px var(--accent);color:#e2f4f8;overflow:hidden}
@@ -224,11 +224,11 @@ function hitch(reason){
  if(hitches.length>=5&&now-lastStruggle>60000){lastStruggle=now;send({type:'struggling',reason,count:hitches.length,decoder:useWebCodecs?'webcodecs':'mse'})}
 }
 const debug=/[?&]debug=1/.test(location.search);let debugTick=0,received=0;
-let ws=null,fmt=null,shown=false,receiverReady=false,attempt=0,retryTimer=0,firstFrameTimer=0,keyframeTimer=0,keyframeWaits=0,lastKeyRequest=0,idleTimer=0,bytesIn=0;
+let ws=null,fmt=null,shown=false,receiverReady=false,attempt=0,retryTimer=0,firstFrameTimer=0,lastKeyRequest=0,idleTimer=0,bytesIn=0;
 // Clock sync with RideDeck (µs): offset = server − client, best of the lowest-RTT samples.
 let clockOffset=null,bestRtt=Infinity,bestAt=0,latencies=[];
 const nowUs=()=>performance.now()*1000;
-function setStatus(text,state=''){label.textContent=text;statusEl.classList.toggle('ok',state==='ok');statusEl.classList.toggle('bad',state==='bad')}
+function setStatus(text,state=''){label.textContent=text;statusEl.classList.toggle('ok',state==='ok');statusEl.classList.toggle('bad',state==='bad');if(state!=='ok')document.body.classList.remove('idle')}
 function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
 function report(type,text){send({type,text:String(text).slice(0,300)})}
 // At most one request a second: every forced IDR is ~10× a normal frame, so asking faster than
@@ -389,7 +389,7 @@ setInterval(drainAudio,20);
 
 // ---------- connection ----------
 function teardown(){
- clearTimeout(firstFrameTimer);clearTimeout(keyframeTimer);keyframeWaits=0;
+ clearTimeout(firstFrameTimer);
  if(ws){ws.onopen=ws.onmessage=ws.onclose=ws.onerror=null;try{ws.close()}catch(e){}ws=null}
  fmt=null;shown=false;receiverReady=false;clockOffset=null;bestRtt=Infinity;
  lastReadout=null;speedDisplay.reset();
@@ -404,19 +404,6 @@ function restart(reason,notify=true){
  const delay=Math.min(10000,500*2**attempt)*(0.8+Math.random()*0.4);attempt=Math.min(attempt+1,6);
  setStatus(`${reason}，${(delay/1000).toFixed(1)} s…`,'bad');
  retryTimer=setTimeout(()=>{retryTimer=0;boot()},delay);
-}
-// The keyframe request can be lost while the CarPlay event channel is still starting.
-// Nudge the iPhone while waiting for the first frame, then reconnect if no format arrives.
-function armKeyframeTimer(){
- clearTimeout(keyframeTimer);keyframeWaits=0;
- const check=()=>{
-  if(!receiverReady||shown||fmt)return;
-  keyframeWaits++;
-  if(keyframeWaits>=6){report('error','Never received a CarPlay frame');restart('Timed out waiting for video',false);return}
-  askKey('waiting for first frame');
-  keyframeTimer=setTimeout(check,2500);
- };
- keyframeTimer=setTimeout(check,2500);
 }
 function boot(){
  video.hidden=useWebCodecs;view.hidden=!useWebCodecs;
@@ -438,8 +425,9 @@ function connect(){
  ws.onopen=()=>{
   ping();
   const ready=()=>{
-   receiverReady=true;setStatus('Connected; waiting for video');
-   send({type:'ready',decoder:useWebCodecs?'webcodecs':'mse',viewer:viewerID,audioClock:!!AudioContextClass,readoutVisible:!document.hidden});sendDisplay();requestAudio();armKeyframeTimer()
+   receiverReady=true;setStatus('Connected; waiting for CarPlay…');
+   // Only RideDeck knows when the iPhone can respond to keyframe requests.
+   send({type:'ready',decoder:useWebCodecs?'webcodecs':'mse',viewer:viewerID,audioClock:!!AudioContextClass,readoutVisible:!document.hidden});sendDisplay();requestAudio()
   };
   if(useWebCodecs){ready();return}
   setStatus('Connected; starting the player…');bootMSE(ready)
@@ -803,10 +791,9 @@ function onText(m){
   const t3=nowUs(),rtt=t3-m.t0;
   if(rtt<=bestRtt*1.5||performance.now()-bestAt>30000){clockOffset=m.s-(m.t0+t3)/2;bestRtt=Math.min(rtt,bestRtt);bestAt=performance.now()}
   return}
- if(m.type==='status'){if(!shown)setStatus(m.text);return}
+ if(m.type==='status'){if(!fmt&&!shown)setStatus(m.text);return}
  if(m.type!=='format')return;
  if(m.page!==PAGE_VERSION){location.reload();return}
- clearTimeout(keyframeTimer);keyframeWaits=0;
  fmt=m;
  refreshReadout();
  if(m.decoder==='webcodecs')configureWC(m);else formatMSE(m);
@@ -814,8 +801,8 @@ function onText(m){
 function ping(){if(ws&&ws.readyState===1)send({type:'ping',t0:nowUs()})}
 setInterval(ping,1000);
 function firstFrame(){
- if(shown)return;shown=true;attempt=0;hold.hidden=true;clearTimeout(firstFrameTimer);clearTimeout(keyframeTimer);
- if(fmt)setStatus(`CarPlay ${fmt.width}×${fmt.height} · ${fmt.fps} · ${fmt.name} · ${connectionProtocol}`,'ok');wake();
+ if(!fmt||shown)return;shown=true;attempt=0;hold.hidden=true;clearTimeout(firstFrameTimer);
+ setStatus(`CarPlay ${fmt.width}×${fmt.height} · ${fmt.fps} · ${fmt.name} · ${connectionProtocol}`,'ok');wake();
  if(useWebCodecs)ensureAudioPlayback();
 }
 function tryMSE(m,reason){

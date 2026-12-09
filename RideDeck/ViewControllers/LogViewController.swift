@@ -124,8 +124,7 @@ final class LogViewController: RDSettingsPageHost {
     }
 
     private func shareDiagnostics(text: String, url: URL?) {
-        var items: [Any] = [text]
-        if let url { items.insert(url, at: 0) }
+        let items: [Any] = url.map { [$0 as Any] } ?? [text]
         let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
         activity.popoverPresentationController?.sourceView = view
         activity.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX,

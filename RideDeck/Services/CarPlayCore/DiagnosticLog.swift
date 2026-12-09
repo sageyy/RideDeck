@@ -20,7 +20,7 @@ private let carWithinExceptionHandler: @convention(c) (NSException) -> Void = { 
     let symbols = exception.callStackSymbols.joined(separator: "\n")
     carWithinWriteReport("""
     \(carWithinCrashHeader)
-    ==== CarWithin NSException ====
+    ==== RideDeck NSException ====
     name=\(exception.name.rawValue)
     reason=\(reason)
     \(symbols)
@@ -32,7 +32,7 @@ private let carWithinSignalHandler: @convention(c) (Int32) -> Void = { received 
     let symbols = Thread.callStackSymbols.joined(separator: "\n")
     carWithinWriteReport("""
     \(carWithinCrashHeader)
-    ==== CarWithin signal \(received) ====
+    ==== RideDeck signal \(received) ====
     \(symbols)
     """)
     signal(received, SIG_DFL)
@@ -67,6 +67,8 @@ final class DiagnosticLogStore {
     private var pendingLines: [Data] = []
     private var writeError: String?
     private var nextOpenAttempt: TimeInterval = 0
+    private static let exportFilename = "RideDeck-diagnostics.txt"
+    private static let previousExportFilename = "CarWithin-diagnostics.txt"
     private static let pendingLineLimit = 32
     private static let pendingLineBytes = 2 * 1024
     /// Keep the on-disk session log bounded. Export already tail-truncates, so trimming the
@@ -79,6 +81,7 @@ final class DiagnosticLogStore {
     init(directory: URL? = nil) {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.temporaryDirectory
+        // Keep the existing storage location so upgrading does not discard older logs.
         rootURL = directory ?? base.appendingPathComponent("CarWithin", isDirectory: true)
             .appendingPathComponent("Logs", isDirectory: true)
         currentURL = rootURL.appendingPathComponent("current.log")
@@ -170,7 +173,7 @@ final class DiagnosticLogStore {
         #else
         let platform = "OS=\(ProcessInfo.processInfo.operatingSystemVersionString)"
         #endif
-        return "[CarWithin] version=\(version) build=\(build) device=\(model) \(platform) time=\(timestamp())"
+        return "[RideDeck] version=\(version) build=\(build) device=\(model) \(platform) time=\(timestamp())"
     }
 
     func currentLogText(limit: Int = 0) -> String {
@@ -213,7 +216,7 @@ final class DiagnosticLogStore {
         lock.lock()
         defer { lock.unlock() }
         try? handle?.synchronize()
-        var text = "==== CarWithin Diagnostics ====\n"
+        var text = "==== RideDeck Diagnostics ====\n"
         text += "\(sessionHeader())\n\n"
         text += "==== Current session log ====\n\(tail(currentTextLocked(), limit: 30_000))\n\n"
         text += "==== Previous session log ====\n\(tail(readTextLocked(previousURL), limit: 30_000))\n\n"
@@ -224,7 +227,7 @@ final class DiagnosticLogStore {
     }
 
     func exportableReportURL(text: String) -> URL? {
-        let url = crashesURL.appendingPathComponent("CarWithin-diagnostics.txt")
+        let url = crashesURL.appendingPathComponent(Self.exportFilename)
         do {
             try fileManager.createDirectory(at: crashesURL, withIntermediateDirectories: true)
             try text.write(to: url, atomically: true, encoding: .utf8)
@@ -257,7 +260,9 @@ final class DiagnosticLogStore {
         for url in crashReportURLsLocked() {
             try? fileManager.removeItem(at: url)
         }
-        try? fileManager.removeItem(at: crashesURL.appendingPathComponent("CarWithin-diagnostics.txt"))
+        for name in [Self.exportFilename, Self.previousExportFilename] {
+            try? fileManager.removeItem(at: crashesURL.appendingPathComponent(name))
+        }
     }
 
     private func sessionHeader() -> String {
@@ -386,7 +391,7 @@ final class DiagnosticLogStore {
         let url = crashesURL.appendingPathComponent(name)
         let text = """
         \(crashHeader())
-        ==== CarWithin abnormal exit detected ====
+        ==== RideDeck abnormal exit detected ====
         reason=上次会话没有写入“正常退出”标记，可能发生了闪退或被系统强杀。
         ==== Last session log tail ====
         \(tail(lastSessionText, limit: 20_000))

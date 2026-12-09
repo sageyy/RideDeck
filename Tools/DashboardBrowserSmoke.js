@@ -477,5 +477,105 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     call('refreshReadout()');
     const squareStage = readRect('sface'), squareFoot = readRect('sfooter');
     assert.ok(squareStage.y + squareStage.h < squareFoot.y && squareFoot.y + squareFoot.h < 1);
-    console.log(`${path}: navigation/sport layouts, touch routing, clock, gravity dial, speed transitions and visibility OK`);
+    // Test the real WebSocket and layout handlers together. Decoder callbacks are mocked;
+    // decoding is only allowed to time out *after* the server announces a video format.
+    call('receiveReadout(null)');
+    window.innerWidth = view.width = 800; window.innerHeight = view.height = 386;
+    const sockets = [], formats = [], packets = [];
+    const video = {videoWidth: 800, videoHeight: 386, getBoundingClientRect: () => view.getBoundingClientRect()};
+    const hold = {hidden: true}, label = {textContent: ''}, statusClasses = new Set(), bodyClasses = new Set();
+    document.body.classList = {toggle(name, on) { on ? bodyClasses.add(name) : bodyClasses.delete(name); },
+        add(name) { bodyClasses.add(name); }, remove(name) { bodyClasses.delete(name); }};
+    const configure = (decoder, m) => {
+        formats.push(decoder);
+        context.setStatus('Decoding video');
+        context.armFirstFrameTimer(m);
+    };
+    Object.assign(context, {
+        WebSocket: class {
+            constructor() { this.sent = []; this.readyState = 0; sockets.push(this); }
+            open() { this.readyState = 1; this.onopen(); }
+            send(data) { this.sent.push(JSON.parse(data)); }
+            close() { this.readyState = 3; }
+            emit(message) { this.onmessage({data: JSON.stringify(message)}); }
+            packet() { this.onmessage({data: Uint8Array.of(1, 42).buffer}); }
+        },
+        ws: null, fmt: null, shown: false, attempt: 0, retryTimer: 0, firstFrameTimer: 0, idleTimer: 0,
+        receiverReady: false, clockOffset: null, bestRtt: Infinity, lastKeyRequest: 0, received: 0, audioOffered: false,
+        location: {protocol: 'http:', host: 'dashboard.test'}, PAGE_VERSION: 'test', connectionProtocol: 'HTTP',
+        nowUs: () => now * 1000, setInterval() {}, video, hold, label,
+        statusEl: {classList: {toggle(name, on) { on ? statusClasses.add(name) : statusClasses.delete(name); }}},
+        PERF: {}, AudioContextClass: null, canMSE: true, bootMSE(ready) { ready(); },
+        teardownMSE() {}, teardownWC() {}, sendDisplay() {}, requestAudio() {}, audioStateChanged() {},
+        formatMSE(m) { configure('mse', m); }, configureWC(m) { configure('webcodecs', m); },
+        onBinaryMSE() { packets.push('mse'); }, onPacketWC() { packets.push('webcodecs'); },
+    });
+    vm.runInContext(part(script, 'function setStatus(', '// ---------- optional CarPlay audio ----------')
+        + part(script, 'function teardown(){', '// Align telemetry')
+        + part(script, 'function onText(m)', '// ---------- WebCodecs ----------'), context, {filename: path});
+    const off = {type: 'readout', panels: []};
+    for (const decoder of ['mse', 'webcodecs']) {
+        context.useWebCodecs = context.canWebCodecs = decoder === 'webcodecs';
+        call('boot()');
+        const socket = sockets.at(-1), socketCount = sockets.length, formatCount = formats.length;
+        socket.open();
+        const ready = socket.sent.find(m => m.type === 'ready');
+        assert.equal(ready.decoder, decoder);
+        socket.emit({type: 'hello', page: 'test', largeReadout: true});
+        socket.emit({type: 'status', text: 'Waiting for iPhone CarPlay'});
+        socket.emit(off);
+        assert.equal(telemetry.hidden, true);
+        assert.equal(call('readoutWindow'), null);
+        advance(16000); // Longer than the old pre-format timeout.
+        assert.equal(label.textContent, 'Waiting for iPhone CarPlay');
+        socket.emit(nav);
+        assert.ok(call('readoutWindow.clip.w') > 0);
+        call('firstFrame()'); // A stale video DOM event must not claim a frame before format.
+        assert.equal(context.shown, false);
+        socket.emit({type: 'status', text: 'No iPhone control connection yet'});
+        advance(30000);
+        assert.equal(label.textContent, 'No iPhone control connection yet');
+        assert.equal(sockets.length, socketCount);
+        assert.equal(socket.readyState, 1);
+        assert.ok(socket.sent.every(m => m.type !== 'keyframe' && m.type !== 'error'));
+
+        socket.emit({type: 'status', text: 'Control connected; waiting for video'});
+        assert.equal(label.textContent, 'Control connected; waiting for video');
+        const format = {type: 'format', page: 'test', width: 800, height: 386, fps: 60, name: 'H.264', decoder};
+        socket.emit(format);
+        socket.emit({type: 'status', text: 'Late waiting message'});
+        assert.equal(label.textContent, 'Decoding video');
+        socket.packet(); call('firstFrame()');
+        assert.ok(statusClasses.has('ok'));
+        const player = decoder === 'mse' ? video : view;
+        for (const layout of [nav, off, nav]) {
+            socket.emit(layout); socket.packet();
+            assert.equal(telemetry.hidden, layout === off);
+            assert.equal(call('readoutWindow === null'), layout === off);
+            if (layout === off) approx(call('picture().w'), 800);
+            assert.equal(player.hidden, false, 'Off and navigation must both keep the active video element visible');
+            assert.equal(context.shown, true);
+        }
+        assert.deepEqual(formats.slice(formatCount), [decoder], 'layout changes must not restart the decoder');
+        assert.deepEqual(packets.slice(-4), Array(4).fill(decoder));
+        advance(8001);
+        assert.equal(sockets.length, socketCount);
+        if (decoder === 'mse') {
+            assert.ok(bodyClasses.has('idle'));
+            socket.onclose(); // Real link loss should still reconnect with the same viewer identity.
+            assert.ok(!bodyClasses.has('idle'), 'connection problems must unhide the status badge');
+            advance(1000);
+            const reconnected = sockets.at(-1);
+            assert.notEqual(reconnected, socket);
+            reconnected.open();
+            assert.equal(reconnected.sent.find(m => m.type === 'ready').viewer, ready.viewer);
+            reconnected.emit(format); // Announced format but no decodable frame.
+            advance(8000);
+            assert.equal(reconnected.readyState, 3);
+            assert.ok(reconnected.sent.some(m => m.type === 'error'));
+            call('clearTimeout(retryTimer);retryTimer=0');
+        }
+        call('teardown()');
+    }
+    console.log(`${path}: browser source wait/reconnect, navigation/sport layouts, touch routing, clock, gravity dial and speed transitions OK`);
 }

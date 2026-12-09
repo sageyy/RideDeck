@@ -86,6 +86,62 @@ enum InstrumentLinkEvidence {
     }
 }
 
+/// One instance per RTSP listener, mutated only on the receiver queue. Bonjour
+/// publication and the TCP-ready event can arrive in either order.
+final class CarPlayListenerStartup {
+    static let bonjourTimeout: TimeInterval = 2
+
+    enum Action: Equatable {
+        case waitForBonjour
+        case start(port: UInt16, usedBonjourFallback: Bool)
+    }
+
+    private let waitsForBonjour: Bool
+    private var port: UInt16?
+    private var published = false
+    private var started = false
+
+    init(waitsForBonjour: Bool) { self.waitsForBonjour = waitsForBonjour }
+
+    func listenerReady(port: UInt16) -> Action? {
+        guard self.port == nil else { return nil }
+        self.port = port
+        return startIfReady() ?? .waitForBonjour
+    }
+
+    func bonjourChanged(published: Bool) -> Action? {
+        self.published = published
+        return startIfReady()
+    }
+
+    func bonjourTimedOut() -> Action? { startIfReady(allowFallback: true) }
+
+    private func startIfReady(allowFallback: Bool = false) -> Action? {
+        guard let port, !started, !waitsForBonjour || published || allowFallback else { return nil }
+        started = true
+        return .start(port: port, usedBonjourFallback: waitsForBonjour && !published)
+    }
+}
+
+/// Browser connection is not evidence of an active iPhone control session.
+enum BrowserCarPlaySourceState: Equatable {
+    case awaitingControl, controlDelayed, awaitingVideo
+
+    var canRequestKeyframe: Bool { self == .awaitingVideo }
+
+    mutating func noteControlDelay() -> Bool {
+        guard self == .awaitingControl else { return false }
+        self = .controlDelayed
+        return true
+    }
+
+    mutating func noteControlConnection() -> Bool {
+        guard self != .awaitingVideo else { return false }
+        self = .awaitingVideo
+        return true
+    }
+}
+
 /// 浏览器等待首个关键帧时的有界重试。事件通道可能晚于 HTTP 页面建立，
 /// 第一次请求不能因为没有接收者就永久放弃。
 enum KeyframeWaitPolicy {

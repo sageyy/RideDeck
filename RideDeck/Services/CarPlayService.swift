@@ -223,10 +223,9 @@ final class CarPlayService {
             } else { networkLostAt = nil }
             if mode == .browser, connectionMode == 0,
                let deadline = browserControlDeadline, now >= deadline {
-                // Browser viewers wait for a source that never arrives when iOS refuses
-                // the wireless CarPlay session. Tell them why instead of showing a silent wait.
-                browserControlDeadline = now + 12
-                receiver?.announceBrowserStatus(CWL("系统 CarPlay 控制服务未出现，请在 iPhone 忘记当前 Wi-Fi 后重新允许 CarPlay 自动加入，并关闭 VPN 或代理。"))
+                // Keep the reason available to browsers that connect after the grace period too.
+                browserControlDeadline = nil
+                receiver?.announceBrowserControlDelay()
             }
             if let deadline = firstFrameDeadline, now >= deadline { recover("等待 CarPlay 画面超时：\(lastReceiverLog)") }
             return
@@ -316,6 +315,7 @@ final class CarPlayService {
         let receiver = NativeReceiver()
         self.receiver = receiver
         bind(receiver, token: token)
+        let sameDeviceBrowser = mode == .browser && connectionMode == 0
         receiver.onListening = { [weak self] port, pairingID in
             guard let self, self.attempt == token, var live = self.configuration else { return }
             live.port = port
@@ -329,8 +329,8 @@ final class CarPlayService {
                 }
             } else {
                 self.firstFrameDeadline = self.now + 55
-                let inviteAddress = self.mode == .browser && self.connectionMode == 0 ? live.address : nil
-                self.controlBrowser.start(inviteAddress: inviteAddress)
+                if sameDeviceBrowser { self.browserControlDeadline = self.now + 12 }
+                self.controlBrowser.start(inviteAddress: sameDeviceBrowser ? live.address : nil)
                 self.probe.start(configuration: live, identity: identity)
             }
         }
@@ -342,9 +342,9 @@ final class CarPlayService {
         }
         if mode.instrument || mode == .carLife || mode == .carLink { setOutput("正在连接\(outputSettings.outputTitle(for: mode))…") }
         if mode == .airPlay { setOutput("正在准备 AirPlay 画面…") }
-        receiver.start(configuration: config, identity: identity, advertise: true, preferredViewer: primaryViewer,
+        receiver.start(configuration: config, identity: identity, advertise: true,
+                       waitForAirPlayPublication: sameDeviceBrowser, preferredViewer: primaryViewer,
                        readoutOverlay: readoutOverlay)
-        if mode == .browser && connectionMode == 0 { browserControlDeadline = now + 12 }
         if skippedLocalVideo && mode != .airPlay { receiver.reduceBackgroundLoad() }
         setNightMode(from: outputSettings.carPlayAppearance)
         attachBMS()

@@ -123,7 +123,7 @@ final class NativeReceiver {
     func refreshBrowserReadout() { videoOutput.refreshReadout() }
 
     func start(configuration: ReceiverConfiguration, identity: AccessoryIdentity, advertise: Bool = true,
-               preferredViewer: UUID? = nil, readoutOverlay: LargeReadoutOverlay? = nil) {
+               waitForAirPlayPublication: Bool = false, preferredViewer: UUID? = nil, readoutOverlay: LargeReadoutOverlay? = nil) {
         let listening = onListening
         queue.async { [weak self] in
             guard let self else { return }
@@ -302,13 +302,22 @@ final class NativeReceiver {
                 } catch { self.fail(CWL("无线音频编解码器不可用：{1}", [String(describing: error.localizedDescription)])); return }
             }
             self.log(CWL("请求 {1}×{2} @ {3} FPS，{4}；音频{5}", [String(describing: configuration.width), String(describing: configuration.height), String(describing: configuration.maxFPS), String(describing: configuration.videoCodec.displayName), String(describing: configuration.audioEnabled ? CWL("已启用（PCM/AAC/Opus）") : CWL("已关闭"))]))
-            self.listen(configuration: configuration, identity: identity, port: configuration.port, onReady: listening)
+            self.listen(configuration: configuration, identity: identity, port: configuration.port,
+                        waitForAirPlayPublication: waitForAirPlayPublication, onReady: listening)
         }
     }
-    private func listen(configuration: ReceiverConfiguration, identity: AccessoryIdentity, port: UInt16?, onReady: ((UInt16, String?) -> Void)?) {
+    private func listen(configuration: ReceiverConfiguration, identity: AccessoryIdentity, port: UInt16?,
+                        waitForAirPlayPublication: Bool, onReady: ((UInt16, String?) -> Void)?) {
         let generation = self.generation
         do {
             let candidate = try NWListener(using: .tcp, on: port.flatMap(NWEndpoint.Port.init(rawValue:)) ?? .any)
+            let startup = CarPlayListenerStartup(waitsForBonjour: waitForAirPlayPublication && airPlayIdentity != nil)
+            let notifyReady: (CarPlayListenerStartup.Action?) -> Void = { [weak self] action in
+                guard let self, case let .start(port, fallback)? = action else { return }
+                if fallback { self.log(CWL("等待 AirPlay Bonjour 注册超时，继续尝试 CarPlay 回连")) }
+                let pairingID = self.airPlayIdentity?.identifier
+                DispatchQueue.main.async { onReady?(port, pairingID) }
+            }
             if let airPlayIdentity {
                 let features = CarPlayInfo.features(audio: configuration.audioEnabled)
                 let txt: [String: String] = ["deviceid": configuration.deviceID,
@@ -316,7 +325,15 @@ final class NativeReceiver {
                     "flags": "0x4", "model": "TDSCarKit1,1", "srcvers": "509.11", "protovers": "1.1",
                     "pi": airPlayIdentity.identifier, "pk": airPlayIdentity.signingKey.publicKey.rawRepresentation.map { String(format: "%02x", $0) }.joined()]
                 candidate.service = NWListener.Service(name: configuration.name, type: "_airplay._tcp", txtRecord: NWTXTRecord(txt))
-                candidate.serviceRegistrationUpdateHandler = { [weak self] change in self?.log(CWL("Bonjour 注册状态：{1}", [String(describing: change)])) }
+                candidate.serviceRegistrationUpdateHandler = { [weak self, weak candidate] change in
+                    guard let self, let candidate, self.generation == generation, self.listener === candidate else { return }
+                    self.log(CWL("Bonjour 注册状态：{1}", [String(describing: change)]))
+                    switch change {
+                    case .add: notifyReady(startup.bonjourChanged(published: true))
+                    case .remove: notifyReady(startup.bonjourChanged(published: false))
+                    @unknown default: break
+                    }
+                }
             }
             listener = candidate
             candidate.stateUpdateHandler = { [weak self, weak candidate] state in
@@ -325,11 +342,9 @@ final class NativeReceiver {
                 case .ready:
                     guard let actualPort = candidate.port?.rawValue else { self.fail(CWL("监听器未获得端口")); return }
                     self.log(CWL("原生 RTSP 监听器已在端口 {1} 就绪", [String(describing: actualPort)]))
-                    let advertiseDiscovery = self.airPlayIdentity != nil
-                    let pairingID = self.airPlayIdentity?.identifier
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self else { return }
-                        if advertiseDiscovery {
+                    if self.airPlayIdentity != nil {
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self else { return }
                             let service = NetService(domain: "local.", type: ReceiverConfiguration.discoveryType,
                                 name: configuration.name, port: Int32(actualPort))
                             service.setTXTRecord(NetService.data(fromTXTRecord: [
@@ -337,13 +352,21 @@ final class NativeReceiver {
                             self.discoveryService?.stop(); self.discoveryService = service; service.publish()
                             self.onLog?(CWL("正在通过 {1} 发布 {2}", [String(describing: ReceiverConfiguration.discoveryType), String(describing: configuration.name)]))
                         }
-                        onReady?(actualPort, pairingID)
                     }
+                    let action = startup.listenerReady(port: actualPort)
+                    if action == .waitForBonjour {
+                        // The first same-phone iAP2 session request must not race Bonjour publication.
+                        self.queue.asyncAfter(deadline: .now() + CarPlayListenerStartup.bonjourTimeout) { [weak self, weak candidate] in
+                            guard let self, let candidate, self.generation == generation, self.listener === candidate else { return }
+                            notifyReady(startup.bonjourTimedOut())
+                        }
+                    } else { notifyReady(action) }
                 case .failed(let error):
                     if port != nil, case .posix(.EADDRINUSE) = error {
                         self.log(CWL("端口 {1} 已被占用，正在申请可用端口", [String(describing: port!)]))
                         candidate.cancel(); self.listener = nil
-                        self.listen(configuration: configuration, identity: identity, port: nil, onReady: onReady)
+                        self.listen(configuration: configuration, identity: identity, port: nil,
+                                    waitForAirPlayPublication: waitForAirPlayPublication, onReady: onReady)
                     } else { self.fail(CWL("监听器失败：{1}", [String(describing: error.localizedDescription)])) }
                 default: break
                 }
@@ -372,7 +395,8 @@ final class NativeReceiver {
         } catch let error as NWError {
             if port != nil, case .posix(.EADDRINUSE) = error {
                 log(CWL("端口 {1} 已被占用，正在申请可用端口", [String(describing: port!)]))
-                listen(configuration: configuration, identity: identity, port: nil, onReady: onReady)
+                listen(configuration: configuration, identity: identity, port: nil,
+                       waitForAirPlayPublication: waitForAirPlayPublication, onReady: onReady)
             } else { fail(CWL("无法创建监听器：{1}", [String(describing: error.localizedDescription)])) }
         } catch { fail(CWL("无法创建监听器：{1}", [String(describing: error)])) }
     }
@@ -440,8 +464,7 @@ final class NativeReceiver {
     func requestKeyFrame(reason: String) {
         queue.async { [weak self] in self?.requestKeyFrameOnQueue(reason: reason) }
     }
-    /// Push a status line to LAN browser viewers before they receive any frame.
-    func announceBrowserStatus(_ text: String) { videoOutput.broadcastStatus(text) }
+    func announceBrowserControlDelay() { videoOutput.carPlayControlDelayed() }
     private func requestKeyFrameOnQueue(reason: String) {
         let now = DispatchTime.now()
         if keyframeWantedSince == nil { keyframeWantedSince = now; keyframeAttempts = 0; keyframeReason = reason }
@@ -579,7 +602,8 @@ final class NativeReceiver {
             guard state.cipher != nil, state.authenticated, let secret = state.verify?.mediaSecret else {
                 throw ProtocolError.malformed(CWL("在配件会话通过验证前收到 SETUP"))
             }
-            if state.media == nil {
+            let startsMedia = state.media == nil
+            if startsMedia {
                 DispatchQueue.main.async { [weak self] in self?.onControlConnected?() }
                 let media = CarPlayMediaSession(queue: queue, secret: secret, peerAddress: state.peerAddress,
                                                 audioEnabled: configuration.audioEnabled, hevc: configuration.videoCodec == .h265)
@@ -661,7 +685,11 @@ final class NativeReceiver {
                 }
                 state.media = media
             }
-            return RTSPResponse(body: try state.media!.setup(request.body), contentType: "application/x-apple-binary-plist")
+            let body = try state.media!.setup(request.body)
+            if startsMedia, configuration.videoOutputPort != nil, configuration.airPlayStreamID == nil {
+                videoOutput.carPlayControlConnected()
+            }
+            return RTSPResponse(body: body, contentType: "application/x-apple-binary-plist")
         case ("RECORD", _):
             guard state.media != nil else { throw ProtocolError.malformed(CWL("在 SETUP 前收到 RECORD")) }
             log(CWL("已接受 CarPlay RECORD，正在等待视频"))

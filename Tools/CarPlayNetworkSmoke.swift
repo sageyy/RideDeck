@@ -64,6 +64,33 @@ struct CarPlayNetworkSmoke {
         precondition(KeyframeWaitPolicy.shouldRetry(attempt: KeyframeWaitPolicy.maximumAttempts - 1))
         precondition(!KeyframeWaitPolicy.shouldRetry(attempt: KeyframeWaitPolicy.maximumAttempts),
                      "等待首帧必须是有界重试，不能一直唤醒 iPhone")
-        print("CarPlay 网络、仪表连接状态、证据判定和重试策略测试通过")
+        let tcpFirst = CarPlayListenerStartup(waitsForBonjour: true)
+        precondition(tcpFirst.listenerReady(port: 7000) == .waitForBonjour)
+        precondition(tcpFirst.listenerReady(port: 7000) == nil, "arm fallback only once")
+        precondition(tcpFirst.bonjourChanged(published: true) == .start(port: 7000, usedBonjourFallback: false))
+        precondition(tcpFirst.bonjourTimedOut() == nil, "late timeout must not start a second probe")
+        precondition(tcpFirst.bonjourChanged(published: true) == nil)
+
+        let bonjourFirst = CarPlayListenerStartup(waitsForBonjour: true)
+        precondition(bonjourFirst.bonjourChanged(published: true) == nil, "published without an active listener")
+        precondition(bonjourFirst.listenerReady(port: 7011) == .start(port: 7011, usedBonjourFallback: false))
+
+        let fallback = CarPlayListenerStartup(waitsForBonjour: true)
+        precondition(fallback.bonjourChanged(published: true) == nil)
+        precondition(fallback.bonjourChanged(published: false) == nil)
+        precondition(fallback.bonjourTimedOut() == nil, "do not probe without a listening port")
+        precondition(fallback.listenerReady(port: 7012) == .waitForBonjour)
+        precondition(fallback.bonjourTimedOut() == .start(port: 7012, usedBonjourFallback: true))
+        precondition(fallback.bonjourChanged(published: true) == nil, "late registration must not restart the probe")
+        precondition(CarPlayListenerStartup(waitsForBonjour: false).listenerReady(port: 7000)
+                     == .start(port: 7000, usedBonjourFallback: false), "other outputs should not wait for Bonjour")
+
+        var source = BrowserCarPlaySourceState.awaitingControl
+        precondition(!source.canRequestKeyframe, "a WebSocket alone must not start keyframe retries")
+        precondition(source.noteControlDelay() && source == .controlDelayed && !source.canRequestKeyframe)
+        precondition(!source.noteControlDelay(), "broadcast the delay once, and keep it for late viewers")
+        precondition(source.noteControlConnection() && source == .awaitingVideo && source.canRequestKeyframe)
+        precondition(!source.noteControlConnection() && !source.noteControlDelay(), "stale startup signals must not reset video readiness")
+        print("CarPlay 网络、仪表连接状态、Bonjour 启动顺序和重试策略测试通过")
     }
 }

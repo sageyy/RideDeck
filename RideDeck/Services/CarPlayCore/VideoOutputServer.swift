@@ -85,6 +85,7 @@ final class VideoOutputServer {
     private var format: FragmentedMP4.Format?
     /// avcC/hvcC for WebCodecs `description`.
     private var decoderRecord: Data?
+    private var sourceState: BrowserCarPlaySourceState = .awaitingControl
     /// Frames from the latest random-access picture onward, so late viewers start at once.
     private var gop: [Frame] = []
     private var gopBytes = 0
@@ -465,7 +466,7 @@ final class VideoOutputServer {
             }
             client.webCodecs = webCodecs
             client.usesAudioClock = browserAudio && object["audioClock"] as? Bool == true
-            sendJSON(["type": "status", "text": CWL("已连接 RideDeck，正在等待关键帧")], to: client)
+            sendSourceStatus(to: client)
             updateLargeReadoutTimer()
             sendReadout(to: client)
             replayGOP(to: client)
@@ -477,6 +478,7 @@ final class VideoOutputServer {
         case "audio":
             client.wantsAudio = client.usesAudioClock && object["enabled"] as? Bool == true
         case "keyframe":
+            guard sourceState.canRequestKeyframe else { return }
             // Browser decoder recovery (stall, decode error, buffer trim). The receiver throttles.
             let reason = (object["reason"] as? String).map { String($0.prefix(60)) } ?? CWL("浏览器请求")
             onKeyframeRequest?("\(client.peer)：\(reason)")
@@ -596,39 +598,39 @@ final class VideoOutputServer {
     }
 
     private func replayGOP(to client: Client) {
-        guard client.waitingForIDR, !client.keyframeRetryScheduled else { return }
-        let run = generation
-        // CarPlay may only emit one IDR at stream start. A late viewer must ask for another,
-        // and the request can be lost while the event channel is still opening.
-        func scheduleRetry() {
-            client.keyframeRetryScheduled = true
-            queue.asyncAfter(deadline: .now() + 2.5) { [weak self, weak client] in
-                guard let self, let client, self.generation == run, self.clients[client.id] != nil,
-                      client.waitingForIDR else { return }
-                if self.format != nil, !self.gop.isEmpty, self.gop.count <= self.maximumReplayFrames {
-                    self.onLog?(CWL("{1} 未等到新关键帧，改用缓存画面（{2} 帧）",
-                                    [String(describing: client.peer), String(describing: self.gop.count)]))
-                    for item in self.gop { self.deliver(item, to: client) }
-                    client.keyframeRetryScheduled = false
-                    return
-                }
-                client.keyframeWaitAttempts += 1
-                guard client.keyframeWaitAttempts <= 6 else {
-                    self.onLog?(CWL("{1} 仍未收到关键帧，请确认 CarPlay 会话正在运行", [String(describing: client.peer)]))
-                    self.sendJSON(["type": "status", "text": CWL("一直没有收到画面，请确认 RideDeck 已启动 CarPlay")], to: client)
-                    client.keyframeRetryScheduled = false
-                    return
-                }
-                self.onKeyframeRequest?(CWL("{1} 等待首帧", [String(describing: client.peer)]))
-                scheduleRetry()
-            }
-        }
+        guard sourceState.canRequestKeyframe, client.waitingForIDR, !client.keyframeRetryScheduled else { return }
         if format != nil, !gop.isEmpty, gop.count <= maximumReplayFrames {
             for item in gop { deliver(item, to: client) }
             return
         }
-        onKeyframeRequest?(CWL("{1} 新连接", [String(describing: client.peer)]))
-        scheduleRetry()
+        onKeyframeRequest?(CWL("{1} 新连接", [client.peer]))
+        scheduleKeyframeRetry(for: client)
+    }
+
+    // No retries while only the browser is connected. Once CarPlay negotiates a media
+    // session, its event channel can still be opening; give it a bounded chance to answer.
+    private func scheduleKeyframeRetry(for client: Client) {
+        client.keyframeRetryScheduled = true
+        let run = generation
+        queue.asyncAfter(deadline: .now() + 2.5) { [weak self, weak client] in
+            guard let self, let client, self.generation == run, self.clients[client.id] != nil,
+                  client.waitingForIDR else { return }
+            client.keyframeRetryScheduled = false
+            if self.format != nil, !self.gop.isEmpty, self.gop.count <= self.maximumReplayFrames {
+                for item in self.gop { self.deliver(item, to: client) }
+                return
+            }
+            client.keyframeWaitAttempts += 1
+            guard client.keyframeWaitAttempts <= 6 else {
+                self.onLog?(CWL("{1} 仍未收到关键帧，请确认 CarPlay 会话正在运行", [client.peer]))
+                if client.mode == .webSocket {
+                    self.sendJSON(["type": "status", "text": CWL("尚未收到可解码的 CarPlay 画面，正在等待关键帧…")], to: client)
+                }
+                return
+            }
+            self.onKeyframeRequest?(CWL("{1} 等待首帧", [client.peer]))
+            self.scheduleKeyframeRetry(for: client)
+        }
     }
 
     /// Binary WebSocket messages carry a 1-byte header so the page knows what it appends:
@@ -815,7 +817,7 @@ final class VideoOutputServer {
         readoutOverlay = nil
         generation = UUID(); listener?.cancel(); listener = nil
         secureListener?.cancel(); secureListener = nil; securePort = nil
-        httpsRoot = nil; hls = nil; browserAudio = false
+        httpsRoot = nil; hls = nil; browserAudio = false; sourceState = .awaitingControl
         #if DEBUG
         airPlayRequestDiagnostics.removeAll()
         #endif
@@ -885,12 +887,30 @@ final class VideoOutputServer {
         }
     }
 
-    /// Push a status line to browser viewers that have not started decoding yet.
-    func broadcastStatus(_ text: String) {
+    private func sendSourceStatus(to client: Client) {
+        guard client.mode == .webSocket, client.browserReady, !client.streamStarted else { return }
+        let text: String
+        switch sourceState {
+        case .awaitingControl: text = CWL("已连接 RideDeck，等待 iPhone 启动 CarPlay…")
+        case .controlDelayed: text = CWL("iPhone 尚未建立 CarPlay 连接，请检查 CarPlay 授权和仪表 Wi-Fi。")
+        case .awaitingVideo: text = CWL("CarPlay 控制连接已建立，正在等待画面…")
+        }
+        sendJSON(["type": "status", "text": text], to: client)
+    }
+
+    func carPlayControlDelayed() {
         queue.async { [weak self] in
-            guard let self else { return }
-            for client in self.clients.values where client.mode == .webSocket && client.browserReady {
-                self.sendJSON(["type": "status", "text": text], to: client)
+            guard let self, self.sourceState.noteControlDelay() else { return }
+            for client in Array(self.clients.values) { self.sendSourceStatus(to: client) }
+        }
+    }
+
+    func carPlayControlConnected() {
+        queue.async { [weak self] in
+            guard let self, self.sourceState.noteControlConnection() else { return }
+            for client in Array(self.clients.values) where client.mode == .raw || client.browserReady {
+                self.sendSourceStatus(to: client)
+                self.replayGOP(to: client)
             }
         }
     }
