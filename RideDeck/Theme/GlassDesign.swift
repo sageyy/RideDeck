@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Shared UI tokens and policies, kept free of UIKit for CI regression tests.
