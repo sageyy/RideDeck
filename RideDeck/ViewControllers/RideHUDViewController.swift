@@ -26,7 +26,10 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
 
     // MARK: - 顶部状态
 
-    private let closeButton = UIButton(type: .custom)
+    private let closeControl = RDSymbolControl(symbol: "chevron.backward", label: "退出骑行", role: .live,
+                                               radius: GlassDesign.minimumTarget / 2,
+                                               foreground: Theme.color(GlassDesign.Focus.palette.text),
+                                               pointSize: GlassDesign.readout)
     private let statusDot = UIView()
     private let statusLabel = UIView.rd_label("骑行专注模式", size: 13, weight: .bold)
     private let statusStack = UIStackView()
@@ -43,7 +46,9 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private let altitudeUnitLabel = UIView.rd_label("m", size: 12, weight: .semibold)
 
     private let topPillStack = RDAdaptiveGrid()
-    private let mapSwitchButton = UIButton(type: .custom)
+    private let mapSwitchControl = RDSymbolControl(symbol: "airplayvideo", label: "切换地图与 CarPlay", role: .live,
+                                                   radius: GlassDesign.insetRadius, foreground: .white,
+                                                   pointSize: GlassDesign.readout)
     private var altitudePill = UIView()
 
     // MARK: - 悬浮球 + 迷你控制条
@@ -55,7 +60,9 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private var layerDockButton = UIButton(type: .custom)
     private var pipButton = UIButton(type: .custom)
     private var finishButton = UIButton(type: .custom)
-    private let fab = UIButton(type: .custom)
+    private let menuControl = RDSymbolControl(symbol: "slider.horizontal.3", label: "骑行控制", role: .action,
+                                              radius: GlassDesign.Focus.menuSize / 2, foreground: .white,
+                                              pointSize: GlassDesign.readout)
     private var isDockExpanded = false
 
     private var currentTrackSegment: [CLLocationCoordinate2D] = []
@@ -101,7 +108,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         ])
 
         // 明确 z 顺序：CarPlay 画面只盖地图，HUD/控制球永远在其之上。
-        [closeButton, statusStack, topPillStack, altitudePill, dockViewport, fab].forEach {
+        [closeControl, statusStack, topPillStack, altitudePill, dockViewport, menuControl].forEach {
             view.bringSubviewToFront($0)
         }
 
@@ -273,19 +280,14 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private func setupTopControls() {
         let closeSize = GlassDesign.minimumTarget
         let safe = view.safeAreaLayoutGuide
-        let closeSymbol = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
-        let closeImage = UIImage(systemName: "chevron.backward", withConfiguration: closeSymbol)
-        closeButton.setImage(closeImage?.withRenderingMode(.alwaysTemplate), for: .normal)
-        closeButton.rd_style(.focusIcon, radius: closeSize / 2)
-        closeButton.addTarget(self, action: #selector(confirmExit), for: .touchUpInside)
-        closeButton.accessibilityLabel = "退出骑行"
-        view.addSubview(closeButton)
-        closeButton.translatesAutoresizingMaskIntoConstraints = false
+        closeControl.button.addTarget(self, action: #selector(confirmExit), for: .touchUpInside)
+        view.addSubview(closeControl)
+        closeControl.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
-            closeButton.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: GlassDesign.inset),
-            closeButton.widthAnchor.constraint(equalToConstant: closeSize),
-            closeButton.heightAnchor.constraint(equalToConstant: closeSize)
+            closeControl.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            closeControl.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: GlassDesign.inset),
+            closeControl.widthAnchor.constraint(equalToConstant: closeSize),
+            closeControl.heightAnchor.constraint(equalToConstant: closeSize)
         ])
 
         statusDot.layer.cornerRadius = GlassDesign.tight
@@ -306,7 +308,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         NSLayoutConstraint.activate([
             statusStack.topAnchor.constraint(equalTo: safe.topAnchor, constant: GlassDesign.small),
             statusStack.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-            statusStack.leadingAnchor.constraint(greaterThanOrEqualTo: closeButton.trailingAnchor, constant: GlassDesign.small),
+            statusStack.leadingAnchor.constraint(greaterThanOrEqualTo: closeControl.trailingAnchor, constant: GlassDesign.small),
             statusDot.widthAnchor.constraint(equalToConstant: 8),
             statusDot.heightAnchor.constraint(equalToConstant: 8)
         ])
@@ -319,20 +321,16 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         let gPill = glassPill(key: "G-FORCE", valueLabel: gValueLabel,
                               unitLabel: gUnitLabel, valueColor: .white)
 
-        mapSwitchButton.setImage(UIImage(systemName: "airplayvideo")?.withRenderingMode(.alwaysTemplate),
-                                 for: .normal)
-        mapSwitchButton.rd_style(.focusIcon, radius: GlassDesign.insetRadius)
-        mapSwitchButton.addTarget(self, action: #selector(toggleLayer), for: .touchUpInside)
-        mapSwitchButton.accessibilityLabel = "切换地图与 CarPlay"
+        mapSwitchControl.button.addTarget(self, action: #selector(toggleLayer), for: .touchUpInside)
 
         topPillStack.gridSpacing = GlassDesign.small
-        topPillStack.setItems([speedPill, leanPill, gPill, mapSwitchButton], columns: 4)
+        topPillStack.setItems([speedPill, leanPill, gPill, mapSwitchControl], columns: 4)
         view.addSubview(topPillStack)
         topPillStack.translatesAutoresizingMaskIntoConstraints = false
-        let preferredTop = topPillStack.topAnchor.constraint(equalTo: closeButton.bottomAnchor, constant: GlassDesign.small)
+        let preferredTop = topPillStack.topAnchor.constraint(equalTo: closeControl.bottomAnchor, constant: GlassDesign.small)
         preferredTop.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            topPillStack.topAnchor.constraint(greaterThanOrEqualTo: closeButton.bottomAnchor, constant: GlassDesign.small),
+            topPillStack.topAnchor.constraint(greaterThanOrEqualTo: closeControl.bottomAnchor, constant: GlassDesign.small),
             topPillStack.topAnchor.constraint(greaterThanOrEqualTo: statusStack.bottomAnchor, constant: GlassDesign.small),
             preferredTop,
             topPillStack.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: GlassDesign.inset),
@@ -385,18 +383,14 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
 
     private func setupDock() {
         // 悬浮球先入层级，dock 以它为锚点。
-        fab.setImage(UIImage(systemName: "slider.horizontal.3")?.withRenderingMode(.alwaysTemplate),
-                     for: .normal)
-        fab.rd_style(.primary, radius: GlassDesign.Focus.menuSize / 2)
-        fab.addTarget(self, action: #selector(toggleDock), for: .touchUpInside)
-        fab.accessibilityLabel = "骑行控制"
-        view.addSubview(fab)
-        fab.translatesAutoresizingMaskIntoConstraints = false
+        menuControl.button.addTarget(self, action: #selector(toggleDock), for: .touchUpInside)
+        view.addSubview(menuControl)
+        menuControl.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            fab.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -GlassDesign.inset),
-            fab.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
-            fab.widthAnchor.constraint(equalToConstant: GlassDesign.Focus.menuSize),
-            fab.heightAnchor.constraint(equalToConstant: GlassDesign.Focus.menuSize)
+            menuControl.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -GlassDesign.inset),
+            menuControl.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
+            menuControl.widthAnchor.constraint(equalToConstant: GlassDesign.Focus.menuSize),
+            menuControl.heightAnchor.constraint(equalToConstant: GlassDesign.Focus.menuSize)
         ])
 
         let timerBox = UIView.rd_card(radius: GlassDesign.controlRadius, role: .live)
@@ -449,7 +443,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             dockViewport.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -GlassDesign.inset),
             dockViewport.leadingAnchor.constraint(greaterThanOrEqualTo: safe.leadingAnchor, constant: GlassDesign.inset),
             dockViewport.topAnchor.constraint(greaterThanOrEqualTo: safe.topAnchor, constant: GlassDesign.small),
-            dockViewport.bottomAnchor.constraint(equalTo: fab.topAnchor, constant: -GlassDesign.gap),
+            dockViewport.bottomAnchor.constraint(equalTo: menuControl.topAnchor, constant: -GlassDesign.gap),
             dockViewport.heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget),
             width, preferredHeight, leaveReadouts,
             dock.topAnchor.constraint(equalTo: content.topAnchor),
@@ -551,7 +545,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         pauseButton.setTitle(paused ? "继续记录" : "暂停记录", for: .normal)
         pauseButton.setImage(UIImage(systemName: paused ? "play.fill" : "pause.fill"),
                              for: .normal)
-        fab.rd_applyCardStyle(radius: GlassDesign.Focus.menuSize / 2, role: paused ? .focusInset : .action)
+        menuControl.rd_applyCardStyle(radius: GlassDesign.Focus.menuSize / 2, role: paused ? .focusInset : .action)
     }
 
     /// 文案随当前显示层变化；连接状态变化时也刷新（图标染色）。
@@ -561,9 +555,9 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         layerDockButton.setTitle(title, for: .normal)
         layerDockButton.setImage(UIImage(systemName: icon)?.withRenderingMode(.alwaysTemplate),
                                  for: .normal)
-        mapSwitchButton.setImage(UIImage(systemName: icon)?.withRenderingMode(.alwaysTemplate),
-                                 for: .normal)
-        mapSwitchButton.tintColor = CarPlayService.shared.isConnected ? Theme.color(GlassDesign.Focus.palette.speed) : .white
+        let foreground = CarPlayService.shared.isConnected ? Theme.color(GlassDesign.Focus.palette.speed) : .white
+        mapSwitchControl.setSymbol(icon, foreground: foreground)
+        mapSwitchControl.button.accessibilityLabel = title
     }
 
     // MARK: - 实时轨迹

@@ -20,9 +20,13 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate, UIGes
     // MARK: - 顶部栏（系统导航条由调用方隐藏，这里自定义返回/标题/分享）
 
     private let headerView = UIView()
-    private let backButton = UIButton(type: .system)
+    private let backControl = RDSymbolControl(symbol: "chevron.left", label: "返回", role: .chrome,
+                                              radius: GlassDesign.minimumTarget / 2,
+                                              foreground: Theme.dynamicColor(\.text))
     private let titleLabel = UIView.rd_label("骑行详情", size: GlassDesign.sectionTitle, weight: .semibold, lines: 0)
-    private let shareButton = UIButton(type: .system)
+    private let shareControl = RDSymbolControl(symbol: "square.and.arrow.up", label: "分享骑行", role: .chrome,
+                                               radius: GlassDesign.minimumTarget / 2,
+                                               foreground: Theme.dynamicColor(\.text))
     private lazy var backSwipe: UIScreenEdgePanGestureRecognizer = {
         let pan = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleBackSwipe(_:)))
         pan.edges = .left
@@ -171,8 +175,6 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate, UIGes
             headerView.heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget + 2 * GlassDesign.tight)
         ])
 
-        let backControl = headerControl(backButton, symbol: "chevron.left", label: "返回")
-        let shareControl = headerControl(shareButton, symbol: "square.and.arrow.up", label: "分享骑行")
         [backControl, shareControl].forEach {
             headerView.addSubview($0)
             $0.translatesAutoresizingMaskIntoConstraints = false
@@ -199,22 +201,6 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate, UIGes
             titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: backControl.trailingAnchor, constant: 8),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: shareControl.leadingAnchor, constant: -8)
         ])
-    }
-
-    private func headerControl(_ button: UIButton, symbol: String, label: String) -> UIView {
-        // Keep glass behind, not inside, UIKit's control-managed image hierarchy.
-        let backing = UIView.rd_card(radius: GlassDesign.minimumTarget / 2, role: .chrome)
-        var config = UIButton.Configuration.plain()
-        config.image = UIImage(systemName: symbol)?.withRenderingMode(.alwaysTemplate)
-        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
-            pointSize: GlassDesign.sectionTitle, weight: .semibold)
-        config.baseForegroundColor = Theme.dynamicColor(\.text)
-        config.contentInsets = .zero
-        config.cornerStyle = .capsule
-        button.configuration = config
-        button.accessibilityLabel = label
-        backing.rd_fill(with: button)
-        return backing
     }
 
     private func setupScroll() {
@@ -620,8 +606,8 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate, UIGes
     }
 
     private func setupInteractions() {
-        backButton.addTarget(self, action: #selector(closeDetail), for: .touchUpInside)
-        shareButton.addTarget(self, action: #selector(shareData(_:)), for: .touchUpInside)
+        backControl.button.addTarget(self, action: #selector(closeDetail), for: .touchUpInside)
+        shareControl.button.addTarget(self, action: #selector(shareData(_:)), for: .touchUpInside)
         backToListButton.addTarget(self, action: #selector(closeDetail), for: .touchUpInside)
         shareDataButton.addTarget(self, action: #selector(shareData(_:)), for: .touchUpInside)
         deleteRecordButton.addTarget(self, action: #selector(deleteRecord), for: .touchUpInside)

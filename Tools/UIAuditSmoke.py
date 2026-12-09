@@ -58,7 +58,7 @@ class UIAuditSmoke(unittest.TestCase):
             "ViewControllers/RideDetailViewController.swift": ["mapButtons.rd_applyCardStyle", "timelineButton.rd_style", "navigateButton.rd_style"],
             "Services/CarPlayCore/SettingsUI.swift": ["GlassListStyle.style", "SettingsValueStack", "indicator.rd_applyCardStyle"],
             "ViewControllers/MineViewController.swift": ["profileCard = UIView.rd_card()", "appNameLabel.rd_useFont"],
-            "ViewControllers/RideHUDViewController.swift": ["closeButton.rd_style(.focusIcon", "mapModeButton.rd_style(.focusSecondary", "toastSurface = UIView.rd_card", "dockViewport.frameLayoutGuide"],
+            "ViewControllers/RideHUDViewController.swift": ["mapModeButton.rd_style(.focusSecondary", "toastSurface = UIView.rd_card", "dockViewport.frameLayoutGuide"],
             "Views/LeanCalibrationView.swift": ["role: .focusCard", "isSelected ? .focusSelection : .focusInset", "actionButton.rd_style(.primary", "scroll.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor)"],
             "Views/RideTabDock.swift": ["rd_applyCardStyle", "caption.rd_useFont", "caption.numberOfLines = 2"],
         }
@@ -67,17 +67,42 @@ class UIAuditSmoke(unittest.TestCase):
             for fragment in fragments:
                 self.assertIn(fragment, source, path)
 
-    def test_detail_header_keeps_symbols_above_glass_and_original_actions(self):
+    def test_symbol_controls_keep_native_buttons_in_front_of_the_material(self):
+        helpers = read("RideDeck/Views/UIKitHelpers.swift")
+        symbol_control = helpers.split("final class RDSymbolControl: UIView", 1)[1].split("final class RDAdaptiveGrid", 1)[0]
+        self.assertIn("let button = UIButton(type: .system)", symbol_control)
+        self.assertLess(symbol_control.index("rd_applyCardStyle(radius: radius, role: role)"),
+                        symbol_control.index("rd_fill(with: button)"))
+        self.assertNotIn("button.rd_applyCardStyle", symbol_control)
+        self.assertNotIn("button.rd_style", symbol_control)
+        self.assertIn("UIButton.Configuration.plain()", symbol_control)
+        self.assertIn("config.image = UIImage(systemName: symbol)", symbol_control)
+        self.assertIn("config.baseForegroundColor = foreground", symbol_control)
+        self.assertIn("button.configuration = config", symbol_control)
+
+    def test_detail_header_reuses_symbol_controls_and_original_actions(self):
         detail = read("RideDeck/ViewControllers/RideDetailViewController.swift")
-        header = detail.split("private func setupHeader()", 1)[1].split("private func setupScroll()", 1)[0]
-        for button, symbol in (("backButton", "chevron.left"), ("shareButton", "square.and.arrow.up")):
-            self.assertIn(f'headerControl({button}, symbol: "{symbol}"', header)
-            self.assertNotIn(f"{button}.rd_applyCardStyle", detail)
-        self.assertIn("UIButton.Configuration.plain()", header)
-        self.assertIn("button.configuration = config", header)
-        self.assertIn("backing.rd_fill(with: button)", header)
-        self.assertIn("shareButton.addTarget(self, action: #selector(shareData(_:))", detail)
+        for control, symbol, action in (("backControl", "chevron.left", "closeDetail"),
+                                        ("shareControl", "square.and.arrow.up", "shareData(_:)")):
+            with self.subTest(control=control):
+                self.assertIn(f'{control} = RDSymbolControl(symbol: "{symbol}"', detail)
+                self.assertIn(f"{control}.button.addTarget(self, action: #selector({action})", detail)
         self.assertIn("RideSharing.present(alert, from: self, anchor: sender)", detail)
+
+    def test_focus_hud_symbol_controls_keep_their_slots_and_actions(self):
+        hud = read("RideDeck/ViewControllers/RideHUDViewController.swift")
+        controls = (("closeControl", "chevron.backward", "confirmExit"),
+                    ("mapSwitchControl", "airplayvideo", "toggleLayer"),
+                    ("menuControl", "slider.horizontal.3", "toggleDock"))
+        for control, symbol, action in controls:
+            with self.subTest(control=control):
+                self.assertIn(f'{control} = RDSymbolControl(symbol: "{symbol}"', hud)
+                self.assertIn(f"{control}.button.addTarget(self, action: #selector({action})", hud)
+        self.assertIn("topPillStack.setItems([speedPill, leanPill, gPill, mapSwitchControl]", hud)
+        self.assertIn('let icon = isShowingCarPlay ? "map" : "airplayvideo"', hud)
+        self.assertIn("mapSwitchControl.setSymbol(icon, foreground: foreground)", hud)
+        self.assertIn("menuControl.rd_applyCardStyle(radius: GlassDesign.Focus.menuSize / 2, role: paused ? .focusInset : .action)", hud)
+        self.assertIn("dockViewport.bottomAnchor.constraint(equalTo: menuControl.topAnchor", hud)
 
     def test_detail_edge_swipe_reuses_close_and_leaves_other_gestures_intact(self):
         detail = read("RideDeck/ViewControllers/RideDetailViewController.swift")

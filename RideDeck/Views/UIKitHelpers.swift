@@ -141,6 +141,37 @@ extension UIButton {
     }
 }
 
+/// Hosts a native symbol button in front of (not inside) its decorative material backing.
+final class RDSymbolControl: UIView {
+    let button = UIButton(type: .system)
+    private let pointSize: CGFloat
+
+    init(symbol: String, label: String, role: GlassSurfaceRole, radius: CGFloat,
+         foreground: UIColor, pointSize: CGFloat = GlassDesign.sectionTitle) {
+        self.pointSize = pointSize
+        super.init(frame: .zero)
+        rd_applyCardStyle(radius: radius, role: role)
+        setSymbol(symbol, foreground: foreground)
+        button.accessibilityLabel = label
+        rd_fill(with: button)
+        let minimum = heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget)
+        minimum.priority = UILayoutPriority(999)
+        minimum.isActive = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func setSymbol(_ symbol: String, foreground: UIColor) {
+        var config = UIButton.Configuration.plain()
+        config.image = UIImage(systemName: symbol)?.withRenderingMode(.alwaysTemplate)
+        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+        config.baseForegroundColor = foreground
+        config.contentInsets = .zero
+        config.cornerStyle = .capsule
+        button.configuration = config
+    }
+}
+
 /// Keeps the same item instances/callbacks when a readout grid reflows.
 final class RDAdaptiveGrid: UIStackView {
     private var items: [UIView] = []
