@@ -34,23 +34,7 @@ struct GlassDesignSmoke {
         precondition(dock.tabGlyphSize == 22 && dock.rideGlyphSize == 20 && GlassDesign.tabLabel == 11)
         precondition(dock.cornerRadius(for: CGSize(width: 357, height: 74)) == 37)
         precondition(dock.cornerRadius(for: CGSize(width: dock.rideDiameter, height: dock.rideDiameter)) == 25)
-        // Compact, regular, large text, and landscape. The four selectable slots use the same geometry.
-        for size in [CGSize(width: 284, height: 72), CGSize(width: 357, height: 72),
-                     CGSize(width: 284, height: 110), CGSize(width: 738, height: 78)] {
-            let padding = GlassDesign.tight
-            let slotWidth = (size.width - 2 * padding) / 5
-            let slotHeight = size.height - 2 * padding
-            for index in [0, 1, 3, 4] {
-                let slot = CGRect(x: padding + CGFloat(index) * slotWidth, y: padding,
-                                  width: slotWidth, height: slotHeight)
-                let highlight = dock.selectionFrame(in: slot)
-                precondition(slot.contains(highlight))
-                precondition((0.85...0.90).contains(highlight.width / slot.width))
-                precondition(abs(highlight.height / slotHeight - 0.75) < 0.001)
-                precondition(abs(highlight.midX - slot.midX) < 0.001 && abs(highlight.midY - slot.midY) < 0.001)
-                precondition(dock.cornerRadius(for: highlight.size) == min(highlight.width, highlight.height) / 2)
-            }
-        }
+        checkSelectionLayout()
         for (screenBottom, safeBottom, height) in [(844.0, 34.0, 74.0), (375, 21, 92), (667, 0, 72)] {
             let bottom = CGFloat(screenBottom), safe = CGFloat(safeBottom), measuredHeight = CGFloat(height)
             let top = bottom - safe - dock.bottomGap - measuredHeight
@@ -73,7 +57,7 @@ struct GlassDesignSmoke {
             let solidSelection = dock.selectionFill(dark: dark, solid: true)
             precondition(solidSelection.rgb == p.selection && solidSelection.alpha == 1)
             let translucentSelection = dock.selectionFill(dark: dark, solid: false)
-            precondition((0.15...0.40).contains(translucentSelection.alpha))
+            precondition(translucentSelection.alpha >= 0.15 && translucentSelection.alpha <= 0.40)
             for background in [p.surface, p.canvas, p.insetSurface] {
                 let mixed = composite(translucentSelection.rgb, over: background, alpha: translucentSelection.alpha)
                 precondition(contrast(p.lean, mixed) >= 4.5)
@@ -91,12 +75,45 @@ struct GlassDesignSmoke {
         print("RideDeck UI material, palette contrast, adaptive grid, dock highlight and bottom-safe-area regression passed")
     }
 
-    private static func composite(_ foreground: UInt32, over background: UInt32, alpha: CGFloat) -> UInt32 {
-        [16, 8, 0].reduce(UInt32(0)) { result, shift in
-            let front = CGFloat((foreground >> shift) & 255)
-            let back = CGFloat((background >> shift) & 255)
-            return result | (UInt32((front * alpha + back * (1 - alpha)).rounded()) << shift)
+    private static func checkSelectionLayout() {
+        // Compact, regular, large text, and landscape. All four selectable slots use the same geometry.
+        let sizes = [CGSize(width: 284, height: 72), CGSize(width: 357, height: 72),
+                     CGSize(width: 284, height: 110), CGSize(width: 738, height: 78)]
+        let dock = GlassDesign.FloatingDock.self
+        let padding = GlassDesign.tight
+        let totalPadding: CGFloat = 2 * padding
+        let widthRange: ClosedRange<CGFloat> = 0.85...0.90
+        for size in sizes {
+            let slotWidth: CGFloat = (size.width - totalPadding) / 5
+            let slotHeight: CGFloat = size.height - totalPadding
+            for index in [0, 1, 3, 4] {
+                let x: CGFloat = padding + CGFloat(index) * slotWidth
+                let slot = CGRect(x: x, y: padding, width: slotWidth, height: slotHeight)
+                let highlight = dock.selectionFrame(in: slot)
+                let widthRatio: CGFloat = highlight.width / slotWidth
+                let heightRatio: CGFloat = highlight.height / slotHeight
+                precondition(slot.contains(highlight))
+                precondition(widthRange.contains(widthRatio))
+                precondition(abs(heightRatio - 0.75) < 0.001)
+                precondition(abs(highlight.midX - slot.midX) < 0.001)
+                precondition(abs(highlight.midY - slot.midY) < 0.001)
+                let expectedRadius: CGFloat = min(highlight.width, highlight.height) / 2
+                precondition(dock.cornerRadius(for: highlight.size) == expectedRadius)
+            }
         }
+    }
+
+    private static func composite(_ foreground: UInt32, over background: UInt32, alpha: CGFloat) -> UInt32 {
+        let opacity = Double(alpha)
+        let backgroundWeight = 1 - opacity
+        var rgb: UInt32 = 0
+        for shift in [16, 8, 0] {
+            let front = Double((foreground >> shift) & 0xFF)
+            let back = Double((background >> shift) & 0xFF)
+            let channel = UInt32((front * opacity + back * backgroundWeight).rounded())
+            rgb |= channel << shift
+        }
+        return rgb
     }
 
     private static func contrast(_ a: UInt32, _ b: UInt32) -> Double {

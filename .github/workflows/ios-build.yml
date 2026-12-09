@@ -29,7 +29,14 @@ jobs:
 
       - name: 测试玻璃降级、色彩对比度、自适应栅格与底栏安全区
         run: |
-          xcrun swiftc RideDeck/Theme/GlassDesign.swift Tools/GlassDesignSmoke.swift -o /tmp/ridedeck-glass-smoke
+          log=$(mktemp)
+          if ! xcrun swiftc RideDeck/Theme/GlassDesign.swift Tools/GlassDesignSmoke.swift -o /tmp/ridedeck-glass-smoke 2>"$log"; then
+            cat "$log"
+            grep -m 5 'error:' "$log" | while IFS= read -r line; do
+              echo "::error::${line//%/%25}"
+            done || true
+            exit 1
+          fi
           /tmp/ridedeck-glass-smoke
 
       - name: 测试 MFi 文件选择、暂存清理和个人打包隔离

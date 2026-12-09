@@ -55,8 +55,9 @@ enum GlassDesign {
 
         /// Each slot fills the dock's inner row height. Keep the highlight centered on that slot.
         static func selectionFrame(in slot: CGRect) -> CGRect {
-            slot.insetBy(dx: slot.width * (1 - selectionWidthFraction) / 2,
-                         dy: slot.height * (1 - selectionHeightFraction) / 2)
+            let dx: CGFloat = slot.width * (1 - selectionWidthFraction) / 2
+            let dy: CGFloat = slot.height * (1 - selectionHeightFraction) / 2
+            return slot.insetBy(dx: dx, dy: dy)
         }
 
         static func selectionFill(dark: Bool, solid: Bool) -> (rgb: UInt32, alpha: CGFloat) {
