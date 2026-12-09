@@ -7,7 +7,8 @@ final class HomeViewController: UIViewController {
     // MARK: - 顶部栏
 
     private let headerView = UIView()
-    private let titleLabel = UIView.rd_label("RideDeck", size: 22, weight: .heavy)
+    private let headerStack = UIStackView()
+    private let titleLabel = UIView.rd_label("RideDeck", size: GlassDesign.pageTitle, weight: .semibold)
 
     private let blePill = UIButton(type: .custom)
     private let bleIcon = UIImageView(image: BluetoothGlyph.image)
@@ -154,6 +155,14 @@ final class HomeViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        let narrow = view.safeAreaLayoutGuide.layoutFrame.width < 350
+            || traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        let axis: NSLayoutConstraint.Axis = narrow ? .vertical : .horizontal
+        if headerStack.axis != axis {
+            headerStack.axis = axis
+            headerStack.alignment = narrow ? .leading : .center
+            headerStack.distribution = narrow ? .fill : .equalSpacing
+        }
         // 虚线边框跟随预览区实际尺寸（Auto Layout 完成后才有正确 bounds）。
         dashLayer.frame = castPreview.bounds
         dashLayer.path = UIBezierPath(roundedRect: castPreview.bounds,
@@ -174,30 +183,31 @@ final class HomeViewController: UIViewController {
     private func setupHeader() {
         view.addSubview(headerView)
         headerView.translatesAutoresizingMaskIntoConstraints = false
+        let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            headerView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            headerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            headerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            headerView.heightAnchor.constraint(equalToConstant: 68)
+            headerView.topAnchor.constraint(equalTo: safe.topAnchor),
+            headerView.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            headerView.trailingAnchor.constraint(equalTo: safe.trailingAnchor)
         ])
+        headerView.rd_applyCardStyle(radius: 0, role: .backdrop)
 
         let rightStack = UIStackView(arrangedSubviews: [blePill, wifiPill])
         rightStack.axis = .horizontal
         rightStack.alignment = .center
-        rightStack.spacing = 8
-
-        headerView.addSubview(titleLabel)
-        headerView.addSubview(rightStack)
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        rightStack.translatesAutoresizingMaskIntoConstraints = false
+        rightStack.spacing = GlassDesign.small
+        titleLabel.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: titleLabel.font)
+        titleLabel.adjustsFontForContentSizeCategory = true
+        headerStack.axis = .horizontal
+        headerStack.alignment = .center
+        headerStack.distribution = .equalSpacing
+        headerStack.spacing = GlassDesign.small
+        headerStack.addArrangedSubview(titleLabel)
+        headerStack.addArrangedSubview(rightStack)
+        headerView.rd_fill(with: headerStack, insets: UIEdgeInsets(top: GlassDesign.small, left: GlassDesign.inset,
+                                                                  bottom: GlassDesign.small, right: GlassDesign.inset))
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: 16),
-            titleLabel.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: rightStack.leadingAnchor, constant: -8),
-            rightStack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -16),
-            rightStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
-            blePill.heightAnchor.constraint(equalToConstant: 34),
-            wifiPill.heightAnchor.constraint(equalToConstant: 34)
+            blePill.heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget),
+            wifiPill.heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget)
         ])
 
         configurePill(blePill, icon: bleIcon, label: bleLabel,
@@ -234,21 +244,21 @@ final class HomeViewController: UIViewController {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: headerView.bottomAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
 
         contentStack.axis = .vertical
-        contentStack.spacing = 16
+        contentStack.spacing = GlassDesign.inset
         scrollView.addSubview(contentStack)
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 4),
-            contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 16),
-            // 底部预留 100pt，避免内容被底部 tabBar 遮挡。
-            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -100),
-            contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -32)
+            contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: GlassDesign.inset),
+            contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -GlassDesign.inset),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -GlassDesign.inset),
+            contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -2 * GlassDesign.inset)
         ])
     }
 
@@ -272,7 +282,8 @@ final class HomeViewController: UIViewController {
         switchButton.setTitle("切换车辆  ›", for: .normal)
         switchButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
         switchButton.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
-        switchButton.layer.cornerRadius = 14
+        switchButton.layer.cornerRadius = GlassDesign.controlRadius
+        switchButton.layer.cornerCurve = .continuous
         switchButton.setContentHuggingPriority(.required, for: .horizontal)
         switchButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         picker.addArrangedSubview(switchButton)
@@ -307,7 +318,7 @@ final class HomeViewController: UIViewController {
         stack.spacing = 14
         stack.setCustomSpacing(6, after: picker)
         stack.setCustomSpacing(6, after: weatherRow)
-        heroCard.rd_fill(with: stack, insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
+        heroCard.rd_fill(with: stack, insets: UIEdgeInsets(top: GlassDesign.cardInset, left: GlassDesign.cardInset, bottom: GlassDesign.cardInset, right: GlassDesign.cardInset))
         heroCard.sendSubviewToBack(heroWatermark)
     }
 
@@ -369,7 +380,7 @@ final class HomeViewController: UIViewController {
         tile.spacing = 4
         tile.isLayoutMarginsRelativeArrangement = true
         tile.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4)
-        tile.layer.cornerRadius = Theme.smallRadius
+        tile.layer.cornerRadius = GlassDesign.controlRadius
         tile.layer.cornerCurve = .continuous
         NSLayoutConstraint.activate([
             caption.widthAnchor.constraint(equalTo: tile.layoutMarginsGuide.widthAnchor),
@@ -395,7 +406,7 @@ final class HomeViewController: UIViewController {
     private func buildQuickGrid() {
         quickGrid.axis = .horizontal
         quickGrid.distribution = .fillEqually
-        quickGrid.spacing = 12
+        quickGrid.spacing = GlassDesign.gap
         let cells = [
             quickCell(iconName: "bolt.fill", value: qaSpeedLabel, unit: "km/h", caption: "速度"),
             quickCell(iconName: "gyroscope", value: qaLeanLabel, unit: "°", caption: "倾角"),
@@ -406,7 +417,7 @@ final class HomeViewController: UIViewController {
     }
 
     private func quickCell(iconName: String, value: UILabel, unit: String, caption: String) -> UIView {
-        let card = UIView.rd_card(radius: Theme.mediumRadius)
+        let card = UIView.rd_card(radius: GlassDesign.insetRadius)
         let icon = UIImageView(image: UIImage(systemName: iconName))
         icon.contentMode = .scaleAspectFit
         quickIcons.append(icon)
@@ -416,14 +427,21 @@ final class HomeViewController: UIViewController {
                                            color: Theme.shared.secondaryText)
         secondaryLabels.append(captionLabel)
 
-        let stack = UIStackView(arrangedSubviews: [icon, valueStack(value, unit: unit, unitSize: 11), captionLabel])
+        value.font = .monospacedDigitSystemFont(ofSize: GlassDesign.sectionTitle, weight: .semibold)
+        value.adjustsFontSizeToFitWidth = true
+        value.minimumScaleFactor = 0.65
+        value.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let reading = valueStack(value, unit: unit, unitSize: 11)
+        reading.arrangedSubviews.last?.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let stack = UIStackView(arrangedSubviews: [icon, reading, captionLabel])
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = 8
         card.rd_fill(with: stack, insets: UIEdgeInsets(top: 16, left: 4, bottom: 16, right: 4))
         NSLayoutConstraint.activate([
             icon.widthAnchor.constraint(equalToConstant: 24),
-            icon.heightAnchor.constraint(equalToConstant: 24)
+            icon.heightAnchor.constraint(equalToConstant: 24),
+            reading.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor)
         ])
         return card
     }
@@ -546,7 +564,7 @@ final class HomeViewController: UIViewController {
         let stack = UIStackView(arrangedSubviews: [header, recentRoute, recentHint, stats])
         stack.axis = .vertical
         stack.spacing = 16
-        recentCard.rd_fill(with: stack, insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
+        recentCard.rd_fill(with: stack, insets: UIEdgeInsets(top: GlassDesign.cardInset, left: GlassDesign.cardInset, bottom: GlassDesign.cardInset, right: GlassDesign.cardInset))
     }
 
     private func statCell(value: UILabel, unit: String, caption: String) -> UIView {
@@ -671,7 +689,7 @@ final class HomeViewController: UIViewController {
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "好", style: .default))
         alert.addAction(UIAlertAction(title: "查看日志", style: .default) { [weak self] _ in
-            let log = UINavigationController(rootViewController: LogViewController())
+            let log = GlassNavigationController(rootViewController: LogViewController())
             self?.present(log, animated: true)
         })
         present(alert, animated: true)
@@ -826,10 +844,10 @@ final class HomeViewController: UIViewController {
         let status = service.statusMessage
         castStatusLabel.text = connected ? "已连接" : running ? "等待连接" : "未连接"
         castStatusLabel.textColor = connected ? Theme.shared.green
-            : (status == "未连接" ? Theme.shared.secondaryText : Theme.shared.orange)
+            : (status == "未连接" ? Theme.shared.secondaryText : Theme.shared.lean)
         let buttonTitle = connected ? "断开 CarPlay" : running ? "停止投屏" : "一键启动"
         let buttonSymbol = connected ? "xmark.circle.fill" : running ? "stop.circle.fill" : "bolt.fill"
-        let buttonAccent = Theme.shared.background
+        let buttonAccent: UIColor = connected ? .white : Theme.shared.background
         castButton.setTitle(buttonTitle, for: .normal)
         castButton.setImage(UIImage(systemName: buttonSymbol), for: .normal)
         castButton.backgroundColor = connected ? Theme.shared.orange : Theme.shared.text
@@ -887,10 +905,10 @@ final class HomeViewController: UIViewController {
     private func applyTheme() {
         let theme = Theme.shared
         view.backgroundColor = theme.background
-        headerView.backgroundColor = theme.background
+        headerView.rd_applyCardStyle(radius: 0, role: .backdrop)
         titleLabel.textColor = theme.text
 
-        [blePill, wifiPill].forEach { $0.rd_applyCardStyle(radius: 17) }
+        [blePill, wifiPill].forEach { $0.rd_applyCardStyle(radius: GlassDesign.minimumTarget / 2, role: .inset) }
 
         heroCard.rd_applyCardStyle()
         quickGrid.arrangedSubviews.forEach { $0.rd_applyCardStyle(radius: Theme.mediumRadius) }
@@ -907,13 +925,13 @@ final class HomeViewController: UIViewController {
         weatherIcon.tintColor = theme.blue
         weatherLabel.textColor = theme.secondaryText
         weatherSourceButton.tintColor = theme.secondaryText
-        todayTiles.forEach { $0.backgroundColor = theme.background }
+        todayTiles.forEach { $0.backgroundColor = theme.inset }
         todaySpeedLabel.textColor = theme.green
-        todayLeanLabel.textColor = theme.orange
+        todayLeanLabel.textColor = theme.lean
         todayDistanceLabel.textColor = theme.text
         secondaryLabels.forEach { $0.textColor = theme.secondaryText }
 
-        let colors = [theme.green, theme.orange, theme.text, theme.blue]
+        let colors = [theme.green, theme.lean, theme.text, theme.blue]
         zip(quickValueLabels, colors).forEach { $0.0.textColor = $0.1 }
         zip(quickIcons, colors).forEach { $0.0.tintColor = $0.1 }
 
@@ -924,7 +942,7 @@ final class HomeViewController: UIViewController {
 
         recentDistanceLabel.textColor = theme.text
         recentDurationLabel.textColor = theme.text
-        recentMarkersLabel.textColor = theme.orange
+        recentMarkersLabel.textColor = theme.lean
         recentRoute.applyTheme()
         recentMoreButton.setTitleColor(theme.secondaryText, for: .normal)
 

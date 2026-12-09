@@ -64,7 +64,7 @@ final class AboutViewController: RDSettingsPageHost {
         appIconView.tintColor = Theme.shared.orange
 
         nameLabel.text = "RideDeck"
-        nameLabel.font = .systemFont(ofSize: 22, weight: .heavy)
+        nameLabel.font = .systemFont(ofSize: GlassDesign.pageTitle, weight: .semibold)
         nameLabel.textAlignment = .center
 
         versionLabel.text = Self.versionText

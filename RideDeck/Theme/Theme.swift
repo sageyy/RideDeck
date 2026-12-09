@@ -14,7 +14,7 @@ extension Notification.Name {
     static let instrumentStatusChanged = Notification.Name("RideDeckInstrumentStatusChanged")
 }
 
-/// 全局主题常量：与「主页.html」的 :root / body.dark 取值一一对应。
+/// Existing theme preference and notifications; palette values live in GlassDesign.
 final class Theme {
     static let shared = Theme()
     private let storageKey = "ridedeck.theme"
@@ -42,31 +42,34 @@ final class Theme {
 
     // MARK: 配色
 
-    var background: UIColor { isDark ? Self.color(0x000000) : Self.color(0xF7F8FA) }
-    var card: UIColor { isDark ? Self.color(0x1C1C1E) : .white }
-    var text: UIColor { isDark ? .white : Self.color(0x111111) }
-    var secondaryText: UIColor { isDark ? Self.color(0x8E8E93) : Self.color(0x888888) }
-    var lightText: UIColor { isDark ? Self.color(0x48484A) : Self.color(0xBBBBBB) }
-    var border: UIColor { isDark ? Self.color(0x2C2C2E) : Self.color(0xEEEEEE) }
-    var navBackground: UIColor { isDark ? Self.color(0x1C1C1E, alpha: 0.92) : Self.color(0xFFFFFF, alpha: 0.92) }
-    var offStatus: UIColor { isDark ? Self.color(0x48484A) : Self.color(0xC7C7CC) }
-    var green: UIColor { Self.color(0x00D06C) }
-    var orange: UIColor { Self.color(0xFF5A00) }
-    var blue: UIColor { Self.color(0x007AFF) }
-    var chartBlue: UIColor { Self.color(0x3B9AFF) }
-    var destructive: UIColor { Self.color(0xFF6B6B) }
+    private var palette: GlassDesign.Palette { GlassDesign.palette(dark: isDark) }
 
-    var cardShadow: (color: UIColor, opacity: Float, radius: CGFloat, offset: CGSize) {
-        (isDark ? .black : .black, isDark ? 0.5 : 0.04, 20, CGSize(width: 0, height: 4))
+    var background: UIColor { Self.color(palette.canvas) }
+    var card: UIColor { Self.color(palette.surface) }
+    var inset: UIColor { Self.color(palette.insetSurface) }
+    var text: UIColor { Self.color(palette.text) }
+    var secondaryText: UIColor { Self.color(palette.secondary) }
+    var lightText: UIColor { Self.color(palette.muted) }
+    var border: UIColor { Self.color(palette.separator) }
+    var offStatus: UIColor { isDark ? Self.color(0x69798A) : Self.color(0x99A6B5) }
+    var green: UIColor { Self.color(palette.speed) }
+    var orange: UIColor { Self.color(GlassDesign.action) }
+    var lean: UIColor { Self.color(palette.lean) }
+    var blue: UIColor { Self.color(palette.altitude) }
+    var chartBlue: UIColor { blue }
+    var destructive: UIColor { Self.color(palette.destructive) }
+
+    static let largeRadius = GlassDesign.cardRadius
+    static let mediumRadius = GlassDesign.insetRadius
+    static let smallRadius = GlassDesign.controlRadius
+
+    static func dynamicColor(_ keyPath: KeyPath<GlassDesign.Palette, UInt32>) -> UIColor {
+        UIColor { traits in
+            color(GlassDesign.palette(dark: traits.userInterfaceStyle == .dark)[keyPath: keyPath])
+        }
     }
 
-    // MARK: 圆角
-
-    static let largeRadius: CGFloat = 24
-    static let mediumRadius: CGFloat = 16
-    static let smallRadius: CGFloat = 12
-
-    private static func color(_ rgb: UInt32, alpha: CGFloat = 1) -> UIColor {
+    static func color(_ rgb: UInt32, alpha: CGFloat = 1) -> UIColor {
         UIColor(red: CGFloat((rgb >> 16) & 0xFF) / 255,
                 green: CGFloat((rgb >> 8) & 0xFF) / 255,
                 blue: CGFloat(rgb & 0xFF) / 255,

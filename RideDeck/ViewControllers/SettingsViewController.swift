@@ -58,17 +58,7 @@ class RDSettingsPageHost: UIViewController {
     func applyTheme() {
         let theme = Theme.shared
         view.backgroundColor = theme.background
-        settingsPage.view.backgroundColor = theme.background
-        settingsPage.tableView.separatorColor = theme.border
-
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithDefaultBackground()
-        appearance.backgroundColor = theme.navBackground
-        appearance.titleTextAttributes = [.foregroundColor: theme.text]
-        appearance.largeTitleTextAttributes = [.foregroundColor: theme.text]
-        navigationController?.navigationBar.standardAppearance = appearance
-        navigationController?.navigationBar.scrollEdgeAppearance = appearance
-        navigationController?.navigationBar.tintColor = theme.text
+        GlassListStyle.install(on: settingsPage.tableView)
     }
 
     func reloadPage() { settingsPage.reload() }
@@ -82,7 +72,7 @@ class RDSettingsPageHost: UIViewController {
 
 /// 设置 Tab：沿用 CarWithin 分组/行样式，剔除全部「支持/赞助/反馈」入口。
 /// MainTabBarController 已用 UINavigationController 包装本页；如需单独展示，可用
-/// `UINavigationController(rootViewController: SettingsViewController())`。
+/// `GlassNavigationController(rootViewController: SettingsViewController())`。
 final class SettingsViewController: RDSettingsPageHost {
 
     private let themeSwitch = UISwitch()
@@ -592,7 +582,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     private func openSkin(_ skin: DashboardSkin, editing: Bool) {
         let page = RDDashboardSkinViewController(skin: skin, settings: store, editing: editing)
         if let navigationController { navigationController.pushViewController(page, animated: true) }
-        else { present(UINavigationController(rootViewController: page), animated: true) }
+        else { present(GlassNavigationController(rootViewController: page), animated: true) }
     }
 
     /// 布局编辑随时可进入，行驶中也可拖动和缩放（可用「锁定布局」避免误触）。
@@ -601,7 +591,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         if let navigationController {
             navigationController.pushViewController(editor, animated: true)
         } else {
-            present(UINavigationController(rootViewController: editor), animated: true)
+            present(GlassNavigationController(rootViewController: editor), animated: true)
         }
     }
     @objc private func statusChanged() { refreshPageDetails() }

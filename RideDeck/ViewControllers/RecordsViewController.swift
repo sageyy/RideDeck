@@ -5,7 +5,7 @@ import UIKit
 final class RecordsViewController: UIViewController {
 
     private let headerView = UIView()
-    private let titleLabel = UIView.rd_label("骑行记录", size: 22, weight: .heavy)
+    private let titleLabel = UIView.rd_label("骑行记录", size: GlassDesign.pageTitle, weight: .semibold)
     private let manageButton = UIButton(type: .system)
     private let selectAllButton = UIButton(type: .system)
     private let deleteButton = UIButton(type: .system)
@@ -26,6 +26,7 @@ final class RecordsViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        view.rd_applyCardStyle(radius: 0, role: .backdrop)
         setupHeader()
         setupScroll()
         buildEmptyState()
@@ -48,9 +49,9 @@ final class RecordsViewController: UIViewController {
         headerView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             headerView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            headerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            headerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            headerView.heightAnchor.constraint(equalToConstant: 68)
+            headerView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            headerView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            headerView.heightAnchor.constraint(equalToConstant: 60)
         ])
         headerView.addSubview(titleLabel)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -63,7 +64,9 @@ final class RecordsViewController: UIViewController {
         selectAllButton.setTitle("全选", for: .normal)
         deleteButton.setTitle("删除", for: .normal)
         [manageButton, selectAllButton, deleteButton].forEach {
-            $0.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+            $0.titleLabel?.font = .systemFont(ofSize: GlassDesign.body, weight: .semibold)
+            $0.heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget).isActive = true
+            $0.widthAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget).isActive = true
             $0.addTarget(self, action: #selector(headerButtonTapped(_:)), for: .touchUpInside)
         }
         selectAllButton.isHidden = true
@@ -71,7 +74,7 @@ final class RecordsViewController: UIViewController {
 
         let actions = UIStackView(arrangedSubviews: [selectAllButton, deleteButton, manageButton])
         actions.axis = .horizontal
-        actions.spacing = 14
+        actions.spacing = GlassDesign.tight
         actions.alignment = .center
         headerView.addSubview(actions)
         actions.translatesAutoresizingMaskIntoConstraints = false
@@ -87,20 +90,21 @@ final class RecordsViewController: UIViewController {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: headerView.bottomAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
 
         contentStack.axis = .vertical
-        contentStack.spacing = 16
+        contentStack.spacing = GlassDesign.gap
         scrollView.addSubview(contentStack)
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 4),
-            contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 16),
-            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -100),
-            contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -32)
+            contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: GlassDesign.inset),
+            contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -GlassDesign.inset),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -GlassDesign.inset),
+            contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -2 * GlassDesign.inset)
         ])
     }
 
@@ -160,9 +164,9 @@ final class RecordsViewController: UIViewController {
     }
 
     private func recordCard(_ record: RideRecord) -> UIView {
-        let card = UIView.rd_card()
+        let card = UIView.rd_card(role: .row)
 
-        let dateLabel = UIView.rd_label(record.formattedDate, size: 15, weight: .bold)
+        let dateLabel = UIView.rd_label(record.formattedDate, size: GlassDesign.body, weight: .semibold)
         let trailingView: UIView
         if isManaging {
             let selected = selectedIDs.contains(record.id)
@@ -198,8 +202,9 @@ final class RecordsViewController: UIViewController {
 
         let stack = UIStackView(arrangedSubviews: [header, grid])
         stack.axis = .vertical
-        stack.spacing = 16
-        card.rd_fill(with: stack, insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
+        stack.spacing = GlassDesign.gap
+        card.rd_fill(with: stack, insets: UIEdgeInsets(top: GlassDesign.inset, left: GlassDesign.cardInset,
+                                                      bottom: GlassDesign.inset, right: GlassDesign.cardInset))
 
         card.accessibilityIdentifier = record.id.uuidString
         card.isUserInteractionEnabled = true
@@ -208,8 +213,11 @@ final class RecordsViewController: UIViewController {
     }
 
     private func metric(value: String, unit: String, caption: String, orange: Bool) -> UIView {
-        let valueLabel = UIView.rd_label(value, size: 20, weight: .heavy,
-                                        color: orange ? Theme.shared.orange : Theme.shared.text)
+        let valueLabel = UIView.rd_label(value, size: GlassDesign.readout, weight: .semibold,
+                                        color: orange ? Theme.shared.lean : Theme.shared.text)
+        valueLabel.font = .monospacedDigitSystemFont(ofSize: GlassDesign.readout, weight: .semibold)
+        valueLabel.adjustsFontSizeToFitWidth = true
+        valueLabel.minimumScaleFactor = 0.75
         let valueStack = UIStackView(arrangedSubviews: [
             valueLabel,
             UIView.rd_label(unit, size: 12, weight: .medium, color: Theme.shared.secondaryText)
@@ -218,7 +226,7 @@ final class RecordsViewController: UIViewController {
         valueStack.alignment = .firstBaseline
         valueStack.spacing = 2
 
-        let captionLabel = UIView.rd_label(caption, size: 12, color: Theme.shared.secondaryText)
+        let captionLabel = UIView.rd_label(caption, size: GlassDesign.caption, color: Theme.shared.secondaryText)
         let cell = UIStackView(arrangedSubviews: [valueStack, captionLabel])
         cell.axis = .vertical
         cell.alignment = .leading
@@ -316,8 +324,5 @@ final class RecordsViewController: UIViewController {
         emptyIcon.tintColor = theme.secondaryText
         emptyTitle.textColor = theme.text
         emptyHint.textColor = theme.secondaryText
-        contentStack.arrangedSubviews
-            .filter { $0 !== emptyView }
-            .forEach { $0.rd_applyCardStyle() }
     }
 }

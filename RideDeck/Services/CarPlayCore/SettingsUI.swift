@@ -222,6 +222,7 @@ final class SettingsPageController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        GlassListStyle.install(on: tableView)
         tableView.keyboardDismissMode = .interactive
         navigationItem.largeTitleDisplayMode = .never
         NotificationCenter.default.addObserver(self, selector: #selector(statusChanged(_:)), name: StatusLabel.didChange, object: nil)
@@ -289,6 +290,7 @@ final class SettingsPageController: UITableViewController {
         // Controls are shared objects owned by the main screen, so cells are never reused.
         let row = sections[indexPath.section].rows[indexPath.row]
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        GlassListStyle.style(cell, row: indexPath.row, count: sections[indexPath.section].rows.count)
         cell.selectionStyle = .none
         if case .view(let custom) = row.kind {
             custom.removeFromSuperview()
@@ -302,9 +304,10 @@ final class SettingsPageController: UITableViewController {
             let subtitle = row.subtitle?()
             var content = subtitle == nil ? UIListContentConfiguration.valueCell() : UIListContentConfiguration.subtitleCell()
             content.text = row.title
+            content.textProperties.color = Theme.dynamicColor(\.text)
+            content.secondaryTextProperties.color = Theme.dynamicColor(\.secondary)
             content.secondaryText = subtitle ?? row.detail?()
             if subtitle != nil {
-                content.secondaryTextProperties.color = .secondaryLabel
                 content.secondaryTextProperties.numberOfLines = 0
             }
             if let icon = row.icon { content.image = SettingsIcon.image(icon.symbol, icon.color) }
@@ -383,12 +386,12 @@ final class SettingsSegmentedControl: UIControl {
 
     init(items: [String]) {
         super.init(frame: .zero)
-        container.backgroundColor = .tertiarySystemFill
+        container.backgroundColor = Theme.dynamicColor(\.insetSurface)
         container.isUserInteractionEnabled = false
         addSubview(container)
 
-        indicator.backgroundColor = .systemBackground
-        indicator.layer.cornerRadius = 10
+        indicator.backgroundColor = Theme.dynamicColor(\.surface)
+        indicator.layer.cornerCurve = .continuous
         indicator.layer.shadowColor = UIColor.black.cgColor
         indicator.layer.shadowOpacity = 0.10
         indicator.layer.shadowRadius = 4
@@ -413,7 +416,8 @@ final class SettingsSegmentedControl: UIControl {
     override func layoutSubviews() {
         super.layoutSubviews()
         container.frame = bounds
-        container.layer.cornerRadius = 12
+        container.layer.cornerRadius = GlassDesign.controlRadius
+        container.layer.cornerCurve = .continuous
         let width = bounds.width / CGFloat(max(1, buttons.count))
         for (index, button) in buttons.enumerated() {
             button.frame = CGRect(x: width * CGFloat(index), y: 0, width: width, height: bounds.height)
@@ -434,10 +438,10 @@ final class SettingsSegmentedControl: UIControl {
     private func updateSelection(animated: Bool) {
         for (index, button) in buttons.enumerated() {
             let selected = index == selectedSegmentIndex
-            button.setTitleColor(selected ? .label : .secondaryLabel, for: .normal)
-            button.titleLabel?.font = .systemFont(ofSize: 15, weight: selected ? .semibold : .regular)
+            button.setTitleColor(Theme.dynamicColor(selected ? \.text : \.secondary), for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: GlassDesign.body, weight: selected ? .semibold : .regular)
         }
-        guard animated, selectedFrame.width > 1 else { indicator.frame = selectedFrame; return }
+        guard animated, !UIAccessibility.isReduceMotionEnabled, selectedFrame.width > 1 else { indicator.frame = selectedFrame; return }
         isAnimatingSelection = true
         UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
             self.indicator.frame = self.selectedFrame
@@ -491,8 +495,9 @@ final class DashboardSkinTile: UIView {
          onEdit: @escaping () -> Void) {
         self.skin = skin
         super.init(frame: .zero)
-        backgroundColor = .secondarySystemGroupedBackground
-        layer.cornerRadius = 12
+        backgroundColor = Theme.dynamicColor(\.insetSurface)
+        layer.cornerRadius = GlassDesign.controlRadius
+        layer.cornerCurve = .continuous
         layer.masksToBounds = true
         layer.borderColor = UIColor.systemTeal.cgColor
         imageView.contentMode = .scaleAspectFit

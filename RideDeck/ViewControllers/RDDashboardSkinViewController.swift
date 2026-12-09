@@ -19,7 +19,8 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
         super.init(title: "\(skin.title) · \(editing ? CWL("设置") : CWL("预览"))")
         preview.contentMode = .scaleAspectFit
         preview.backgroundColor = .black
-        preview.layer.cornerRadius = 12
+        preview.layer.cornerRadius = GlassDesign.controlRadius
+        preview.layer.cornerCurve = .continuous
         preview.clipsToBounds = true
         updatePreviewAspect(skin.supportsMapWindow ? 0.48 : 9.0 / 16)
         preview.isAccessibilityElement = true

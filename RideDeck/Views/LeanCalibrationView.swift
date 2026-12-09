@@ -12,14 +12,13 @@ final class LeanCalibrationView: UIView {
     var onConfirmUpright: (() -> Void)?
     var onStartRide: (() -> Void)?
 
-    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
     private let card = UIView()
     private let content = UIStackView()
     private let mountGrid = UIStackView()
     private var mountTiles: [LeanMountTile] = []
     private var selectedPreset: LeanMountPreset?
     private let titleLabel = UIView.rd_label("校准倾角", size: 22, weight: .heavy, color: .white)
-    private let hintLabel = UIView.rd_label("", size: 17, weight: .bold, color: Theme.shared.orange)
+    private let hintLabel = UIView.rd_label("", size: 17, weight: .bold, color: Theme.color(GlassDesign.palette(dark: true).lean))
     private let detailLabel = UIView.rd_label("", size: 12, weight: .regular,
                                               color: UIColor.white.withAlphaComponent(0.6))
 
@@ -45,28 +44,36 @@ final class LeanCalibrationView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        refreshMaterial()
         isUserInteractionEnabled = true
         setup()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    private func setup() {
-        blur.isUserInteractionEnabled = false
-        addSubview(blur)
-        blur.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            blur.leadingAnchor.constraint(equalTo: leadingAnchor),
-            blur.trailingAnchor.constraint(equalTo: trailingAnchor),
-            blur.topAnchor.constraint(equalTo: topAnchor),
-            blur.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        NotificationCenter.default.removeObserver(self)
+        guard window != nil else { stopAnimations(); return }
+        for name in [UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+                     UIAccessibility.reduceMotionStatusDidChangeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(refreshMaterial), name: name, object: nil)
+        }
+        refreshMaterial()
+    }
 
-        card.backgroundColor = UIColor(white: 0.09, alpha: 0.96)
-        card.layer.cornerRadius = 26
-        card.layer.borderWidth = 1.0 / UIScreen.main.scale
-        card.layer.borderColor = UIColor.white.withAlphaComponent(0.1).cgColor
+    @objc private func refreshMaterial() {
+        let reduced = UIAccessibility.isReduceTransparencyEnabled || UIAccessibility.isReduceMotionEnabled
+        backgroundColor = reduced ? Theme.color(GlassDesign.palette(dark: true).canvas)
+                                  : UIColor.black.withAlphaComponent(0.55)
+        if UIAccessibility.isReduceMotionEnabled {
+            phone.layer.removeAllAnimations()
+            arrow.layer.removeAllAnimations()
+        }
+    }
+
+    private func setup() {
+        card.rd_applyCardStyle(radius: GlassDesign.cardRadius, role: .live)
         let scroll = UIScrollView()
         scroll.alwaysBounceVertical = false
         scroll.contentInsetAdjustmentBehavior = .never
@@ -215,7 +222,7 @@ final class LeanCalibrationView: UIView {
         skipButton.addTarget(self, action: #selector(skipTapped), for: .touchUpInside)
 
         actionButton.setTitle("确认直立", for: .normal)
-        actionButton.setTitleColor(Theme.shared.orange, for: .normal)
+        actionButton.setTitleColor(Theme.color(GlassDesign.palette(dark: true).lean), for: .normal)
         actionButton.setTitleColor(UIColor.white.withAlphaComponent(0.30), for: .disabled)
         actionButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
         actionButton.addTarget(self, action: #selector(actionTapped), for: .touchUpInside)
@@ -385,6 +392,10 @@ final class LeanCalibrationView: UIView {
         phone.image = UIImage(systemName: "iphone")
         phone.tintColor = .white
         phone.transform = .identity
+        if UIAccessibility.isReduceMotionEnabled {
+            phone.transform = CGAffineTransform(rotationAngle: direction * 22 * .pi / 180)
+            return
+        }
         // 直立阶段轻微上下浮动，倾斜阶段左右摆动，形成持续可见的提示。
         UIView.animate(withDuration: 0.85, delay: 0.1,
                        options: [.repeat, .autoreverse, .curveEaseInOut, .allowUserInteraction],
@@ -410,6 +421,7 @@ final class LeanCalibrationView: UIView {
         arrow.image = UIImage(systemName: direction < 0 ? "arrow.left" : "arrow.right")
         let base = CGAffineTransform(translationX: direction * arrowSpread, y: 0)
         arrow.transform = base
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
         UIView.animate(withDuration: 0.7, delay: 0,
                        options: [.repeat, .autoreverse, .curveEaseInOut, .allowUserInteraction],
                        animations: { [weak self] in

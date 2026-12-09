@@ -108,7 +108,8 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         refresh(with: RideRecorder.shared.snapshot)
         refreshState()
         refreshLayerButton()
-        startBreathing()
+        NotificationCenter.default.addObserver(self, selector: #selector(updateStatusMotion),
+                                               name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
 
         if RideRecorder.shared.snapshot.isRecording {
             startRecordingIfNeeded()
@@ -120,6 +121,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         isHUDVisible = true
+        updateStatusMotion()
         inForeground = UIApplication.shared.applicationState != .background
         updateMapPresentation()
         refresh(with: RideRecorder.shared.snapshot)
@@ -153,7 +155,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         overlay.alpha = 0
-        UIView.animate(withDuration: 0.25) { overlay.alpha = 1 }
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.25) { overlay.alpha = 1 }
         let vehicleID = VehicleStore.shared.selectedVehicle.id
         let preferences = LeanMountPreferences()
         let telemetry = TelemetryService.shared
@@ -197,7 +199,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         telemetry.cancelLeanCalibration()
         calibrationView = nil
         startRecordingIfNeeded()
-        UIView.animate(withDuration: 0.22, animations: { overlay.alpha = 0 },
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.22, animations: { overlay.alpha = 0 },
                        completion: { _ in overlay.removeFromSuperview() })
     }
 
@@ -298,20 +300,18 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             statusDot.heightAnchor.constraint(equalToConstant: 8)
         ])
 
+        let palette = GlassDesign.palette(dark: true)
         let speedPill = glassPill(key: "SPEED", valueLabel: speedValueLabel,
-                                  unitLabel: speedUnitLabel, valueColor: .white)
+                                  unitLabel: speedUnitLabel, valueColor: Theme.color(palette.speed))
         let leanPill = glassPill(key: "LEAN", valueLabel: leanValueLabel,
-                                 unitLabel: leanUnitLabel, valueColor: Theme.shared.orange)
+                                 unitLabel: leanUnitLabel, valueColor: Theme.color(palette.lean))
         let gPill = glassPill(key: "G-FORCE", valueLabel: gValueLabel,
                               unitLabel: gUnitLabel, valueColor: .white)
 
         mapSwitchButton.setImage(UIImage(systemName: "airplayvideo")?.withRenderingMode(.alwaysTemplate),
                                  for: .normal)
         mapSwitchButton.tintColor = .white
-        mapSwitchButton.backgroundColor = UIColor.white.withAlphaComponent(0.12)
-        mapSwitchButton.layer.cornerRadius = Theme.mediumRadius
-        mapSwitchButton.layer.borderWidth = 1.0 / UIScreen.main.scale
-        mapSwitchButton.layer.borderColor = UIColor.white.withAlphaComponent(0.12).cgColor
+        mapSwitchButton.rd_applyCardStyle(radius: GlassDesign.insetRadius, role: .live)
         mapSwitchButton.addTarget(self, action: #selector(toggleLayer), for: .touchUpInside)
         mapSwitchButton.accessibilityLabel = "切换地图与 CarPlay"
 
@@ -330,7 +330,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         ])
 
         altitudePill = glassPill(key: "ALTITUDE", valueLabel: altitudeValueLabel,
-                                 unitLabel: altitudeUnitLabel, valueColor: Theme.shared.chartBlue)
+                                 unitLabel: altitudeUnitLabel, valueColor: Theme.color(palette.altitude))
         view.addSubview(altitudePill)
         altitudePill.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -340,14 +340,10 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         ])
     }
 
-    /// 深色磨砂玻璃胶囊：数值 + 小单位 + 字距标签。
+    /// Keep the HUD controls opaque over moving map/video pixels for contrast and rendering cost.
     private func glassPill(key: String, valueLabel: UILabel, unitLabel: UILabel,
-                           valueColor: UIColor) -> UIVisualEffectView {
-        let pill = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
-        pill.layer.cornerRadius = Theme.mediumRadius
-        pill.layer.borderWidth = 1.0 / UIScreen.main.scale
-        pill.layer.borderColor = UIColor.white.withAlphaComponent(0.12).cgColor
-        pill.clipsToBounds = true
+                           valueColor: UIColor) -> UIView {
+        let pill = UIView.rd_card(radius: GlassDesign.insetRadius, role: .live)
 
         valueLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 28, weight: .heavy)
         valueLabel.textColor = valueColor
@@ -367,7 +363,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         let stack = UIStackView(arrangedSubviews: [valueRow, keyLabel])
         stack.axis = .vertical
         stack.spacing = 2
-        pill.contentView.rd_fill(with: stack,
+        pill.rd_fill(with: stack,
                                  insets: UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14))
         return pill
     }
@@ -395,11 +391,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             fab.heightAnchor.constraint(equalToConstant: 52)
         ])
 
-        let timerBox = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
-        timerBox.layer.cornerRadius = 14
-        timerBox.layer.borderWidth = 1.0 / UIScreen.main.scale
-        timerBox.layer.borderColor = UIColor.white.withAlphaComponent(0.12).cgColor
-        timerBox.clipsToBounds = true
+        let timerBox = UIView.rd_card(radius: GlassDesign.controlRadius, role: .live)
         let recCaption = UIView.rd_label("REC 计时", size: 9, weight: .bold)
         recCaption.attributedText = NSAttributedString(string: "REC 计时", attributes: [
             .kern: 1,
@@ -412,7 +404,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         timerInner.axis = .vertical
         timerInner.alignment = .leading
         timerInner.spacing = 2
-        timerBox.contentView.rd_fill(with: timerInner,
+        timerBox.rd_fill(with: timerInner,
                                      insets: UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14))
 
         pauseButton = dockButton(title: "暂停记录", icon: "pause.fill", color: .white)
@@ -457,8 +449,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         button.contentHorizontalAlignment = .left
         button.imageEdgeInsets = UIEdgeInsets(top: 0, left: -4, bottom: 0, right: 8)
         button.contentEdgeInsets = UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
-        button.backgroundColor = UIColor.black.withAlphaComponent(0.7)
-        button.layer.cornerRadius = 14
+        button.rd_applyCardStyle(radius: GlassDesign.controlRadius, role: .live)
         button.layer.borderWidth = 1.0 / UIScreen.main.scale
         button.layer.borderColor = UIColor.white.withAlphaComponent(0.12).cgColor
         NSLayoutConstraint.activate([
@@ -552,7 +543,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
                                  for: .normal)
         mapSwitchButton.setImage(UIImage(systemName: icon)?.withRenderingMode(.alwaysTemplate),
                                  for: .normal)
-        mapSwitchButton.tintColor = CarPlayService.shared.isConnected ? Theme.shared.green : .white
+        mapSwitchButton.tintColor = CarPlayService.shared.isConnected ? Theme.color(GlassDesign.palette(dark: true).speed) : .white
     }
 
     // MARK: - 实时轨迹
@@ -723,7 +714,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         isDockExpanded.toggle()
         dock.isHidden = false
         dock.isUserInteractionEnabled = isDockExpanded
-        UIView.animate(withDuration: 0.2, animations: {
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2, animations: {
             self.dock.alpha = self.isDockExpanded ? 1 : 0
             self.dock.transform = self.isDockExpanded
                 ? .identity
@@ -863,9 +854,10 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         closeButton.layer.borderColor = theme.text.withAlphaComponent(theme.isDark ? 0.36 : 0.22).cgColor
         statusDot.backgroundColor = theme.orange
         statusDot.layer.shadowColor = theme.orange.cgColor
-        statusLabel.textColor = theme.orange
-        leanValueLabel.textColor = theme.orange
-        altitudeValueLabel.textColor = theme.chartBlue
+        statusLabel.textColor = Theme.color(GlassDesign.palette(dark: true).lean)
+        let live = GlassDesign.palette(dark: true)
+        leanValueLabel.textColor = Theme.color(live.lean)
+        altitudeValueLabel.textColor = Theme.color(live.altitude)
         mapView.tintColor = theme.orange
         mapView.overlays.compactMap { mapView.renderer(for: $0) as? MKPolylineRenderer }
             .forEach { $0.strokeColor = theme.orange }
@@ -878,7 +870,11 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     }
 
     /// 顶部橙色呼吸点。
-    private func startBreathing() {
+    @objc private func updateStatusMotion() {
+        statusDot.layer.removeAllAnimations()
+        statusDot.transform = .identity
+        statusDot.alpha = 1
+        guard isHUDVisible, !UIAccessibility.isReduceMotionEnabled else { return }
         UIView.animate(withDuration: 0.9, delay: 0,
                        options: [.repeat, .autoreverse, .allowUserInteraction],
                        animations: { [weak self] in

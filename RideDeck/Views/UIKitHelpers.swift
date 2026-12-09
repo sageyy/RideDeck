@@ -5,31 +5,26 @@ import UIKit
 /// 这里的扩展统一使用 rd_ 前缀，避免与其他模块的扩展或类型重名。
 extension UIView {
 
-    /// 生成一张标准 RideDeck 卡片（大圆角、细描边、统一阴影）。
-    static func rd_card(radius: CGFloat = Theme.largeRadius) -> UIView {
+    /// Existing UIKit card factory, backed by the same material policy as SwiftUI GlassCard.
+    static func rd_card(radius: CGFloat = GlassDesign.cardRadius, role: GlassSurfaceRole = .card) -> UIView {
         let view = UIView()
-        view.rd_applyCardStyle(radius: radius)
+        view.rd_applyCardStyle(radius: radius, role: role)
         return view
     }
 
-    /// 应用卡片外观。注意：layer.masksToBounds 必须为 false 才能显示阴影。
-    func rd_applyCardStyle(radius: CGFloat = Theme.largeRadius) {
-        backgroundColor = Theme.shared.card
-        layer.cornerRadius = radius
-        layer.borderWidth = 1.0 / UIScreen.main.scale
-        layer.borderColor = Theme.shared.border.cgColor
-        layer.masksToBounds = false
-        rd_applyCardShadow()
-    }
-
-    /// 应用主题定义的卡片阴影。
-    func rd_applyCardShadow() {
-        let shadow = Theme.shared.cardShadow
-        layer.shadowColor = shadow.color.cgColor
-        layer.shadowOpacity = shadow.opacity
-        layer.shadowRadius = shadow.radius
-        layer.shadowOffset = shadow.offset
-        layer.masksToBounds = false
+    /// Can also style an existing button or header without replacing it or its actions.
+    func rd_applyCardStyle(radius: CGFloat = GlassDesign.cardRadius, role: GlassSurfaceRole = .card) {
+        backgroundColor = .clear
+        let surface: GlassSurfaceView
+        if let existing = subviews.first(where: { $0 is GlassSurfaceView }) as? GlassSurfaceView {
+            surface = existing
+        } else {
+            surface = GlassSurfaceView(role: role, radius: radius)
+            surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            surface.frame = bounds
+            insertSubview(surface, at: 0)
+        }
+        surface.configure(role: role, radius: radius)
     }
 
     /// 统一样式的标签工厂。
@@ -40,7 +35,7 @@ extension UIView {
         let label = UILabel()
         label.text = text
         label.font = .systemFont(ofSize: size, weight: weight)
-        label.textColor = color ?? Theme.shared.text
+        label.textColor = color ?? Theme.dynamicColor(\.text)
         label.numberOfLines = 1
         return label
     }

@@ -54,7 +54,7 @@ final class MineViewController: RDSettingsPageHost {
     override func applyTheme() {
         super.applyTheme()
         let theme = Theme.shared
-        profileCard.rd_applyCardStyle(radius: Theme.mediumRadius)
+        profileCard.rd_applyCardStyle(radius: GlassDesign.insetRadius, role: .inset)
         appIconView.tintColor = theme.orange
         appNameLabel.textColor = theme.text
         versionLabel.textColor = theme.secondaryText
@@ -68,7 +68,7 @@ final class MineViewController: RDSettingsPageHost {
         appIconView.tintColor = Theme.shared.orange
 
         appNameLabel.text = "RideDeck"
-        appNameLabel.font = .systemFont(ofSize: 22, weight: .heavy)
+        appNameLabel.font = .systemFont(ofSize: GlassDesign.pageTitle, weight: .semibold)
         appNameLabel.textAlignment = .center
 
         versionLabel.font = .preferredFont(forTextStyle: .footnote)

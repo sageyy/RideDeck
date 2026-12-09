@@ -69,8 +69,8 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     private let leftLeanLabel = UIView.rd_label("", size: 20, weight: .heavy)
     private let rightLeanLabel = UIView.rd_label("", size: 20, weight: .heavy)
 
-    private let speedCard = UIView.rd_card(radius: 20)
-    private let altitudeCard = UIView.rd_card(radius: 20)
+    private let speedCard = UIView.rd_card()
+    private let altitudeCard = UIView.rd_card()
     private let speedChart = ChartView()
     private let altitudeChart = ChartView()
 
@@ -154,7 +154,6 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         shareButton.setImage(UIImage(systemName: "square.and.arrow.up")?.withRenderingMode(.alwaysTemplate),
                              for: .normal)
         [backButton, shareButton].forEach {
-            $0.layer.cornerRadius = 20
             headerView.addSubview($0)
             $0.translatesAutoresizingMaskIntoConstraints = false
         }
@@ -165,13 +164,13 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         NSLayoutConstraint.activate([
             backButton.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: 12),
             backButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
-            backButton.widthAnchor.constraint(equalToConstant: 40),
-            backButton.heightAnchor.constraint(equalToConstant: 40),
+            backButton.widthAnchor.constraint(equalToConstant: GlassDesign.minimumTarget),
+            backButton.heightAnchor.constraint(equalToConstant: GlassDesign.minimumTarget),
 
             shareButton.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -12),
             shareButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
-            shareButton.widthAnchor.constraint(equalToConstant: 40),
-            shareButton.heightAnchor.constraint(equalToConstant: 40),
+            shareButton.widthAnchor.constraint(equalToConstant: GlassDesign.minimumTarget),
+            shareButton.heightAnchor.constraint(equalToConstant: GlassDesign.minimumTarget),
 
             titleLabel.centerXAnchor.constraint(equalTo: headerView.centerXAnchor),
             titleLabel.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
@@ -185,13 +184,13 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: headerView.bottomAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
 
         contentStack.axis = .vertical
-        contentStack.spacing = 16
+        contentStack.spacing = GlassDesign.inset
         scrollView.addSubview(contentStack)
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -749,7 +748,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
             self?.record = updated
             self?.renderRoute()
         }
-        let nav = UINavigationController(rootViewController: page)
+        let nav = GlassNavigationController(rootViewController: page)
         present(nav, animated: true)
     }
 
@@ -906,19 +905,16 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     private func applyTheme() {
         let theme = Theme.shared
         view.backgroundColor = theme.background
-        headerView.backgroundColor = theme.background
+        headerView.rd_applyCardStyle(radius: 0, role: .backdrop)
         titleLabel.textColor = theme.text
 
         [backButton, shareButton].forEach {
-            $0.backgroundColor = theme.card
+            $0.rd_applyCardStyle(radius: GlassDesign.minimumTarget / 2, role: .inset)
             $0.tintColor = theme.text
-            $0.layer.borderWidth = 1.0 / UIScreen.main.scale
-            $0.layer.borderColor = theme.border.cgColor
         }
 
-        [mapCard, heroCard, dataCard].forEach { $0.rd_applyCardStyle() }
-        mapCard.layer.cornerRadius = Theme.mediumRadius
-        [speedCard, altitudeCard].forEach { $0.rd_applyCardStyle(radius: 20) }
+        mapCard.rd_applyCardStyle(radius: GlassDesign.insetRadius)
+        [heroCard, dataCard, speedCard, altitudeCard].forEach { $0.rd_applyCardStyle() }
 
         dateMainLabel.textColor = theme.text
         dateSubLabel.textColor = theme.lightText
@@ -927,16 +923,16 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         secondaryLabels.forEach { $0.textColor = theme.secondaryText }
         dataIconViews.forEach { $0.tintColor = theme.secondaryText }
         separatorViews.forEach { $0.backgroundColor = theme.border }
-        leanColumns.forEach { $0.backgroundColor = theme.background }
+        leanColumns.forEach { $0.backgroundColor = theme.inset }
         chartTitleLabels.forEach { $0.textColor = theme.text }
 
         // 与原型一致：时间/速度绿，倾角/G 橙，海拔/爬升蓝。
         let dataColors: [UIColor] = [theme.green, theme.green, theme.green,
-                                     theme.orange, theme.blue, theme.blue, theme.blue]
+                                     theme.lean, theme.blue, theme.blue, theme.blue]
         zip(dataValueLabels, dataColors).forEach { $0.0.textColor = $0.1 }
-        maxLeanLabel.textColor = theme.orange
-        leftLeanLabel.textColor = theme.orange
-        rightLeanLabel.textColor = theme.orange
+        maxLeanLabel.textColor = theme.lean
+        leftLeanLabel.textColor = theme.lean
+        rightLeanLabel.textColor = theme.lean
 
         speedChart.lineColor = theme.green
         altitudeChart.lineColor = theme.chartBlue

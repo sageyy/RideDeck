@@ -1,42 +1,37 @@
 import UIKit
 
-/// 底部五宫格导航：爱车 / 记录 / 中间橙色骑行键 / 设置 / 我的。
-/// 中间的骑行项用一个占位 VC 占位，真实交互由叠加在 tabBar 上的圆形按钮完成；
-/// 点击后全屏 present RideHUDViewController（present 后底栏自然被盖住）。
+/// The same five UITabBarController slots, with a safe-area dock instead of an overlaid button.
 final class MainTabBarController: UITabBarController, UITabBarControllerDelegate {
 
     private var didOfferRecovery = false
     private let ridePlaceholder = UIViewController()
-    private let centerButton = UIButton(type: .custom)
-    private let centerLabel = UIView.rd_label("骑行", size: 10, weight: .bold)
-    private weak var centerContainer: UIView?
+    private var dock: RideTabDock?
+
+    override var selectedIndex: Int { didSet { updateDockSelection() } }
+    override var selectedViewController: UIViewController? { didSet { updateDockSelection() } }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         delegate = self
-        // 中间骑行按钮高出 tabBar，必须关闭裁剪，否则会被顶边切成一条横线。
-        tabBar.clipsToBounds = false
-        tabBar.layer.masksToBounds = false
-
-        let home = UINavigationController(rootViewController: HomeViewController())
+        let home = GlassNavigationController(rootViewController: HomeViewController())
         home.tabBarItem = UITabBarItem(title: "爱车",
                                        image: UIImage(systemName: "house"),
                                        selectedImage: UIImage(systemName: "house.fill"))
 
-        let records = UINavigationController(rootViewController: RecordsViewController())
+        let records = GlassNavigationController(rootViewController: RecordsViewController())
         records.tabBarItem = UITabBarItem(title: "记录",
                                           image: UIImage(systemName: "chart.xyaxis.line"),
                                           selectedImage: UIImage(systemName: "chart.xyaxis.line"))
 
-        // 中间只占位，真正的按钮覆盖在 tabBar 中央。
-        ridePlaceholder.tabBarItem = UITabBarItem(title: "", image: nil, tag: 2)
+        // Same placeholder and shouldSelect handler; the dock renders the entire slot as one target.
+        ridePlaceholder.tabBarItem = UITabBarItem(title: "骑行", image: UIImage(systemName: "play.fill"), tag: 2)
 
-        let settings = UINavigationController(rootViewController: SettingsViewController())
+        let settings = GlassNavigationController(rootViewController: SettingsViewController())
         settings.tabBarItem = UITabBarItem(title: "设置",
                                            image: UIImage(systemName: "gearshape"),
                                            selectedImage: UIImage(systemName: "gearshape.fill"))
 
-        let mine = UINavigationController(rootViewController: MineViewController())
+        let mine = GlassNavigationController(rootViewController: MineViewController())
         mine.tabBarItem = UITabBarItem(title: "我的",
                                        image: UIImage(systemName: "person"),
                                        selectedImage: UIImage(systemName: "person.fill"))
@@ -44,13 +39,8 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
         viewControllers = [home, records, ridePlaceholder, settings, mine]
         selectedIndex = 0
 
-        setupCenterRideButton()
-        applyTheme()
+        installDock()
 
-        NotificationCenter.default.addObserver(self,
-                                               selector: #selector(themeChanged),
-                                               name: .rideDeckThemeChanged,
-                                               object: nil)
         NotificationCenter.default.addObserver(self,
                                                selector: #selector(carUIRequested),
                                                name: .rideDeckCarUIRequested,
@@ -70,57 +60,67 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        // 系统每次排版可能重排 tabBar 子视图，保证橙色骑行键始终在最上层。
-        if let container = centerContainer { view.bringSubviewToFront(container) }
+        guard let dock else { return }
+        view.bringSubviewToFront(dock)
+        updateContentInsets()
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
 
-    // MARK: - 中间骑行按钮
-
-    private func setupCenterRideButton() {
-        let container = UIView()
-        container.backgroundColor = .clear
-        container.translatesAutoresizingMaskIntoConstraints = false
-        // 放在 tabBar 之外（控制器的 view 上）：tabBar 内部的背景模糊层会在选中项变化时
-        // 重新排到最前，把高出顶边的按钮下半截盖住，看起来像被白色横线切开。
-        view.addSubview(container)
-        centerContainer = container
-
+    private func installDock() {
+        if #available(iOS 18.0, *) { setTabBarHidden(true, animated: false) }
+        else { tabBar.isHidden = true }
+        tabBar.accessibilityElementsHidden = true
+        let dock = RideTabDock(items: viewControllers?.compactMap { $0.tabBarItem } ?? [], rideIndex: 2)
+        self.dock = dock
+        dock.accessibilityIdentifier = "RideDeck.tabDock"
+        dock.onSelect = { [weak self] index in self?.chooseTab(index) }
+        dock.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(dock)
+        let safe = view.safeAreaLayoutGuide
+        let fill = dock.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -2 * GlassDesign.gap)
+        fill.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            container.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            container.topAnchor.constraint(equalTo: tabBar.topAnchor, constant: -16),
-            container.widthAnchor.constraint(equalToConstant: 72),
-            container.heightAnchor.constraint(equalToConstant: 76)
+            dock.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            dock.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -GlassDesign.small),
+            dock.leadingAnchor.constraint(greaterThanOrEqualTo: safe.leadingAnchor, constant: GlassDesign.small),
+            dock.trailingAnchor.constraint(lessThanOrEqualTo: safe.trailingAnchor, constant: -GlassDesign.small),
+            dock.widthAnchor.constraint(lessThanOrEqualToConstant: GlassDesign.dockWidthLimit),
+            fill
         ])
+        updateDockSelection()
+    }
 
-        centerButton.translatesAutoresizingMaskIntoConstraints = false
-        centerButton.setImage(UIImage(systemName: "play.fill")?.withRenderingMode(.alwaysTemplate), for: .normal)
-        centerButton.tintColor = .white
-        centerButton.layer.cornerRadius = 28
-        centerButton.layer.shadowColor = Theme.shared.orange.cgColor
-        centerButton.layer.shadowOpacity = 0.4
-        centerButton.layer.shadowRadius = 20
-        centerButton.layer.shadowOffset = CGSize(width: 0, height: 6)
-        centerButton.addTarget(self, action: #selector(openRideHUD), for: .touchUpInside)
-        centerButton.accessibilityLabel = "骑行"
-        container.addSubview(centerButton)
+    private func chooseTab(_ index: Int) {
+        guard let viewControllers, viewControllers.indices.contains(index) else { return }
+        let target = viewControllers[index]
+        guard tabBarController(self, shouldSelect: target) else { return }
+        if index == selectedIndex {
+            // Match the native tab bar's reselection of a navigation stack.
+            (target as? UINavigationController)?.popToRootViewController(animated: true)
+        } else {
+            selectedIndex = index
+        }
+    }
 
-        centerLabel.textAlignment = .center
-        centerLabel.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(centerLabel)
+    private func updateDockSelection() {
+        guard let dock else { return }
+        dock.updateSelection(selectedIndex)
+        view.setNeedsLayout()
+    }
 
-        NSLayoutConstraint.activate([
-            centerButton.topAnchor.constraint(equalTo: container.topAnchor),
-            centerButton.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-            centerButton.widthAnchor.constraint(equalToConstant: 56),
-            centerButton.heightAnchor.constraint(equalToConstant: 56),
-
-            centerLabel.topAnchor.constraint(equalTo: centerButton.bottomAnchor, constant: 2),
-            centerLabel.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-            centerLabel.widthAnchor.constraint(equalToConstant: 72),
-            centerLabel.heightAnchor.constraint(equalToConstant: 14)
-        ])
+    private func updateContentInsets() {
+        guard let dock, dock.bounds.height > 0,
+              let child = selectedViewController, let content = child.viewIfLoaded else { return }
+        var insets = child.additionalSafeAreaInsets
+        let bottom = content.convert(content.bounds, to: view).maxY
+        let reserve = GlassDesign.dockOverlap(contentBottom: bottom,
+                                            stockSafeInset: content.safeAreaInsets.bottom - insets.bottom,
+                                            dockTop: dock.frame.minY)
+        if abs(insets.bottom - reserve) > 0.5 {
+            insets.bottom = reserve
+            child.additionalSafeAreaInsets = insets
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -186,41 +186,5 @@ final class MainTabBarController: UITabBarController, UITabBarControllerDelegate
             return false
         }
         return true
-    }
-
-    // MARK: - 主题
-
-    @objc private func themeChanged() { applyTheme() }
-
-    private func applyTheme() {
-        let theme = Theme.shared
-        tabBar.isTranslucent = true
-        tabBar.backgroundImage = UIImage()
-        tabBar.shadowImage = UIImage()
-        tabBar.tintColor = theme.text
-        tabBar.unselectedItemTintColor = theme.secondaryText
-        tabBar.layer.borderWidth = 1.0 / UIScreen.main.scale
-        tabBar.layer.borderColor = theme.border.cgColor
-
-        // iOS 15 起分隔线来自 UITabBarAppearance 的 shadowColor，只清 shadowImage 仍会留一条线。
-        let appearance = UITabBarAppearance()
-        appearance.configureWithOpaqueBackground()
-        appearance.backgroundColor = theme.navBackground
-        appearance.shadowColor = .clear
-        let itemAppearance = UITabBarItemAppearance()
-        itemAppearance.normal.iconColor = theme.secondaryText
-        itemAppearance.normal.titleTextAttributes = [.foregroundColor: theme.secondaryText]
-        itemAppearance.selected.iconColor = theme.text
-        itemAppearance.selected.titleTextAttributes = [.foregroundColor: theme.text]
-        appearance.stackedLayoutAppearance = itemAppearance
-        appearance.inlineLayoutAppearance = itemAppearance
-        appearance.compactInlineLayoutAppearance = itemAppearance
-        tabBar.standardAppearance = appearance
-        tabBar.scrollEdgeAppearance = appearance
-
-        centerButton.backgroundColor = theme.orange
-        centerButton.layer.shadowColor = theme.orange.cgColor
-        centerLabel.textColor = theme.orange
-        ridePlaceholder.view.backgroundColor = theme.background
     }
 }

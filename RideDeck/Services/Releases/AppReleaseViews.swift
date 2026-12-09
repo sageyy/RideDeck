@@ -129,7 +129,7 @@ struct ReleaseHistoryView: View {
                     ReleaseDetailView(release: release, installed: installed, latestTag: latestTag,
                                       canDownload: canDownload)
                 } label: {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: GlassDesign.tight) {
                         HStack {
                             Text(release.name ?? "RideDeck \(release.version)")
                                 .foregroundStyle(.primary)
@@ -147,6 +147,8 @@ struct ReleaseHistoryView: View {
                     }
                     .padding(.vertical, 4)
                 }
+                .listRowBackground(Color(uiColor: Theme.dynamicColor(\.surface)))
+                .listRowSeparatorTint(Color(uiColor: Theme.dynamicColor(\.separator)))
             }
             if let error {
                 Section {
@@ -164,6 +166,8 @@ struct ReleaseHistoryView: View {
                 Link(CWL("在 GitHub 查看"), destination: AppRelease.repository.appendingPathComponent("releases"))
             }
         }
+        .scrollContentBackground(.hidden)
+        .modifier(GlassPageBackground())
         .navigationTitle(CWL("版本记录"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -221,20 +225,23 @@ struct ReleaseDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label(status, systemImage: automatic ? "arrow.down.circle" : "info.circle")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(.blue)
-                    Text("RideDeck \(release.version)").font(.title2.bold())
-                    if let update = release.update {
-                        Text(CWL("发布构建 {1}", [String(describing: update.build)])).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Text(CWL("当前安装 {1}（{2}）", [String(describing: installed), String(describing: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "-")]))
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    if let date = release.published_at {
-                        Text(date, style: .date).font(.subheadline).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: GlassDesign.inset) {
+                GlassCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label(status, systemImage: automatic ? "arrow.down.circle" : "info.circle")
+                            .font(.subheadline.weight(.medium)).foregroundStyle(.blue)
+                        Text("RideDeck \(release.version)").font(.title2.bold())
+                        if let update = release.update {
+                            Text(CWL("发布构建 {1}", [String(describing: update.build)])).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Text(CWL("当前安装 {1}（{2}）", [String(describing: installed), String(describing: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "-")]))
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        if let date = release.published_at {
+                            Text(date, style: .date).font(.subheadline).foregroundStyle(.secondary)
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 ReleaseNotesView(markdown: release.update?.localizedNotes() ?? release.body ?? CWL("此版本暂无更新说明。"))
                 if release.update != nil, let body = release.body, !body.isEmpty {
                     DisclosureGroup(CWL("完整发布说明"), isExpanded: $expandedNotes) {
@@ -244,11 +251,11 @@ struct ReleaseDetailView: View {
                 Link(CWL("在 GitHub 查看"), destination: release.pageURL)
                     .frame(maxWidth: .infinity)
             }
-            .padding(24)
+            .padding(GlassDesign.inset)
             .frame(maxWidth: 720, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .modifier(GlassPageBackground())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 if !supportedOS {
@@ -275,7 +282,7 @@ struct ReleaseDetailView: View {
             .padding(.bottom, 12)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(Color(uiColor: Theme.dynamicColor(\.surface)))
             .overlay(alignment: .top) { Divider() }
         }
         .navigationTitle(automatic ? CWL("版本更新") : CWL("版本详情"))
@@ -311,13 +318,13 @@ private struct ReleaseActionStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(kind == .primary ? Color.white : kind == .secondary ? Color.blue : Color.secondary)
             .background(kind == .primary ? Color.blue : kind == .secondary ? Color.blue.opacity(0.1) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 14))
+                        in: RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous))
             .overlay {
                 if kind == .outline {
-                    RoundedRectangle(cornerRadius: 14).strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous).strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous))
             .opacity(configuration.isPressed ? 0.65 : 1)
     }
 }

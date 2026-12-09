@@ -2,12 +2,15 @@ name: iOS 在线编译
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, 'ui/**']
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
 concurrency:
   group: ios-build-${{ github.ref }}
@@ -20,6 +23,11 @@ jobs:
     steps:
       - name: 检出源码
         uses: actions/checkout@v4
+
+      - name: 测试玻璃降级、色彩对比度与底栏安全区
+        run: |
+          xcrun swiftc RideDeck/Theme/GlassDesign.swift Tools/GlassDesignSmoke.swift -o /tmp/ridedeck-glass-smoke
+          /tmp/ridedeck-glass-smoke
 
       - name: 测试 MFi 文件选择、暂存清理和个人打包隔离
         run: |
@@ -154,6 +162,14 @@ jobs:
       - name: 检出源码
         uses: actions/checkout@v4
 
+      - name: 确认 Xcode 26 与 iOS 26 SDK
+        run: |
+          xcodebuild -version | tee xcode-version.txt
+          grep -Eq '^Xcode 26([.]|$)' xcode-version.txt
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iPhoneOS SDK $sdk"
+          [[ "$sdk" == 26.* ]]
+
       - name: 生成 Xcode 工程
         run: python3 Tools/generate_project.py
 
@@ -184,6 +200,17 @@ jobs:
           fi
           mkdir -p Payload
           cp -R build/source/Build/Products/Release-iphoneos/RideDeck.app Payload/
+          python3 - <<'PYTHON'
+          import plistlib
+          from pathlib import Path
+
+          info = plistlib.loads(Path('Payload/RideDeck.app/Info.plist').read_bytes())
+          if info.get('MinimumOSVersion') != '16.0':
+              raise SystemExit('RideDeck 须保留 iOS 16.0 最低部署目标')
+          if not info.get('DTSDKName', '').startswith('iphoneos26.'):
+              raise SystemExit('RideDeck 须使用 iPhoneOS 26 SDK 编译')
+          print(f"SDK: {info['DTSDKName']}; MinimumOSVersion: {info['MinimumOSVersion']}")
+          PYTHON
           for identity in certificate.p7b leaf.cer private.x963; do
             if [ ! -f "Payload/RideDeck.app/${identity}" ]; then
               echo "::error::默认配件身份 ${identity} 未打包进 RideDeck.app，启动会提示 MFi 失败"

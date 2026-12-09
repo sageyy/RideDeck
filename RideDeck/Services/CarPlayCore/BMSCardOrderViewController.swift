@@ -13,6 +13,7 @@ final class BMSCardOrderViewController: UITableViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     override func viewDidLoad() {
         super.viewDidLoad()
+        GlassListStyle.install(on: tableView)
         tableView.setEditing(true, animated: false)
     }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { fields.count }
@@ -22,6 +23,7 @@ final class BMSCardOrderViewController: UITableViewController {
     }
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        GlassListStyle.style(cell, row: indexPath.row, count: fields.count)
         let field = fields[indexPath.row]
         var content = cell.defaultContentConfiguration(); content.text = field.title
         cell.contentConfiguration = content
