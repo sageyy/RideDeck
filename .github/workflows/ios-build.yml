@@ -192,11 +192,16 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          if [[ ! "$GITHUB_RUN_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::GitHub Actions 运行编号必须为正整数'
+            exit 1
+          fi
           # GitHub 的 bash 默认带 -e；必须临时关掉，才能在失败后继续抓错误行。
           set +e
           xcodebuild -project RideDeck.xcodeproj -scheme RideDeck \
             -configuration Release -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             -derivedDataPath build/source 2>&1 | tee build.log
           status=${PIPESTATUS[0]}
           set -e
@@ -215,17 +220,6 @@ jobs:
           fi
           mkdir -p Payload
           cp -R build/source/Build/Products/Release-iphoneos/RideDeck.app Payload/
-          python3 - <<'PYTHON'
-          import plistlib
-          from pathlib import Path
-
-          info = plistlib.loads(Path('Payload/RideDeck.app/Info.plist').read_bytes())
-          if info.get('MinimumOSVersion') != '16.0':
-              raise SystemExit('RideDeck 须保留 iOS 16.0 最低部署目标')
-          if not info.get('DTSDKName', '').startswith('iphoneos26.'):
-              raise SystemExit('RideDeck 须使用 iPhoneOS 26 SDK 编译')
-          print(f"SDK: {info['DTSDKName']}; MinimumOSVersion: {info['MinimumOSVersion']}")
-          PYTHON
           for identity in certificate.p7b leaf.cer private.x963; do
             if [ ! -f "Payload/RideDeck.app/${identity}" ]; then
               echo "::error::默认配件身份 ${identity} 未打包进 RideDeck.app，启动会提示 MFi 失败"
@@ -246,6 +240,31 @@ jobs:
           fi
           zip -qr RideDeck-unsigned.ipa Payload
           ls -lh RideDeck-unsigned.ipa
+
+      - name: 校验 IPA 构建号和系统版本
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          import plistlib
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          with ZipFile('RideDeck-unsigned.ipa') as ipa:
+              info = plistlib.loads(ipa.read('Payload/RideDeck.app/Info.plist'))
+          expected = os.environ['GITHUB_RUN_NUMBER']
+          build = info.get('CFBundleVersion')
+          if build != expected:
+              raise SystemExit(f'IPA 构建号应为 {expected}，实际为 {build!r}')
+          if info.get('MinimumOSVersion') != '16.0':
+              raise SystemExit('RideDeck 须保留 iOS 16.0 最低部署目标')
+          if not info.get('DTSDKName', '').startswith('iphoneos26.'):
+              raise SystemExit('RideDeck 须使用 iPhoneOS 26 SDK 编译')
+          version = info['CFBundleShortVersionString']
+          print(f"RideDeck {version} ({build}); SDK: {info['DTSDKName']}; MinimumOSVersion: {info['MinimumOSVersion']}")
+          with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as summary:
+              summary.write(f"### RideDeck {version}（构建 {build}）\n\n")
+              summary.write(f"- SDK：`{info['DTSDKName']}`\n- 最低 iOS：`{info['MinimumOSVersion']}`\n")
+          PYTHON
 
       - name: 上传未签名 IPA
         uses: actions/upload-artifact@v4

@@ -50,6 +50,10 @@ python Tools/make_personal_ipa.py 路径/到/RideDeck-unsigned.ipa
 
 在「我的 → 请我喝杯咖啡」可选择支付宝或微信。点击「打开支付宝」会打开支付宝收钱码链接；微信收款码可直接扫码，也可保存到相册后在微信「扫一扫」中识别。RideDeck 不发起扣款。
 
+## 构建与版本
+
+GitHub Actions 的安装包构建号（`CFBundleVersion`）等于运行编号，可在运行摘要中核对。新运行自动递增，重跑同一次运行不会改号。正式版本号和发布标签单独维护；本地 Xcode 构建未指定编号时使用工程默认值 `3`。
+
 ## 开发来源与许可
 
 RideDeck 基于 [CarWithin](https://github.com/sageyy/CarWithin) 的 CarPlay 核心开发，部分摩托仪表适配移植自 [xmz28/CarWithin](https://github.com/xmz28/CarWithin)。项目采用 **AGPL-3.0** 许可，详见 [LICENSE](LICENSE)、[来源与版权说明](NOTICE.md)和[第三方声明](THIRD_PARTY_NOTICES.txt)。

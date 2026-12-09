@@ -269,6 +269,7 @@ def main() -> None:
         "CLANG_ENABLE_OBJC_ARC": "YES",
         "CODE_SIGN_ENTITLEMENTS": ENTITLEMENTS_REL,
         "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "3",  # Fallback for local Xcode builds; Actions overrides it.
         "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
         "GENERATE_INFOPLIST_FILE": "NO",
         "HEADER_SEARCH_PATHS": "$(SRCROOT)/RideDeck/Services/CarPlayCore/Crypto/include",
