@@ -8,6 +8,7 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
     private var lastUnits: RideUnitSystem?
     private var lastNavigation: DashboardSkinRenderer.NavigationPreview?
     private let preview = UIImageView()
+    private let mapSwitch = UISwitch()
     private var previewAspect: NSLayoutConstraint?
     private let exampleMenu = ChoiceMenu(items: DashboardSkinRenderer.MapExample.allCases.map(\.title))
 
@@ -20,9 +21,11 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
         preview.backgroundColor = .black
         preview.layer.cornerRadius = 12
         preview.clipsToBounds = true
-        updatePreviewAspect(skin == .navigation ? 0.48 : 9.0 / 16)
+        updatePreviewAspect(skin.supportsMapWindow ? 0.48 : 9.0 / 16)
         preview.isAccessibilityElement = true
         preview.accessibilityLabel = CWL("仪表示例预览")
+        mapSwitch.accessibilityLabel = CWL("显示中央地图")
+        mapSwitch.addTarget(self, action: #selector(changeMapVisibility(_:)), for: .valueChanged)
         exampleMenu.selectedSegmentIndex = 1 // Start with the bright, active-navigation example.
         exampleMenu.accessibilityLabel = CWL("地图示例")
         exampleMenu.addTarget(self, action: #selector(refreshPreview), for: .valueChanged)
@@ -31,7 +34,7 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        if skin == .navigation {
+        if skin.supportsMapWindow {
             NotificationCenter.default.addObserver(self, selector: #selector(projectionChanged),
                                                    name: .carPlayStatusChanged, object: nil)
         }
@@ -43,7 +46,7 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
         let configuration = settings.dashboardConfiguration(for: skin)
         let units = SettingsStore.shared.unitSystem
         let navigation: DashboardSkinRenderer.NavigationPreview?
-        if skin == .navigation {
+        if skin.supportsMapWindow {
             let projection = CarPlayService.shared.layoutPreview(for: settings)
             let example: DashboardSkinRenderer.MapExample = exampleMenu.selectedSegmentIndex == 0 ? .browse : .route
             navigation = .init(canvasSize: projection.size, sourceSize: projection.sourceSize,
@@ -74,10 +77,17 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
         refreshPreview()
     }
 
+    @objc private func changeMapVisibility(_ sender: UISwitch) {
+        var configuration = settings.dashboardConfiguration(for: skin)
+        configuration.showsMap = sender.isOn
+        settings.setDashboardConfiguration(configuration)
+        reloadPage()
+    }
+
     override func buildSections() -> [SettingsSection] {
         let configuration = settings.dashboardConfiguration(for: skin)
         refreshPreview()
-        let note = skin == .navigation
+        let note = configuration.showsMap
             ? CWL("预览使用示意地图。可切换深色地图或浅色导航，对照真实画面的融合效果。")
             : CWL("预览使用示例数据，不影响骑行记录。")
         let selection: SettingsRow = settings.dashboardSkin == skin
@@ -88,7 +98,7 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
                 self.reloadPage()
             }
         var previewRows: [SettingsRow] = [.view(preview)]
-        if skin == .navigation { previewRows.append(.control(CWL("地图示例"), exampleMenu)) }
+        if configuration.showsMap { previewRows.append(.control(CWL("地图示例"), exampleMenu)) }
         previewRows.append(selection)
         var sections = [SettingsSection(CWL("预览"), footer: skin.subtitle + "\n" + note, previewRows)]
         guard showsEditor else { return sections }
@@ -109,7 +119,12 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
         }
         sections.append(SettingsSection(CWL("替换仪表读数"),
             footer: CWL("车速始终保留；没有数据时显示 —。天气只使用首页同地区的近期缓存，不额外联网。"), rows))
-        if skin == .navigation {
+        var mapRows: [SettingsRow] = []
+        if skin == .sport {
+            mapSwitch.isOn = configuration.showsMap
+            mapRows.append(.control(CWL("显示中央地图"), mapSwitch))
+        }
+        if configuration.showsMap {
             let framings = DashboardMapFraming.allCases
             let menu = ChoiceMenu(items: framings.map(\.title))
             menu.selectedSegmentIndex = framings.firstIndex(of: configuration.mapFraming) ?? 0
@@ -121,9 +136,13 @@ final class RDDashboardSkinViewController: RDSettingsPageHost {
                 self.settings.setDashboardConfiguration(latest)
                 self.reloadPage()
             }, for: .valueChanged)
-            sections.append(SettingsSection(CWL("地图窗口"),
-                footer: CWL("用于在 CarPlay 打开地图后收起横屏侧栏；看不到完整操作区时请选择完整画面。近方屏和竖屏不裁切。"),
-                [.control(CWL("CarPlay 侧栏"), menu)]))
+            mapRows.append(.control(CWL("CarPlay 侧栏"), menu))
+        }
+        if !mapRows.isEmpty {
+            let note = configuration.showsMap
+                ? CWL("用于在 CarPlay 打开地图后收起横屏侧栏；看不到完整操作区时请选择完整画面。近方屏和竖屏不裁切。")
+                : CWL("开启后在仪表中央显示当前 CarPlay 画面；请在 CarPlay 内打开地图。")
+            sections.append(SettingsSection(CWL("地图窗口"), footer: note, mapRows))
         }
         sections.append(SettingsSection("", [.action(CWL("恢复此皮肤默认设置"), icon: ("arrow.counterclockwise", .systemOrange)) { [weak self] in
             guard let self else { return }

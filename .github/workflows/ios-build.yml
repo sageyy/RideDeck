@@ -59,7 +59,8 @@ jobs:
       - name: 编译虚拟仪表皮肤与导航测试
         run: |
           log=$(mktemp)
-          if ! xcrun swiftc RideDeck/Services/DashboardSkinConfiguration.swift RideDeck/Services/VehicleOutputPreferenceStore.swift \
+          if ! xcrun swiftc RideDeck/Services/DashboardSkinConfiguration.swift RideDeck/Services/DashboardSportLayout.swift \
+            RideDeck/Services/VehicleOutputPreferenceStore.swift \
             RideDeck/Services/CarPlayCore/Core/Localization.swift Tools/DashboardSkinSmoke.swift \
             -o /tmp/ridedeck-dashboard-smoke 2>"$log"; then
             tail -n 25 "$log"
@@ -84,6 +85,11 @@ jobs:
             echo "::error::$(tail -n 3 "$log" | tr '\n' '|' | sed 's/::/:/g')"
             exit 1
           fi
+
+      - name: 测试支付宝转账跳转参数
+        run: |
+          xcrun swiftc RideDeck/Services/CoffeeSupport.swift Tools/CoffeeSupportSmoke.swift -o /tmp/ridedeck-coffee-smoke
+          /tmp/ridedeck-coffee-smoke
 
       - name: 测试仪表布局缩放、圆形 G 表和预览刷新
         run: |

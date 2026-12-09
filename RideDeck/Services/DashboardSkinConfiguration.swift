@@ -8,6 +8,7 @@ enum DashboardSkin: String, CaseIterable {
     case minimal
     case track
     case navigation
+    case sport
 
     var title: String {
         switch self {
@@ -16,6 +17,7 @@ enum DashboardSkin: String, CaseIterable {
         case .minimal: return CWL("极简方块")
         case .track: return CWL("暗黑赛道")
         case .navigation: return CWL("红蓝导航")
+        case .sport: return CWL("竞速双翼")
         }
     }
 
@@ -26,6 +28,7 @@ enum DashboardSkin: String, CaseIterable {
         case .minimal: return CWL("浅色白天，清晰易读")
         case .track: return CWL("橙红暖色，氛围感强")
         case .navigation: return CWL("红蓝双翼仪表，中间显示 CarPlay 地图")
+        case .sport: return CWL("宽幅红蓝进度条与三块读数卡，可开启中央地图")
         }
     }
 
@@ -36,6 +39,7 @@ enum DashboardSkin: String, CaseIterable {
         case .minimal: return CWL("高对比")
         case .track: return CWL("橙红暖色")
         case .navigation: return CWL("实时地图")
+        case .sport: return CWL("双侧联动")
         }
     }
 }
@@ -76,8 +80,11 @@ enum DashboardSlot: String, CaseIterable {
 
 extension DashboardSkin {
     var configurationKey: String { "ridedeck.dashboardFields.v1.\(rawValue)" }
+    var supportsMapWindow: Bool { self == .navigation || self == .sport }
+    var defaultMapFraming: DashboardMapFraming { self == .navigation ? .standard : .full }
+
     var slots: [DashboardSlot] {
-        (self == .navigation || self == .race) ? [.secondary] + DashboardSlot.footer : DashboardSlot.footer
+        (supportsMapWindow || self == .race) ? [.secondary] + DashboardSlot.footer : DashboardSlot.footer
     }
 
     func slotTitle(_ slot: DashboardSlot) -> String {
@@ -90,6 +97,8 @@ extension DashboardSkin {
         case (.navigation, .left): return .altitude
         case (.navigation, .center): return .gForce
         case (.navigation, .right): return .weather
+        case (.sport, .secondary): return .gForce
+        case (.sport, .center): return .peakSpeed
         case (.race, .secondary): return .peakSpeed
         case (_, .secondary): return .hidden
         case (_, .left): return .lean
@@ -124,11 +133,13 @@ enum DashboardMapFraming: String, CaseIterable {
 /// Only known slots and values are retained. Saved overrides take precedence over new defaults.
 struct DashboardSkinConfiguration: Equatable {
     private static let mapKey = "mapFraming"
+    private static let mapVisibilityKey = "showsMap"
     let skin: DashboardSkin
     private(set) var overrides: [String: String] = [:]
 
     init(skin: DashboardSkin, stored: [String: String]? = nil) {
         self.skin = skin
+        if stored?[Self.mapVisibilityKey] == "on" { showsMap = true }
         if let raw = stored?[Self.mapKey], let framing = DashboardMapFraming(rawValue: raw) { mapFraming = framing }
         for slot in skin.slots {
             if let raw = stored?[slot.rawValue], let field = DashboardField(rawValue: raw) { self[slot] = field }
@@ -143,14 +154,19 @@ struct DashboardSkinConfiguration: Equatable {
         }
     }
 
-    var mapFraming: DashboardMapFraming {
-        get {
-            guard skin == .navigation else { return .full }
-            return overrides[Self.mapKey].flatMap(DashboardMapFraming.init(rawValue:)) ?? .standard
-        }
+    var showsMap: Bool {
+        get { skin == .navigation || (skin == .sport && overrides[Self.mapVisibilityKey] == "on") }
         set {
-            guard skin == .navigation else { return }
-            overrides[Self.mapKey] = newValue == .standard ? nil : newValue.rawValue
+            guard skin == .sport else { return }
+            overrides[Self.mapVisibilityKey] = newValue ? "on" : nil
+        }
+    }
+
+    var mapFraming: DashboardMapFraming {
+        get { overrides[Self.mapKey].flatMap(DashboardMapFraming.init(rawValue:)) ?? skin.defaultMapFraming }
+        set {
+            guard skin.supportsMapWindow else { return }
+            overrides[Self.mapKey] = newValue == skin.defaultMapFraming ? nil : newValue.rawValue
         }
     }
 
@@ -205,14 +221,17 @@ enum DashboardMapLayout {
         size.width < size.height * CGFloat(minimumWideAspect)
     }
 
-    static func viewport(in bounds: CGRect) -> CGRect {
-        let rect = isCompact(bounds.size) ? compact : wide
+    static func viewport(in bounds: CGRect, skin: DashboardSkin = .navigation) -> CGRect {
+        let compactLayout = isCompact(bounds.size)
+        let rect: CGRect
+        if skin == .sport { rect = compactLayout ? DashboardSportLayout.compactCenter : DashboardSportLayout.wideCenter }
+        else { rect = compactLayout ? compact : wide }
         return CGRect(x: bounds.minX + rect.minX * bounds.width, y: bounds.minY + rect.minY * bounds.height,
                       width: rect.width * bounds.width, height: rect.height * bounds.height)
     }
 
-    static func coreImageViewport(in bounds: CGRect) -> CGRect {
-        let rect = viewport(in: bounds)
+    static func coreImageViewport(in bounds: CGRect, skin: DashboardSkin = .navigation) -> CGRect {
+        let rect = viewport(in: bounds, skin: skin)
         return CGRect(x: rect.minX, y: bounds.maxY - (rect.maxY - bounds.minY), width: rect.width, height: rect.height)
     }
 
@@ -312,7 +331,7 @@ enum DashboardPresentation: Equatable {
         case .panels: return "遥测面板"
         case .skin(let configuration):
             let title = configuration.skin.title
-            return configuration.skin == .navigation ? "\(title) · \(configuration.mapFraming.title)" : title
+            return configuration.showsMap ? "\(title) · \(configuration.mapFraming.title)" : title
         }
     }
 }

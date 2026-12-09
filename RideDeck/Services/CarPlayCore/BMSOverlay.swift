@@ -120,8 +120,8 @@ struct LargeReadout {
         }
     }
 
-    var navigation: DashboardReadout? {
-        guard case .dashboard(let model) = signature, model.skin == .navigation else { return nil }
+    var mapDashboard: DashboardReadout? {
+        guard case .dashboard(let model) = signature, model.showsMap else { return nil }
         return model
     }
 
@@ -268,10 +268,10 @@ final class LargeReadoutOverlay: @unchecked Sendable {
                         overlay: LargeReadoutOverlay?, sample: Snapshot?) -> Scene {
         let clip = (videoBounds ?? bounds).intersection(bounds)
         let model = bounds.width > 8 && bounds.height > 8 ? sample?.model : nil
-        let map = model.flatMap { $0.navigation }.flatMap { navigation in
-            let aperture = DashboardMapLayout.coreImageViewport(in: bounds).intersection(clip)
-            return DashboardMapLayout.place(source: source.extent, in: aperture, framing: navigation.mapFraming,
-                                            sidebarOnRight: navigation.sidebarOnRight)
+        let map = model.flatMap { $0.mapDashboard }.flatMap { dashboard in
+            let aperture = DashboardMapLayout.coreImageViewport(in: bounds, skin: dashboard.skin).intersection(clip)
+            return DashboardMapLayout.place(source: source.extent, in: aperture, framing: dashboard.mapFraming,
+                                            sidebarOnRight: dashboard.sidebarOnRight)
         }
         let graphic = model.flatMap { overlay?.graphic(for: $0, bounds: bounds, mapPicture: map?.picture, epoch: sample?.epoch ?? 0) }
         let visibleMap = graphic == nil ? nil : map

@@ -13,6 +13,7 @@ struct DashboardMetric: Equatable {
 struct DashboardReadout: Equatable {
     let skin: DashboardSkin
     let mapFraming: DashboardMapFraming
+    let showsMap: Bool
     let sidebarOnRight: Bool
     let speedText: String
     let speedUnit: String
@@ -20,6 +21,7 @@ struct DashboardReadout: Equatable {
     let speedBarDanger: Bool
     let speedTicks: [String]
     let secondary: DashboardMetric?
+    let secondaryTicks: [String]
     let footer: [DashboardMetric?]
 
     init(configuration: DashboardSkinConfiguration, telemetry: TelemetryReadout,
@@ -73,16 +75,39 @@ struct DashboardReadout: Equatable {
 
         skin = configuration.skin
         mapFraming = configuration.mapFraming
+        showsMap = configuration.showsMap
         self.sidebarOnRight = sidebarOnRight
         speedText = telemetry.speedText
         speedUnit = telemetry.speedUnit
         speedRatio = level(telemetry.speed, scale: telemetry.thresholds.speedFullScale) ?? 0
         speedBarDanger = telemetry.speedBarDanger
-        speedTicks = configuration.skin == .navigation ? (0...4).map {
-            telemetry.units.formattedSpeed(telemetry.thresholds.speedFullScale * Double($0) / 4, digits: 0)
+        let divisions = configuration.skin == .sport ? DashboardSportLayout.divisions : 4
+        speedTicks = configuration.skin.supportsMapWindow ? (0...divisions).map {
+            telemetry.units.formattedSpeed(telemetry.thresholds.speedFullScale * Double($0) / Double(divisions), digits: 0)
         } : []
-        secondary = metric(configuration[.secondary])
+        let secondaryField = configuration[.secondary]
+        secondary = metric(secondaryField)
+        secondaryTicks = configuration.skin == .sport ? Self.ticks(for: secondaryField, telemetry: telemetry) : []
         footer = DashboardSlot.footer.map { metric(configuration[$0]) }
+    }
+
+    private static func ticks(for field: DashboardField, telemetry: TelemetryReadout) -> [String] {
+        let format: (Double) -> String
+        switch field {
+        case .lean:
+            format = { String(format: "%.0f", telemetry.thresholds.leanScale * $0) }
+        case .gForce, .lateralG, .longitudinalG:
+            format = { String(format: "%.1f", telemetry.thresholds.gFullScale * $0) }
+        case .battery:
+            format = { String(format: "%.0f", 100 * $0) }
+        case .peakSpeed:
+            format = { telemetry.units.formattedSpeed(telemetry.thresholds.speedFullScale * $0, digits: 0) }
+        case .altitude, .weather, .time, .hidden:
+            return []
+        }
+        // Only the three major ticks on the secondary gauge carry numbers.
+        let divisions = DashboardSportLayout.divisions
+        return (0...divisions).map { $0.isMultiple(of: divisions / 2) ? format(Double($0) / Double(divisions)) : "" }
     }
 
     var browserMessage: [String: Any] {
@@ -95,10 +120,11 @@ struct DashboardReadout: Equatable {
             },
         ]
         message["secondary"] = secondary?.browserValue
-        if skin == .navigation {
-            func coordinates(_ rect: CGRect) -> [Double] { [rect.minX, rect.minY, rect.width, rect.height].map { Double($0) } }
-            message["map"] = ["wide": coordinates(DashboardMapLayout.wide),
-                              "compact": coordinates(DashboardMapLayout.compact),
+        if showsMap {
+            let coordinates = DashboardSportLayout.coordinates
+            let sport = skin == .sport
+            message["map"] = ["wide": coordinates(sport ? DashboardSportLayout.wideCenter : DashboardMapLayout.wide),
+                              "compact": coordinates(sport ? DashboardSportLayout.compactCenter : DashboardMapLayout.compact),
                               "wideWing": coordinates(DashboardMapLayout.wideWing),
                               "compactWing": coordinates(DashboardMapLayout.compactWing),
                               "railReach": Double(DashboardMapLayout.railReach),
@@ -107,8 +133,14 @@ struct DashboardReadout: Equatable {
                               "sideCover": Double(DashboardMapLayout.sideCover),
                               "sideFeather": Double(DashboardMapLayout.sideFeather),
                               "verticalFeather": Double(DashboardMapLayout.verticalFeather)] as [String: Any]
+        }
+        if skin.supportsMapWindow {
             message["ticks"] = speedTicks
             message["secondaryLevel"] = secondary?.level
+        }
+        if skin == .sport {
+            message["sport"] = DashboardSportLayout.browserSpec
+            message["secondaryTicks"] = secondaryTicks
         }
         return message
     }

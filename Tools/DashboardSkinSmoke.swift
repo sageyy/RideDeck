@@ -19,7 +19,9 @@ struct DashboardSkinSmoke {
             precondition(configuration.overrides.isEmpty)
             precondition(skin.slots.suffix(3).elementsEqual(DashboardSlot.footer))
             precondition(configuration[.right] == (skin == .navigation ? .weather : .time))
-            if skin != .navigation {
+            if skin == .sport {
+                precondition(configuration[.secondary] == .gForce && configuration[.left] == .lean && configuration[.center] == .peakSpeed)
+            } else if skin != .navigation {
                 precondition(configuration[.left] == .lean && configuration[.center] == .lateralG)
             }
             for slot in skin.slots {
@@ -31,7 +33,28 @@ struct DashboardSkinSmoke {
             let savedBattery = DashboardSkinConfiguration(skin: skin, stored: ["right": "battery"])
             precondition(savedBattery[.right] == .battery && savedBattery.overrides == ["right": "battery"], "保留已保存的电量选项")
         }
+        verifySportLayout()
+        var sport = load(.sport)
+        precondition(!sport.showsMap && sport.mapFraming == .full)
+        sport.showsMap = true
+        sport.mapFraming = .hide12
+        sport[.secondary] = .lean
+        store.set(sport.overrides, forKey: sport.skin.configurationKey, vehicleID: spring)
+        precondition(load(.sport) == sport && !load(.sport, vehicle: other).showsMap)
+        var mapGate = DashboardRefreshGate()
+        precondition(mapGate.select(.skin(sport)))
+        let beforeToggle = mapGate.request(at: 1)!
+        sport.showsMap = false
+        store.set(sport.overrides, forKey: sport.skin.configurationKey, vehicleID: spring)
+        precondition(load(.sport) == sport && sport.mapFraming == .hide12 && sport[.secondary] == .lean)
+        precondition(mapGate.select(.skin(sport)) && !mapGate.complete(beforeToggle), "关地图丢弃旧的合成请求")
+        let afterToggle = mapGate.request(at: 1)!
+        precondition(mapGate.complete(afterToggle))
+        store.set(nil, forKey: sport.skin.configurationKey, vehicleID: spring)
+        precondition(load(.sport).overrides.isEmpty && load(.sport).mapFraming == .full)
         var navigation = load(.navigation)
+        navigation.showsMap = false
+        precondition(navigation.showsMap && navigation.overrides.isEmpty, "原红蓝导航仍默认显示地图")
         precondition(navigation[.secondary] == .lean && navigation[.left] == .altitude && navigation[.right] == .weather)
         precondition(navigation.mapFraming == .standard, "红蓝导航默认收起一个侧栏占位")
         navigation.mapFraming = .full
@@ -47,6 +70,8 @@ struct DashboardSkinSmoke {
         var invalid = DashboardSkinConfiguration(skin: .neon, stored: ["secondary": "weather", "left": "bad", "center": "gForce", "garbage": "altitude"])
         precondition(invalid[.secondary] == .hidden && invalid[.left] == .lean && invalid.overrides == ["center": "gForce"])
         invalid.mapFraming = .hide14
+        invalid.showsMap = true
+        precondition(!invalid.showsMap)
         precondition(invalid.mapFraming == .full, "其他皮肤不启用裁切")
         invalid[.center] = .lateralG
         precondition(invalid.overrides.isEmpty, "不重复存默认值")
@@ -154,7 +179,45 @@ struct DashboardSkinSmoke {
         navigation.mapFraming = .hide14
         precondition(gate.select(.skin(navigation)), "在线修改地图窗口也清除旧采样")
         precondition(gate.request(at: 30) != nil)
-        print("虚拟仪表设置隔离、时间读数、地图窗口与遮边、在线切换与按需刷新测试通过")
+        print("虚拟仪表设置隔离、时间读数、双翼进度、地图窗口与遮边、在线切换与按需刷新测试通过")
+    }
+
+    private static func verifySportLayout() {
+        let layout = DashboardSportLayout.self
+        for size in [CGSize(width: 800, height: 386), CGSize(width: 1920, height: 540),
+                     CGSize(width: 600, height: 600), CGSize(width: 480, height: 720)] {
+            let bounds = CGRect(origin: CGPoint(x: 9, y: 11), size: size)
+            let left = layout.wing(in: bounds, mirrored: false)
+            let right = layout.wing(in: bounds, mirrored: true)
+            let center = DashboardMapLayout.viewport(in: bounds, skin: .sport)
+            let footer = layout.resolve(layout.footer, in: bounds)
+            precondition([left, right, center, footer].allSatisfy { bounds.contains($0) })
+            precondition(!left.intersects(right) && !center.intersects(left) && !center.intersects(right))
+            precondition(footer.minY > max(left.maxY, center.maxY))
+            let width = layout.trackWidth(in: left)
+            precondition(width > min(left.width, left.height) * 0.10 && width <= left.width * 0.14)
+            let base = layout.point(at: 0, in: left, mirrored: false)
+            let full = layout.point(at: 1, in: left, mirrored: false)
+            precondition(abs(base.y - (left.minY + left.height * layout.bottom.y)) < 0.001)
+            precondition(abs(full.y - (left.minY + left.height * layout.top.y)) < 0.001)
+            precondition(layout.point(at: -1, in: left, mirrored: false) == base)
+            precondition(layout.point(at: .nan, in: left, mirrored: false) == base)
+            precondition(layout.point(at: 2, in: left, mirrored: false) == full)
+            var previousY = base.y + 1
+            for i in 0...12 {
+                let a = layout.point(at: Double(i) / 12, in: left, mirrored: false)
+                let b = layout.point(at: Double(i) / 12, in: right, mirrored: true)
+                precondition(left.contains(a) && right.contains(b) && a.y < previousY)
+                precondition(abs(a.y - b.y) < 0.001 && abs(a.x + b.x - 2 * bounds.midX) < 0.001)
+                previousY = a.y
+            }
+            let video = DashboardMapLayout.coreImageViewport(in: bounds, skin: .sport)
+            precondition(abs(center.minY + video.maxY - bounds.minY - bounds.maxY) < 0.001)
+            let source = CGRect(x: 0, y: 0, width: 800, height: 386)
+            let placement = DashboardMapLayout.place(source: source, in: video, framing: .full, sidebarOnRight: false)!
+            precondition(video.insetBy(dx: -0.001, dy: -0.001).contains(placement.picture))
+            precondition(placement.source == source && abs(placement.picture.width / placement.picture.height - 800.0 / 386) < 0.001)
+        }
     }
 
     private static func verifyClock() {

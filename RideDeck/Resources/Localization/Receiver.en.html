@@ -134,6 +134,27 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 #telemetry .dash.navigation .dstats b{max-width:94%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:calc(var(--u) * .056);line-height:1.04}
 #telemetry .dash.navigation.compact .dvalue{top:10%;height:55%}
 #telemetry .dash.navigation.compact .dlabel{top:65%}
+/* Sport: lean two-gauge HUD around an optional existing CarPlay picture. */
+#telemetry .dash.sport{display:block;background:#060a11;color:#f2f7ff}
+#telemetry .dash.sport.with-map{background:transparent}
+#telemetry .dash.sport::before{content:none}
+#telemetry .scenter,#telemetry .swing,#telemetry .sfooter{position:absolute}
+#telemetry .scenter{clip-path:polygon(15% 0,92% 0,100% 28%,85% 100%,8% 100%,0 72%);background:linear-gradient(125deg,transparent 38%,#2689ed88 38% 47%,transparent 47% 52%,#ff395aaa 52% 57%,transparent 57%),linear-gradient(25deg,#091731,#14417a 55%,#061021);box-shadow:inset 0 0 0 1px #4095ff65}
+#telemetry .swing{--accent:#3199ff}
+#telemetry .swing.right{--accent:#ff3854}
+#telemetry .swing svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;color:var(--accent)}
+#telemetry .sread{position:absolute;left:51.8%;top:29%;width:46.4%;height:54%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4%;min-width:0;line-height:1.05}
+#telemetry .swing.right .sread{left:1.8%}
+#telemetry .sread b,#telemetry .sread small,#telemetry .sfooter b,#telemetry .sfooter span{max-width:94%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#telemetry .sread b{font-weight:850;text-shadow:0 0 10px var(--accent)}
+#telemetry .swing.danger b{color:#ff6479}
+#telemetry .sread small,#telemetry .sfooter span{color:#aec9e7}
+#telemetry .sfooter{display:flex;gap:1.2%;margin:0}
+#telemetry .sfooter>div{--tile:#3199ff;position:relative;flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center;padding-top:2px;line-height:1.07;clip-path:polygon(6% 0,100% 0,94% 100%,0 100%);background:linear-gradient(110deg,#102645,#111d32);border-top:max(1px,calc(var(--foot) * .075)) solid var(--tile)}
+#telemetry .sfooter>div:nth-child(2){--tile:#8094ff;background:linear-gradient(110deg,#19274a,#121a36)}
+#telemetry .sfooter>div:nth-child(3){--tile:#ff3854;background:linear-gradient(110deg,#30172d,#221426)}
+#telemetry .sfooter span{font-size:max(6px,min(calc(var(--foot) * .27),calc(var(--u) * .029)))}
+#telemetry .sfooter b{font-size:max(8px,min(calc(var(--foot) * .47),calc(var(--u) * .057)))}
 </style>
 </head>
 <body><main><div id="picture"><video id="video" muted autoplay playsinline disablepictureinpicture disableremoteplayback></video><canvas id="view" hidden></canvas><canvas id="hold" hidden></canvas></div><div id="touch"></div></main>
@@ -554,20 +575,85 @@ function applyReadout(m){
  }).join('');
  el.hidden=false;
 }
+function dashboardWindowStyle(frame,bounds,spec){
+ const {clip}=frame;
+ const pct=n=>`${Number((n*100).toFixed(2))}%`;
+ const unitInterval=(n,fallback)=>Math.min(.49,Math.max(0,Number.isFinite(n)?n:fallback));
+ const width=unitInterval(spec.sideFeather,.145),height=unitInterval(spec.verticalFeather,.09);
+ const cover=unitInterval(spec.sideCover,.036);
+ return `left:${clip.x0-bounds.x}px;top:${clip.y0-bounds.y}px;width:${clip.w}px;height:${clip.h}px;--sx:${pct(width)};--sy:${pct(height)};--side-cover:${pct(Math.min(width,cover))}`;
+}
+function sportDashboard(m,bounds,frame,windowStyle,validRect,esc){
+ const g=m.sport;
+ if(!g||!(bounds.w>0&&bounds.h>0))return '';
+ const compact=bounds.w<bounds.h*(Number(g.minAspect)||1.25);
+ const wing=compact?g.compactWing:g.wideWing,center=compact?g.compactCenter:g.wideCenter;
+ const validPoint=p=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&n>=0&&n<=1);
+ if(![wing,center,g.footer].every(validRect)||!Array.isArray(g.rail)||g.rail.length!==3||!g.rail.every(validPoint))return '';
+ const stroke=Array.isArray(g.stroke)&&g.stroke.length===2&&g.stroke.every(n=>Number.isFinite(n)&&n>0&&n<=.25)?g.stroke:[.14,.108];
+ const pos=([x,y,w,h])=>`left:${x*100}%;top:${y*100}%;width:${w*100}%;height:${h*100}%`;
+ const fmt=n=>Number(n.toFixed(3));
+ const drawWing=(metric,ticks,progress,mirrored,danger)=>{
+  const [x,y,w,h]=wing;
+  const W=bounds.w*w,H=bounds.h*h;
+  const width=Math.min(W*stroke[0],H*stroke[1]);
+  const point=(px,py)=>[(mirrored?1-px:px)*W,py*H];
+  const level=Number.isFinite(progress)?Math.min(1,Math.max(0,progress)):0;
+  const at=t=>{
+   const i=t<=.5?0:1,lerp=t*2-i,[a,b]=[g.rail[i],g.rail[i+1]];
+   return point(a[0]+(b[0]-a[0])*lerp,a[1]+(b[1]-a[1])*lerp);
+  };
+  const points=coords=>coords.map(p=>p.map(fmt).join(' ')).join(' L');
+  const rail='M'+points([at(0),at(.5),at(1)]);
+  const shape='M'+points([[.47,0],[1,0],[.9,.36],[1,.72],[1,1],[.47,1],[.18,.5]].map(p=>point(...p)))+'Z';
+  const line=(d,w,color,opacity,cls='')=>`<path${cls?' class="'+cls+'"':''} d="${d}" fill="none" stroke="${color}" stroke-width="${fmt(w)}" opacity="${opacity}" stroke-linejoin="round"/>`;
+  let svg=`<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${shape}" fill="currentColor" fill-opacity=".075" stroke="currentColor" stroke-opacity=".29"/>`;
+  svg+=line(rail,width*1.19,'currentColor',.16)+line(rail,width*1.06,'currentColor',.54)+line(rail,width,'#101a29',1)+line(rail,width,'currentColor',.11);
+  if(level>0){
+   const tip=at(level),active='M'+points(level>.5?[at(0),at(.5),tip]:[at(0),tip]);
+   svg+=line(active,width*1.26,'currentColor',.28)+line(active,width,'currentColor',1,'sprogress');
+   svg+=line('M'+points([[tip[0]-width*.49,tip[1]],[tip[0]+width*.49,tip[1]]]),Math.max(1,width*.11),'#fff',1,'stip');
+  }
+  const scale=Array.isArray(ticks)?ticks.slice(0,7):[];
+  const sign=mirrored?1:-1,step=W*.027;
+  for(let i=0;i<scale.length;i++){
+   const [tx,ty]=at(i/Math.max(1,scale.length-1)),edge=tx+sign*(width*.64+step*.40);
+   svg+=line('M'+points([[edge,ty],[edge+sign*step,ty]]),Math.max(1,H*.005),'currentColor',.77);
+   if(scale[i]&&(!compact||i===0||i===3||i===6)){
+    const ax=edge+sign*step*1.55,room=Math.min(W*.26,mirrored?W-ax:ax);
+    const font=Math.max(5,Math.min(H*.051,W*.074,room/(String(scale[i]).length*.65)));
+    svg+=`<text x="${fmt(ax)}" y="${fmt(ty)}" dominant-baseline="central" text-anchor="${mirrored?'start':'end'}" font-size="${fmt(font)}" fill="#aec9e7" font-weight="620">${esc(scale[i])}</text>`;
+   }
+  }
+  svg+='</svg>';
+  const font=(text,preferred)=>{
+   const em=[...String(text)].reduce((total,c)=>total+(c.codePointAt(0)<0x250?.64:1),0);
+   return fmt(Math.max(6,Math.min(preferred,W*.43/Math.max(1,em))));
+  };
+  const text=metric?`<div class="sread"><b style="font-size:${font(metric.value,H*(mirrored ? .173 : .25))}px">${esc(metric.value)}</b><small style="font-size:${font(metric.label,Math.min(H*.07,W*.072))}px">${esc(metric.label)}</small></div>`:'';
+  return `<div class="swing ${mirrored?'right':'left'}${danger?' danger':''}" style="${pos([mirrored?1-x-w:x,y,w,h])}">${svg}${text}</div>`;
+ };
+ const stats=`<div class="sfooter" style="${pos(g.footer)};--foot:${bounds.h*g.footer[3]}px">${[0,1,2].map(i=>{
+  const p=(m.stats||[])[i];return p?`<div><span>${esc(p.label)}</span><b>${esc(p.value)}</b></div>`:'<div></div>';
+ }).join('')}</div>`;
+ const inner=frame?`<div class="dmap" style="${windowStyle}"></div>`:`<div class="scenter" style="${pos(center)}"></div>`;
+ return `<div class="dash sport${frame?' with-map':''}${compact?' compact':''}" style="--u:${Math.min(bounds.h,bounds.w*.9)}px">${inner}${drawWing({label:m.unit,value:m.speed},m.ticks,m.ratio,false,m.danger)}${drawWing(m.secondary,m.secondaryTicks,m.secondaryLevel,true,false)}${stats}</div>`;
+}
 function applyDashboard(m){
  const el=$('#telemetry'),bounds=alignReadout(el);
- const skin=['neon','race','minimal','track','navigation'].includes(m.skin)?m.skin:'neon';
+ const skin=['neon','race','minimal','track','navigation','sport'].includes(m.skin)?m.skin:'neon';
  if(!largeReadout){applyReadout(null);return}
  applyGravity(null);
- const mapSpec=skin==='navigation'&&m.map;
+ const mapSpec=(skin==='navigation'||skin==='sport')&&m.map;
  const compact=!!mapSpec&&bounds.w<bounds.h*mapSpec.minAspect;
  const map=mapSpec&&(compact?mapSpec.compact:mapSpec.wide);
  const wingFrame=mapSpec&&(compact?mapSpec.compactWing:mapSpec.wideWing);
  const validRect=r=>Array.isArray(r)&&r.length===4&&r.every(n=>Number.isFinite(n)&&n>=0&&n<=1)
    &&r[2]>0&&r[3]>0&&r[0]+r[2]<=1&&r[1]+r[3]<=1;
- const mapIsValid=validRect(map)&&validRect(wingFrame);
+ const mapIsValid=validRect(map)&&(skin==='sport'||validRect(wingFrame));
  if(!mapIsValid)restoreSidebar=false;
  const frame=mapIsValid?fitReadoutPicture(map,bounds,mapSpec):null;
+ if(skin==='sport'&&!frame&&!readoutWindow)clearFingers();
  placeReadoutPicture(frame);
  const H=compact?Math.min(bounds.h,bounds.w*.85):bounds.h;
  const sig=JSON.stringify(m)+'|'+Math.round(H)+'|'+compact+'|'+picturePlacement;
@@ -579,13 +665,11 @@ function applyDashboard(m){
  const style='--u:'+H.toFixed(1)+'px';
  const ratio=n=>Math.max(0,Math.min(1,Number(n)||0));
  let body;
- if(frame){
-  const clip=frame.clip;
-  const pct=n=>String(Number((n*100).toFixed(3)))+'%';
-  const sideEnd=Math.min(.25,Math.max(.01,Number(mapSpec.sideFeather)||.145));
-  const cover=pct(Math.min(sideEnd*.5,Math.max(0,Number(mapSpec.sideCover)||.036)));
-  const sx=pct(sideEnd),sy=pct(Math.min(.25,Math.max(.01,Number(mapSpec.verticalFeather)||.09)));
-  const windowStyle=`left:${clip.x0-bounds.x}px;top:${clip.y0-bounds.y}px;width:${clip.w}px;height:${clip.h}px;--sx:${sx};--sy:${sy};--side-cover:${cover}`;
+ const windowStyle=frame?dashboardWindowStyle(frame,bounds,mapSpec):'';
+ if(skin==='sport'){
+  body=sportDashboard(m,bounds,frame,windowStyle,validRect,esc);
+ }else if(frame){
+  const pct=n=>`${Number((n*100).toFixed(2))}%`;
   const [wx,wy,ww,wh]=wingFrame;
   const reach=Math.min(.5-wx-ww, Math.max(0,Number(mapSpec.railReach)||.215));
   const wingStyle=`;--wing-side:${pct(wx)};--wing-top:${pct(wy)};--wing-width:${pct(ww)};--wing-height:${pct(wh)};--rail-start:${pct(wx+ww)};--rail-reach:${pct(Math.max(0,reach))}`;
@@ -937,7 +1021,7 @@ function sendFingers(){
  send({type:'touches',points});
 }
 touchLayer.addEventListener('pointerdown',e=>{
- if(fingers.size>=10)return;
+ if(fingers.size>=10||(!readoutWindow&&lastReadout?.skin==='sport'))return;
  if(readoutWindow){
   const r=readoutWindow.clip;
   if(!shown||!r.w||!r.h||e.clientX<r.x0||e.clientX>r.x0+r.w||e.clientY<r.y0||e.clientY>r.y0+r.h)return;

@@ -19892,6 +19892,94 @@
         }
       }
     },
+    "竞速双翼": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sport Wings"
+          }
+        }
+      }
+    },
+    "宽幅红蓝进度条与三块读数卡，可开启中央地图": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wide red and blue gauges, three readouts, and an optional center map"
+          }
+        }
+      }
+    },
+    "双侧联动": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dual gauges"
+          }
+        }
+      }
+    },
+    "显示中央地图": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show center map"
+          }
+        }
+      }
+    },
+    "开启后在仪表中央显示当前 CarPlay 画面；请在 CarPlay 内打开地图。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows the current CarPlay picture in the center of the dashboard. Open Maps in CarPlay to see the map."
+          }
+        }
+      }
+    },
+    "支持开发": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support development"
+          }
+        }
+      }
+    },
+    "请在支付宝内核对收款人，输入金额并确认。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verify the recipient, enter an amount, and confirm in Alipay."
+          }
+        }
+      }
+    },
+    "请确认已安装支付宝后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make sure Alipay is installed and try again."
+          }
+        }
+      }
+    },
     "红蓝导航": {
       "extractionState": "manual",
       "localizations": {

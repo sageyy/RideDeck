@@ -1,7 +1,6 @@
 import UIKit
 
 /// 「我的」Tab：iOS 设置分组风格，展示应用与骑行概览，并提供关于/日志/车辆管理入口。
-/// 不保留 CarWithin 的任何支持、赞助、打赏、反馈入口。
 final class MineViewController: RDSettingsPageHost {
 
     private let profileCard = UIView()
@@ -39,6 +38,11 @@ final class MineViewController: RDSettingsPageHost {
                 .info("骑行次数", "\(records.count) 次"),
                 .info("总里程", String(format: "%.1f km", totalDistance))
             ]),
+            SettingsSection(CWL("支持开发"), footer: CWL("请在支付宝内核对收款人，输入金额并确认。"), [
+                .externalLink(CWL("请我喝杯咖啡"), icon: ("cup.and.saucer.fill", .systemOrange), detail: CWL("支付宝")) { [weak self] in
+                    self?.openCoffeeSupport()
+                }
+            ]),
             SettingsSection("更多", [
                 .page("车辆管理", icon: ("car.fill", Theme.shared.blue)) {
                     VehicleManagementViewController()
@@ -47,6 +51,20 @@ final class MineViewController: RDSettingsPageHost {
                 .page("日志", icon: ("doc.text.magnifyingglass", .systemBlue)) { LogViewController() }
             ])
         ]
+    }
+
+    private func openCoffeeSupport() {
+        // Follow CarWithin's explicit handoff to Alipay, without reusing its recipient QR code.
+        UIApplication.shared.open(CoffeeSupport.alipayURL) { [weak self] opened in
+            guard !opened else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.viewIfLoaded?.window != nil, self.presentedViewController == nil else { return }
+                let alert = UIAlertController(title: CWL("未能打开支付宝"),
+                    message: CWL("请确认已安装支付宝后重试。"), preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: CWL("好"), style: .default))
+                self.present(alert, animated: true)
+            }
+        }
     }
 
     override func applyTheme() {

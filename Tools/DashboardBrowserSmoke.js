@@ -19,6 +19,18 @@ const nav = {
           sidebarPercent: 10, sidebarOnRight: false, sideCover: 0.036, sideFeather: 0.145, verticalFeather: 0.09},
 };
 
+const sport = {
+    type: 'dashboard', skin: 'sport', speed: '0', unit: 'km/h', ratio: 0,
+    ticks: ['0', '20', '40', '60', '80', '100', '120'],
+    secondary: {label: 'G force', value: '0.00 g'}, secondaryLevel: 0,
+    secondaryTicks: ['0.0', '', '', '0.5', '', '', '1.0'],
+    stats: [{label: 'Lean', value: '+12.4°'}, {label: 'Top speed', value: '92 km/h'}, {label: 'Time', value: '10:09'}],
+    sport: {wideWing: [.025,.135,.242,.66], compactWing: [.038,.07,.442,.244],
+            wideCenter: [.27,.145,.46,.64], compactCenter: [.045,.34,.91,.464],
+            footer: [.06,.846,.88,.113], rail:[[.445,.946],[.247,.5],[.445,.054]],
+            minAspect:1.25, stroke:[.14,.108]},
+};
+
 for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', 'RideDeck/Resources/Localization/Receiver.en.html']) {
     const html = fs.readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
     assert.match(html, /id="picture"><video.*id="hold" hidden><\/canvas><\/div>/);
@@ -229,5 +241,64 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     call("receiveReadout({type:'readout',panels:[]})");
     assert.equal(dial.hidden, true);
     assert.equal(telemetry.hidden, true);
-    console.log(`${path}: navigation rail/feather, touch routing, clock, gravity dial updates and visibility OK`);
+    context.sport = sport;
+    context.sportMap = {...nav.map, wide:sport.sport.wideCenter, compact:sport.sport.compactCenter, sidebarPercent:0};
+    window.innerWidth = 800; window.innerHeight = 386;
+    context.fmt = {width: 800, height: 386}; view.width = 800; view.height = 386;
+    const progress = () => [...body.innerHTML.matchAll(/class="sprogress" d="([^"]+)"[^>]+stroke-width="([\d.]+)"/g)]
+        .map(([, d, w]) => ({points: d.match(/[\d.]+/g).map(Number), width: Number(w)}));
+    call('receiveReadout(sport)');
+    assert.match(body.innerHTML, /dash sport"/);
+    assert.match(body.innerHTML, /class="scenter"/);
+    assert.match(body.innerHTML, /<span>Time<\/span><b>10:09<\/b>/);
+    assert.equal((body.innerHTML.match(/<div><span>/g) || []).length, 3);
+    assert.match(body.innerHTML, />0<\/text>/);
+    assert.equal(progress().length, 0, 'a zero reading must not paint any active band');
+    assert.equal(call('readoutWindow'), null);
+    const beforeTap = messages.length;
+    tap(400, 180);
+    assert.equal(messages.length, beforeTap, 'no touches through the closed map');
+    call('receiveReadout({...sport,speed:30,ratio:.25})');
+    const sportH = 386 * sport.sport.wideWing[3], sportW = 800 * sport.sport.wideWing[2];
+    assert.equal(progress().length, 1, 'only the speed band reacts to a speed change');
+    const pace = progress()[0];
+    approx(pace.points[1], sportH * .946);
+    approx(pace.points[3], sportH * (.946 + .5) / 2);
+    approx(pace.width, Math.min(sportW * .14, sportH * .108));
+    call("receiveReadout({...sport,speed:60,ratio:.5,secondary:{label:'G force',value:'0.50 g'},secondaryLevel:.5})");
+    const [leftBand, rightBand] = progress();
+    approx(leftBand.points[3], sportH / 2); approx(rightBand.points[3], sportH / 2);
+    approx(leftBand.points[2] + rightBand.points[2], sportW);
+    assert.equal(leftBand.width, pace.width);
+    assert.equal(rightBand.width, pace.width);
+    call('receiveReadout({...sport,ratio:2,secondaryLevel:-1})');
+    assert.equal(progress().length, 1);
+    approx(progress()[0].points.at(-1), sportH * .054);
+    call('receiveReadout({...sport,map:sportMap})');
+    assert.match(body.innerHTML, /dash sport with-map/);
+    assert.match(body.innerHTML, /class="dmap"/);
+    assert.doesNotMatch(body.innerHTML, /class="scenter"/);
+    const sportClip = call('readoutWindow.clip');
+    approx(sportClip.w, 800 * .46);
+    approx(sportClip.x0, 800 * .27);
+    assert.equal(sidebar.hidden, true, 'sport defaults to the uncropped source');
+    tap(sportClip.x0 - 2, sportClip.y0 + sportClip.h / 2);
+    assert.equal(messages.length, beforeTap);
+    tap(sportClip.x0 + sportClip.w * .75, sportClip.y0 + sportClip.h * .2);
+    approx(messages.at(-1).points[0].x, .75);
+    approx(messages.at(-1).points[0].y, .2);
+    call('receiveReadout(sport)');
+    assert.deepEqual(messages.at(-1), {type: 'touches', points: []});
+    assert.equal(call('readoutWindow'), null);
+    assert.deepEqual(Object.keys(viewport.style), ['setProperty']);
+    window.innerWidth = 480; window.innerHeight = 720; view.width = 480; view.height = 720;
+    context.fmt = {width: 480, height: 720};
+    call('receiveReadout({...sport,map:sportMap,ratio:.25,secondaryLevel:.25})');
+    assert.match(body.innerHTML, /dash sport with-map compact/);
+    const portraitClip = call('readoutWindow.clip');
+    assert.ok(portraitClip.y0 > 720 * (.07 + .244), 'map must be below the two portrait gauges');
+    assert.ok(portraitClip.y0 + portraitClip.h < 720 * .846, 'map must leave the footer visible');
+    assert.equal(progress().length, 2);
+    assert.ok(progress()[0].width < pace.width, 'rail width must adapt to the shorter wing');
+    console.log(`${path}: navigation/sport layouts, progress, touch routing, clock, gravity dial and visibility OK`);
 }

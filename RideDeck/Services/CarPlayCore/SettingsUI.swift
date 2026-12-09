@@ -539,7 +539,7 @@ final class DashboardSkinTile: UIView {
             imageView.topAnchor.constraint(equalTo: topAnchor),
             imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
             imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: skin == .navigation ? 0.42 : 9.0 / 16),
+            imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: skin.supportsMapWindow ? 0.42 : 9.0 / 16),
             badge.trailingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: -6),
             badge.topAnchor.constraint(equalTo: imageView.topAnchor, constant: 6),
             controls.topAnchor.constraint(equalTo: imageView.bottomAnchor),
@@ -554,7 +554,7 @@ final class DashboardSkinTile: UIView {
     func updatePreview(_ configuration: DashboardSkinConfiguration, units: RideUnitSystem) {
         guard configuration != lastConfiguration || units != lastUnits else { return }
         lastConfiguration = configuration; lastUnits = units
-        let size = skin == .navigation ? CGSize(width: 720, height: 302) : CGSize(width: 360, height: 203)
+        let size = skin.supportsMapWindow ? CGSize(width: 720, height: 302) : CGSize(width: 360, height: 203)
         imageView.image = DashboardSkinRenderer.previewImage(configuration: configuration, size: size, units: units)
     }
 
@@ -588,8 +588,8 @@ final class DashboardSkinPickerView: UIView {
                 onPreview: { [weak self] in self?.onPreview?(skin) },
                 onEdit: { [weak self] in self?.onEdit?(skin) }))
         }
-        let rows = tiles.filter { $0.skin == .navigation }.map { $0 as UIView }
-        let other = tiles.filter { $0.skin != .navigation }
+        let rows = tiles.filter { $0.skin.supportsMapWindow }.map { $0 as UIView }
+        let other = tiles.filter { !$0.skin.supportsMapWindow }
         let pairs = stride(from: 0, to: other.count, by: 2).map { start -> UIView in
             let row = UIStackView(arrangedSubviews: Array(other[start..<min(start + 2, other.count)]))
             row.distribution = .fillEqually; row.spacing = 12
