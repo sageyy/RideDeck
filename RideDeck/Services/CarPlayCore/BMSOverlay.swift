@@ -158,6 +158,7 @@ final class LargeReadoutOverlay: @unchecked Sendable {
     private var bitmap: (key: BitmapKey, image: CIImage)?
     // Accessed only while taking a snapshot on the main queue. No weather task is started.
     private var weatherCache = DashboardWeatherCacheReader()
+    private var clock = DashboardClock()
 
     init(vehicleID: UUID, presentation: DashboardPresentation, sidebarOnRight: Bool) {
         self.vehicleID = vehicleID
@@ -240,8 +241,9 @@ final class LargeReadoutOverlay: @unchecked Sendable {
         }
         let weather = configuration.displays(.weather) && SettingsStore.shared.homeWeatherEnabled
             ? weatherCache.read(near: LocationService.shared.weatherLocation, now: now) : nil
+        let timeText = configuration.displays(.time) ? clock.text(at: now) : nil
         let model = DashboardReadout(configuration: configuration, telemetry: readout, altitude: altitude,
-                                     weather: weather, sidebarOnRight: sidebarOnRight)
+                                     weather: weather, timeText: timeText, sidebarOnRight: sidebarOnRight)
         return LargeReadout(readout: readout, layout: layout, signature: .dashboard(model), gravity: nil)
     }
 

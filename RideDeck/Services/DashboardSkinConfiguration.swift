@@ -41,7 +41,7 @@ enum DashboardSkin: String, CaseIterable {
 }
 
 enum DashboardField: String, CaseIterable {
-    case lean, altitude, gForce, lateralG, longitudinalG, weather, battery, peakSpeed, hidden
+    case lean, altitude, gForce, lateralG, longitudinalG, weather, battery, peakSpeed, time, hidden
 
     var title: String {
         switch self {
@@ -53,6 +53,7 @@ enum DashboardField: String, CaseIterable {
         case .weather: return CWL("天气")
         case .battery: return CWL("BMS 电量")
         case .peakSpeed: return CWL("最高车速")
+        case .time: return CWL("时间")
         case .hidden: return CWL("隐藏")
         }
     }
@@ -93,7 +94,7 @@ extension DashboardSkin {
         case (_, .secondary): return .hidden
         case (_, .left): return .lean
         case (_, .center): return .lateralG
-        case (_, .right): return .battery
+        case (_, .right): return .time
         }
     }
 }
@@ -120,7 +121,7 @@ enum DashboardMapFraming: String, CaseIterable {
     }
 }
 
-/// Only known slots and values are retained. Old installations keep their original skin/fields.
+/// Only known slots and values are retained. Saved overrides take precedence over new defaults.
 struct DashboardSkinConfiguration: Equatable {
     private static let mapKey = "mapFraming"
     let skin: DashboardSkin
@@ -154,6 +155,23 @@ struct DashboardSkinConfiguration: Equatable {
     }
 
     func displays(_ field: DashboardField) -> Bool { skin.slots.contains { self[$0] == field } }
+}
+
+/// Pulled by the output snapshot, with only the latest local minute cached.
+struct DashboardClock {
+    private var cached: (minute: Int, text: String)?
+
+    mutating func text(at now: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
+        // Apply the offset before rounding so timezone and DST changes take effect on the next snapshot.
+        let localSeconds = now.timeIntervalSince1970 + Double(timeZone.secondsFromGMT(for: now))
+        let minute = Int(floor(localSeconds / 60))
+        if let cached, cached.minute == minute { return cached.text }
+        let minutesPerDay = 24 * 60
+        let minuteOfDay = (minute % minutesPerDay + minutesPerDay) % minutesPerDay
+        let text = String(format: "%02d:%02d", minuteOfDay / 60, minuteOfDay % 60)
+        cached = (minute, text)
+        return text
+    }
 }
 
 /// Shared viewport and feather geometry for the renderer, Core Image and browser. Trim only

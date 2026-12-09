@@ -43,7 +43,7 @@ enum DashboardSkinRenderer {
                                          units: units, thresholds: .standard)
         let readout = DashboardReadout(configuration: configuration, telemetry: telemetry, altitude: 428,
                                        weather: CurrentRideWeather(temperature: 27, code: 2, isDay: 1),
-                                       sidebarOnRight: navigation?.sidebarOnRight ?? false)
+                                       timeText: "10:09", sidebarOnRight: navigation?.sidebarOnRight ?? false)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard

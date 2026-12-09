@@ -12,13 +12,24 @@ struct DashboardSkinSmoke {
         func load(_ skin: DashboardSkin, vehicle: UUID? = nil) -> DashboardSkinConfiguration {
             DashboardSkinConfiguration(skin: skin, stored: store.values(for: vehicle ?? spring)[skin.configurationKey] as? [String: String])
         }
+        verifyClock()
+        precondition(DashboardField.allCases.contains(.time))
         for skin in DashboardSkin.allCases {
             let configuration = load(skin)
             precondition(configuration.overrides.isEmpty)
             precondition(skin.slots.suffix(3).elementsEqual(DashboardSlot.footer))
+            precondition(configuration[.right] == (skin == .navigation ? .weather : .time))
             if skin != .navigation {
-                precondition(configuration[.left] == .lean && configuration[.center] == .lateralG && configuration[.right] == .battery)
+                precondition(configuration[.left] == .lean && configuration[.center] == .lateralG)
             }
+            for slot in skin.slots {
+                var edited = configuration
+                edited[slot] = .time
+                let restored = DashboardSkinConfiguration(skin: skin, stored: edited.overrides)
+                precondition(restored[slot] == .time && restored.displays(.time), "所有皮肤的读数位都支持时间")
+            }
+            let savedBattery = DashboardSkinConfiguration(skin: skin, stored: ["right": "battery"])
+            precondition(savedBattery[.right] == .battery && savedBattery.overrides == ["right": "battery"], "保留已保存的电量选项")
         }
         var navigation = load(.navigation)
         precondition(navigation[.secondary] == .lean && navigation[.left] == .altitude && navigation[.right] == .weather)
@@ -30,7 +41,7 @@ struct DashboardSkinSmoke {
         store.set(navigation.overrides, forKey: navigation.skin.configurationKey, vehicleID: spring)
         precondition(load(.navigation) == navigation && load(.navigation).mapFraming == .full)
         precondition(load(.navigation, vehicle: other)[.right] == .weather, "每辆车的皮肤独立保存")
-        precondition(load(.race)[.secondary] == .peakSpeed && load(.race)[.right] == .battery, "不覆盖其他皮肤")
+        precondition(load(.race)[.secondary] == .peakSpeed && load(.race)[.right] == .time, "不覆盖其他皮肤")
         store.set(nil, forKey: navigation.skin.configurationKey, vehicleID: spring)
         precondition(load(.navigation).displays(.weather) && load(.navigation).mapFraming == .standard, "单独恢复该皮肤默认值")
         var invalid = DashboardSkinConfiguration(skin: .neon, stored: ["secondary": "weather", "left": "bad", "center": "gForce", "garbage": "altitude"])
@@ -143,7 +154,20 @@ struct DashboardSkinSmoke {
         navigation.mapFraming = .hide14
         precondition(gate.select(.skin(navigation)), "在线修改地图窗口也清除旧采样")
         precondition(gate.request(at: 30) != nil)
-        print("虚拟仪表设置隔离、地图窗口与遮边、在线切换与按需刷新测试通过")
+        print("虚拟仪表设置隔离、时间读数、地图窗口与遮边、在线切换与按需刷新测试通过")
+    }
+
+    private static func verifyClock() {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        let china = TimeZone(secondsFromGMT: 8 * 3600)!
+        let midnight = Date(timeIntervalSince1970: 16 * 3600)
+        var clock = DashboardClock()
+        precondition(clock.text(at: midnight.addingTimeInterval(-1), timeZone: china) == "23:59")
+        precondition(clock.text(at: midnight, timeZone: china) == "00:00")
+        precondition(clock.text(at: midnight.addingTimeInterval(59), timeZone: china) == "00:00")
+        let nextMinute = midnight.addingTimeInterval(60)
+        precondition(clock.text(at: nextMinute, timeZone: china) == "00:01")
+        precondition(clock.text(at: nextMinute, timeZone: utc) == "16:01", "时区切换不复用旧读数")
     }
 
     /// A fractional fitted window over a very bright source must not leak light at either side.

@@ -23,7 +23,7 @@ struct DashboardReadout: Equatable {
     let footer: [DashboardMetric?]
 
     init(configuration: DashboardSkinConfiguration, telemetry: TelemetryReadout,
-         altitude: Double?, weather: CurrentRideWeather?, sidebarOnRight: Bool = false) {
+         altitude: Double?, weather: CurrentRideWeather?, timeText: String?, sidebarOnRight: Bool = false) {
         func level(_ value: Double, scale: Double) -> Double? {
             guard value.isFinite, scale.isFinite, scale > 0 else { return nil }
             return (min(1, abs(value / scale)) * 1000).rounded() / 1000
@@ -62,6 +62,9 @@ struct DashboardReadout: Equatable {
             case .peakSpeed:
                 text = "\(telemetry.peakText) \(telemetry.speedUnit)"
                 progress = level(telemetry.peakSpeed, scale: telemetry.thresholds.speedFullScale)
+            case .time:
+                text = timeText ?? "—"
+                progress = nil
             case .hidden:
                 return nil
             }

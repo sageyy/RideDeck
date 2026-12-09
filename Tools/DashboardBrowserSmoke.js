@@ -115,6 +115,26 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.deepEqual(Object.keys(viewport.style), ['setProperty']);
     assert.equal(sidebar.hidden, true);
     assert.match(body.innerHTML, /G force 0\.31 g/);
+
+    context.clock = {label: 'Time', value: '23:59'};
+    for (const skin of ['neon', 'race', 'minimal', 'track', 'navigation']) {
+        call(`receiveReadout({...nav,skin:'${skin}',stats:[nav.stats[0],null,clock],secondary:clock,secondaryLevel:undefined})`);
+        assert.match(body.innerHTML, /<span>Time<\/span><b>23:59<\/b>/);
+        if (skin === 'race') assert.match(body.innerHTML, /class="dpeak">Time 23:59/);
+        if (skin === 'navigation') assert.match(body.innerHTML, /class="dvalue"[^>]*>23:59<\/div><div class="dlabel">Time/);
+    }
+    const clockUpdates = bodyUpdates;
+    call('receiveReadout(lastReadout)');
+    assert.equal(bodyUpdates, clockUpdates, 'an unchanged time readout must not redraw');
+    document.hidden = true;
+    events.get('visibilitychange')();
+    context.nextClock = {...context.clock, value: '00:00'};
+    call('receiveReadout({...lastReadout,stats:[nav.stats[0],null,nextClock],secondary:nextClock})');
+    assert.equal(bodyUpdates, clockUpdates, 'a hidden time readout must not redraw');
+    document.hidden = false;
+    events.get('visibilitychange')();
+    assert.match(body.innerHTML, /<span>Time<\/span><b>00:00<\/b>/);
+
     call("receiveReadout({type:'readout',panels:[]})");
     assert.equal(telemetry.hidden, true);
 
@@ -209,5 +229,5 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     call("receiveReadout({type:'readout',panels:[]})");
     assert.equal(dial.hidden, true);
     assert.equal(telemetry.hidden, true);
-    console.log(`${path}: navigation rail/feather, touch routing, gravity dial updates and visibility OK`);
+    console.log(`${path}: navigation rail/feather, touch routing, clock, gravity dial updates and visibility OK`);
 }

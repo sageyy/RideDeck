@@ -20035,6 +20035,17 @@
         }
       }
     },
+    "时间": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time"
+          }
+        }
+      }
+    },
     "隐藏": {
       "extractionState": "manual",
       "localizations": {
