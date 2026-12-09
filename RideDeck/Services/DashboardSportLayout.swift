@@ -15,17 +15,21 @@ struct DashboardSportArtwork: Decodable {
         let legend: [CGFloat]
     }
 
-    let size: [CGFloat]
+    let viewBox: [CGFloat]
     let shell: Contour
     let facets: [Contour]
     let slivers: [Contour]
     let stripes: [Contour]
     let etching: [Contour]
     let wings: [Wing]
+    let footerShapes: [Contour]
     let segments: [Contour]
     let zero: [Contour]
     let one: Contour
     let digitMasks: [Int]
+
+    /// Trim the unused canvas above the legends without altering any contour coordinates.
+    var canvas: CGRect { CGRect(x: viewBox[0], y: viewBox[1], width: viewBox[2], height: viewBox[3]) }
 
     private static let bundledData = Bundle.main.url(forResource: "SportCockpit", withExtension: "json")
         .flatMap { try? Data(contentsOf: $0) }
@@ -34,17 +38,19 @@ struct DashboardSportArtwork: Decodable {
 }
 
 enum DashboardSportLayout {
-    static let wideCenter = CGRect(x: 0.302, y: 0.198, width: 0.396, height: 0.611)
-    static let compactCenter = CGRect(x: 0.045, y: 0.516, width: 0.91, height: 0.327)
-    static let wideStage = CGRect(x: 0, y: 0, width: 1, height: 1)
-    static let compactStage = CGRect(x: 0, y: 0.126, width: 1, height: 0.601)
-    static let compactMapStage = CGRect(x: 0, y: 0.025, width: 1, height: 0.483)
-    static let wideFooter = CGRect(x: 0.383, y: 0.894, width: 0.234, height: 0.084)
-    static let compactFooter = CGRect(x: 0.14, y: 0.784, width: 0.72, height: 0.092)
-    static let compactMapFooter = CGRect(x: 0.14, y: 0.876, width: 0.72, height: 0.092)
-    static let compactArtHeightPerWidth: CGFloat = 0.52
-    static let compactFooterHeightPerWidth: CGFloat = 0.106
+    static let wideCenter = CGRect(x: 0.302, y: 0.136, width: 0.396, height: 0.582)
+    static let compactCenter = CGRect(x: 0.045, y: 0.462, width: 0.91, height: 0.336)
+    static let wideStage = CGRect(x: 0, y: 0.012, width: 1, height: 0.802)
+    static let compactStage = CGRect(x: 0, y: 0.024, width: 1, height: 0.746)
+    static let compactMapStage = CGRect(x: 0, y: 0.024, width: 1, height: 0.418)
+    static let wideFooter = CGRect(x: 0.20, y: 0.836, width: 0.60, height: 0.14)
+    static let compactFooter = CGRect(x: 0.055, y: 0.792, width: 0.89, height: 0.158)
+    static let compactMapFooter = CGRect(x: 0.055, y: 0.824, width: 0.89, height: 0.15)
+    static let compactArtHeightPerWidth: CGFloat = 0.56
+    static let compactStageTopBias: CGFloat = 0.20
+    static let compactFooterHeightPerWidth: CGFloat = 0.16
     static let compactFooterGap: CGFloat = 0.022
+    static let footerTileGap: CGFloat = 0.034
 
     static func resolve(_ rect: CGRect, in bounds: CGRect) -> CGRect {
         CGRect(x: bounds.minX + rect.minX * bounds.width, y: bounds.minY + rect.minY * bounds.height,
@@ -52,10 +58,11 @@ enum DashboardSportLayout {
     }
 
     static func stage(in bounds: CGRect, showsMap: Bool) -> CGRect {
-        guard DashboardMapLayout.isCompact(bounds.size) else { return bounds }
+        guard DashboardMapLayout.isCompact(bounds.size) else { return resolve(wideStage, in: bounds) }
         let frame = resolve(showsMap ? compactMapStage : compactStage, in: bounds)
         let height = min(frame.height, frame.width * compactArtHeightPerWidth)
-        return CGRect(x: frame.minX, y: frame.midY - height / 2, width: frame.width, height: height)
+        let y = frame.minY + (frame.height - height) * compactStageTopBias
+        return CGRect(x: frame.minX, y: y, width: frame.width, height: height)
     }
 
     static func footer(in bounds: CGRect, showsMap: Bool) -> CGRect {
@@ -64,6 +71,14 @@ enum DashboardSportLayout {
         let height = min(frame.height, bounds.width * compactFooterHeightPerWidth)
         let y = showsMap ? frame.minY : stage(in: bounds, showsMap: false).maxY + bounds.height * compactFooterGap
         return CGRect(x: frame.minX, y: y, width: frame.width, height: height)
+    }
+
+    static func footerTile(at index: Int, in footer: CGRect) -> CGRect {
+        let count = CGFloat(DashboardSlot.footer.count)
+        let gap = footer.width * footerTileGap
+        let width = (footer.width - (count - 1) * gap) / count
+        return CGRect(x: footer.minX + CGFloat(index) * (width + gap), y: footer.minY,
+                      width: width, height: footer.height)
     }
 
     static func fraction(_ value: Double) -> CGFloat { value.isFinite ? CGFloat(min(1, max(0, value))) : 0 }
@@ -92,8 +107,9 @@ enum DashboardSportLayout {
         "compactMapStage": coordinates(compactMapStage), "footer": coordinates(wideFooter),
         "compactFooter": coordinates(compactFooter), "compactMapFooter": coordinates(compactMapFooter),
         "minAspect": DashboardMapLayout.minimumWideAspect,
-        "compactArtHeightPerWidth": Double(compactArtHeightPerWidth),
+        "compactArtHeightPerWidth": Double(compactArtHeightPerWidth), "compactStageTopBias": Double(compactStageTopBias),
         "compactFooterHeightPerWidth": Double(compactFooterHeightPerWidth), "compactFooterGap": Double(compactFooterGap),
+        "footerTileGap": Double(footerTileGap),
     ]
 
     static func coordinates(_ rect: CGRect) -> [Double] {

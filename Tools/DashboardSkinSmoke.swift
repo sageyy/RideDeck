@@ -193,11 +193,19 @@ struct DashboardSkinSmoke {
         let layout = DashboardSportLayout.self
         let artURL = URL(fileURLWithPath: "RideDeck/Resources/SportCockpit.json")
         let art = try JSONDecoder().decode(DashboardSportArtwork.self, from: Data(contentsOf: artURL))
-        precondition(art.size == [1152, 432] && art.wings.count == 2 && art.digitMasks.count == 10)
+        precondition(art.viewBox.count == 4 && art.wings.count == 2 && art.digitMasks.count == 10)
         precondition(art.facets.count == 7 && art.stripes.count == 2)
+        let canvas = art.canvas
+        precondition(canvas.minX == 0 && canvas.width == 1152 && canvas.height > 0)
+        precondition(art.shell.allSatisfy { canvas.contains(CGPoint(x: $0[0], y: $0[1])) })
+        precondition(art.footerShapes.count == DashboardSlot.footer.count && Set(art.footerShapes).count == 3)
+        for shape in art.footerShapes {
+            precondition(shape.allSatisfy { $0.count == 2 && $0.allSatisfy { (0...1).contains($0) } })
+            precondition(shape.filter { $0[1] == 0 }.count >= 2 && shape.filter { $0[1] == 1 }.count >= 2)
+        }
         let (left, right) = (art.wings[0], art.wings[1])
         func verifyMirror(_ a: [CGFloat], _ b: [CGFloat]) {
-            precondition(a[0] + b[0] == art.size[0] && a[1] == b[1], "Corresponding wing points must be level and mirrored")
+            precondition(a[0] + b[0] == canvas.width && a[1] == b[1], "Corresponding wing points must be level and mirrored")
         }
         for (a, b) in [(left.outer, right.outer), (left.inner, right.inner), (left.spill, right.spill)] {
             precondition(a.count == b.count)
@@ -206,10 +214,10 @@ struct DashboardSkinSmoke {
         verifyMirror(left.roof, right.roof)
         verifyMirror(left.floor, right.floor)
         for (a, b) in [(left.readout, right.readout), (left.legend, right.legend)] {
-            precondition(a[0] + a[2] + b[0] == art.size[0] && a.dropFirst() == b.dropFirst())
+            precondition(a[0] + a[2] + b[0] == canvas.width && a.dropFirst() == b.dropFirst())
         }
         for point in art.shell {
-            precondition(art.shell.contains([art.size[0] - point[0], point[1]]), "The housing must not introduce perspective tilt")
+            precondition(art.shell.contains([canvas.width - point[0], point[1]]), "The housing must not introduce perspective tilt")
         }
         for contour in [art.shell, art.facets[3]] + art.stripes + art.wings.map(\.spill) {
             let ys = contour.map { $0[1] }
@@ -219,6 +227,7 @@ struct DashboardSkinSmoke {
         }
         for (side, wing) in art.wings.enumerated() {
             precondition(wing.outer.count == 3 && wing.inner.count == 3)
+            precondition(wing.legend[1] >= canvas.minY + 4, "Trimming the canvas must leave the top legends visible")
             let outer = layout.vertices(wing.outer), inner = layout.vertices(wing.inner)
             precondition(outer[2].y == wing.roof[1] && inner[2].y == wing.roof[1])
             precondition(outer[0].y == wing.floor[1] && inner[0].y == wing.floor[1])
@@ -238,23 +247,41 @@ struct DashboardSkinSmoke {
             precondition(layout.point(at: 0, along: outer) == outer[0])
             precondition(layout.point(at: 1, along: outer) == outer[2])
         }
-        for size in [CGSize(width: 800, height: 386), CGSize(width: 1920, height: 540),
-                     CGSize(width: 600, height: 600), CGSize(width: 480, height: 720)] {
+        for size in [CGSize(width: 480, height: 216), CGSize(width: 800, height: 386), CGSize(width: 1920, height: 540),
+                     CGSize(width: 600, height: 480), CGSize(width: 599, height: 480),
+                     CGSize(width: 600, height: 600), CGSize(width: 480, height: 720), CGSize(width: 360, height: 780)] {
             let bounds = CGRect(origin: CGPoint(x: 9, y: 11), size: size)
-            let stage = layout.stage(in: bounds, showsMap: true), foot = layout.footer(in: bounds, showsMap: true)
             let center = DashboardMapLayout.viewport(in: bounds, skin: .sport)
-            precondition([stage, foot, center].allSatisfy { bounds.contains($0) })
-            precondition(foot.minY > center.maxY)
-            precondition(abs(center.midX - bounds.midX) < 0.001 && abs(foot.midX - bounds.midX) < 0.001)
-            if DashboardMapLayout.isCompact(size) {
-                precondition(stage.maxY < center.minY)
-                precondition(layout.stage(in: bounds, showsMap: false).maxY < layout.footer(in: bounds, showsMap: false).minY)
-            } else {
-                precondition(stage == bounds)
-                let leftReadoutMaxX = (left.readout[0] + left.readout[2]) / art.size[0]
-                let rightReadoutMinX = right.readout[0] / art.size[0]
-                precondition(center.minX > bounds.minX + bounds.width * leftReadoutMaxX)
-                precondition(center.maxX < bounds.minX + bounds.width * rightReadoutMinX)
+            let compact = DashboardMapLayout.isCompact(size)
+            precondition(bounds.contains(center) && abs(center.midX - bounds.midX) < 0.001)
+            for showsMap in [false, true] {
+                let stage = layout.stage(in: bounds, showsMap: showsMap)
+                let foot = layout.footer(in: bounds, showsMap: showsMap)
+                precondition(bounds.contains(stage) && bounds.contains(foot) && stage.maxY < foot.minY)
+                precondition(abs(foot.midX - bounds.midX) < 0.001 && foot.width > bounds.width * 0.55)
+                precondition(foot.height > (compact ? min(bounds.width, bounds.height) : bounds.height) * 0.12)
+                let roofY = stage.minY + stage.height * (left.roof[1] - canvas.minY) / canvas.height
+                precondition(roofY < bounds.minY + bounds.height * (compact ? 0.19 : 0.09), "Use the upper part of the display")
+                let tiles = DashboardSlot.footer.indices.map { layout.footerTile(at: $0, in: foot) }
+                for tile in tiles {
+                    precondition(foot.insetBy(dx: -0.001, dy: -0.001).contains(tile))
+                    precondition(tile.minY == foot.minY && tile.maxY == foot.maxY)
+                }
+                for (a, b) in zip(tiles, tiles.dropFirst()) {
+                    precondition(b.minX - a.maxX > foot.width * 0.03, "The three cards must be visually separated")
+                }
+                if showsMap {
+                    precondition(foot.minY > center.maxY)
+                    if compact {
+                        precondition(stage.maxY < center.minY)
+                    } else {
+                        precondition(stage.contains(center))
+                        let leftReadoutMaxX = (left.readout[0] + left.readout[2]) / canvas.width
+                        let rightReadoutMinX = right.readout[0] / canvas.width
+                        precondition(center.minX > stage.minX + stage.width * leftReadoutMaxX)
+                        precondition(center.maxX < stage.minX + stage.width * rightReadoutMinX)
+                    }
+                }
             }
             let video = DashboardMapLayout.coreImageViewport(in: bounds, skin: .sport)
             precondition(abs(center.minY + video.maxY - bounds.minY - bounds.maxY) < 0.001)

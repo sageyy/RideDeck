@@ -21,7 +21,7 @@ import Foundation
 enum BrowserReceiverPage {
     /// Sent with hello/format. An open page from an older app build reloads itself,
     /// because its in-page reconnect would otherwise keep running the old script.
-    static var version: String { "1.0.16-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
+    static var version: String { "1.0.17-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
     static var html: Data {
         if CarWithinLanguage.isEnglish,
            let url = Bundle.main.url(forResource: "Receiver.en", withExtension: "html"),
@@ -177,12 +177,14 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 #telemetry .sface,#telemetry .sfooter{position:absolute}
 #telemetry .sface{overflow:hidden}
 #telemetry .sfooter{display:flex;align-items:stretch;margin:0}
-#telemetry .sfooter>div{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 calc(var(--column) * .103);line-height:1.1;clip-path:polygon(19% 0,98% 0,78% 100%,0 100%);background:linear-gradient(167deg,#184b86 0%,#102c53 53%,#21548c 100%)}
-#telemetry .sfooter>div:nth-child(2){filter:brightness(.95)}
-#telemetry .sfooter>div:nth-child(3){filter:brightness(.87)}
-#telemetry .sfooter b,#telemetry .sfooter span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#telemetry .sfooter span{font-size:max(6px,calc(var(--foot) * .27));color:#b6d1eb}
-#telemetry .sfooter b{font-size:max(7px,min(calc(var(--foot) * .46),calc(var(--column) * .165)));font-weight:850}
+#telemetry .sfooter>div{flex:1;min-width:0;position:relative;--accent:#64caff;background:linear-gradient(#184671,#10243d)}
+#telemetry .sfooter>div+div{margin-left:var(--tile-gap)}
+#telemetry .sfooter>div:nth-child(2){--accent:#c4d7ed;background:linear-gradient(#364864,#1a263b)}
+#telemetry .sfooter>div:nth-child(3){--accent:#ff6875;background:linear-gradient(#672737,#311620)}
+#telemetry .sfooter>div::before{content:"";position:absolute;top:4.8%;left:30%;right:30%;height:max(1px,calc(var(--foot) * .04));border-radius:99px;background:var(--accent)}
+#telemetry .sfooter b,#telemetry .sfooter span{position:absolute;left:13%;width:74%;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#telemetry .sfooter span{top:14%;line-height:calc(var(--foot) * .29);font-size:min(calc(var(--foot) * .27),calc(var(--column) * var(--label-fit,.148)));font-weight:600;color:#b6d1eb}
+#telemetry .sfooter b{top:42%;line-height:calc(var(--foot) * .53);font-size:min(calc(var(--foot) * .46),calc(var(--column) * var(--value-fit,.229)));font-weight:850;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body><main><div id="picture"><video id="video" muted autoplay playsinline disablepictureinpicture disableremoteplayback></video><canvas id="view" hidden></canvas><canvas id="hold" hidden></canvas></div><div id="touch"></div></main>
@@ -622,11 +624,11 @@ function sportDashboard(m,bounds,frame,windowStyle,validRect,esc){
  if(compact){
   const aspect=bounds.w/bounds.h;
   scene[3]=Math.min(stage[3],aspect*g.compactArtHeightPerWidth);
-  scene[1]+=(stage[3]-scene[3])/2;
+  scene[1]+=(stage[3]-scene[3])*g.compactStageTopBias;
   cards[3]=Math.min(foot[3],aspect*g.compactFooterHeightPerWidth);
   if(!frame)cards[1]=scene[1]+scene[3]+g.compactFooterGap;
  }
- const [W,H]=art.size,pct=([x,y,w,h])=>`left:${x*100}%;top:${y*100}%;width:${w*100}%;height:${h*100}%`;
+ const [X,Y,W,H]=art.viewBox,pct=([x,y,w,h])=>`left:${x*100}%;top:${y*100}%;width:${w*100}%;height:${h*100}%`;
  const f=n=>Number(n.toFixed(3)),xy=p=>p.map(f).join(' ');
  const path=(p,close=false)=>`M${p.map(xy).join(' L')}${close?'Z':''}`;
  const paint=(p,fill,opacity=1,cls='')=>`<path${cls?' class="'+cls+'"':''} d="${path(p,true)}" fill="${fill}" opacity="${opacity}"/>`;
@@ -644,9 +646,9 @@ function sportDashboard(m,bounds,frame,windowStyle,validRect,esc){
   +gradient('fill1',...axes[1],[[0,'#a50921'],[.53,'#f42b38'],[1,'#ff3040']]);
  const cut=!!frame&&!compact;
  if(cut){
-  const {clip}=frame,scaleX=W/(stage[2]*bounds.w),scaleY=H/(stage[3]*bounds.h);
-  const x=(clip.x0-bounds.x-stage[0]*bounds.w)*scaleX,y=(clip.y0-bounds.y-stage[1]*bounds.h)*scaleY;
-  defs+=`<mask id="cockpit-hole" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="white"/><rect x="${f(x)}" y="${f(y)}" width="${f(clip.w*scaleX)}" height="${f(clip.h*scaleY)}" fill="black"/></mask>`;
+  const {clip}=frame,scaleX=W/(scene[2]*bounds.w),scaleY=H/(scene[3]*bounds.h);
+  const x=X+(clip.x0-bounds.x-scene[0]*bounds.w)*scaleX,y=Y+(clip.y0-bounds.y-scene[1]*bounds.h)*scaleY;
+  defs+=`<mask id="cockpit-hole" maskUnits="userSpaceOnUse" x="${X}" y="${Y}" width="${W}" height="${H}"><rect x="${X}" y="${Y}" width="${W}" height="${H}" fill="white"/><rect x="${f(x)}" y="${f(y)}" width="${f(clip.w*scaleX)}" height="${f(clip.h*scaleY)}" fill="black"/></mask>`;
  }
  let face=paint(art.shell,ink('glass'),1,'s-shell');
  art.facets.forEach((p,i)=>{if(!cut||i!==3)face+=paint(p,ink('facet'),1,i===3?'scenter':'s-facet')});
@@ -685,7 +687,7 @@ function sportDashboard(m,bounds,frame,windowStyle,validRect,esc){
   const scale=Array.isArray(ticks)?ticks.slice(0,9):[];
   for(let j=0;j<scale.length;j++){
    const [x,y]=at(j/Math.max(1,scale.length-1),w.outer),sign=left?-1:1,anchor=x+sign*15;
-   const tw=Math.min(76,left?anchor-3:W-anchor-3),r=[left?anchor-tw:anchor,y-9,tw,18];
+   const tw=Math.min(76,left?anchor-X-3:X+W-anchor-3),r=[left?anchor-tw:anchor,y-9,tw,18];
    out+=line([[x+sign*2,y],[x+sign*9,y]],1.6,light,.64);
    if(scale[j]&&(!compact||j%2===0))out+=(left&&digits(scale[j],r,dim,true))||lettering(scale[j],r,20,left?dim:light,left?'end':'start');
   }
@@ -700,11 +702,20 @@ function sportDashboard(m,bounds,frame,windowStyle,validRect,esc){
   if(left)out+=lettering(metric.label,[rx,ry+rh+1,rw,20],16,dim,'middle',500);
   return '<g class="swing '+(left?'left':'right')+'">'+out+'</g>';
  };
- const stats=`<div class="sfooter" style="${pct(cards)};--foot:${bounds.h*cards[3]}px;--column:${bounds.w*cards[2]/3}px">${[0,1,2].map(i=>{
-  const p=(m.stats||[])[i];return p?`<div><span>${esc(p.label)}</span><b>${esc(p.value)}</b></div>`:'<div></div>';
+ const width=bounds.w*cards[2],gap=width*g.footerTileGap,count=art.footerShapes.length,column=(width-(count-1)*gap)/count;
+ // Fit to the text box without measuring the DOM after every telemetry update.
+ const textFit=(value,limit)=>{
+  let ems=0;
+  for(const c of String(value))ems+=c===' '||c==='.'||c===':'?.34:'mMwW'.includes(c)?.94:c.codePointAt(0)<0x250?.64:1.04;
+  return f(Math.min(limit,.70/Math.max(1,ems)));
+ };
+ const stats=`<div class="sfooter" style="${pct(cards)};--foot:${bounds.h*cards[3]}px;--column:${column}px;--tile-gap:${gap}px">${art.footerShapes.map((shape,i)=>{
+  const p=(m.stats||[])[i],clip=shape.map(([x,y])=>`${f(x*100)}% ${f(y*100)}%`).join(',');
+  const fit=p?`;--label-fit:${textFit(p.label,.148)};--value-fit:${textFit(p.value,.229)}`:'';
+  return `<div style="clip-path:polygon(${clip})${fit}">${p?`<span>${esc(p.label)}</span><b>${esc(p.value)}</b>`:''}</div>`;
  }).join('')}</div>`;
  const matte=frame?`<div class="dmap" style="${windowStyle}"></div>`:'';
- return `<div class="dash sport${frame?' with-map':''}${compact?' compact':''}">${matte}<svg class="sface" style="${pct(scene)}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs>${defs}</defs><g${cut?' mask="url(#cockpit-hole)"':''}>${face}</g>${wing(art.wings[0],0,{label:m.unit,value:m.speed},m.ticks,m.ratio,m.danger)}${wing(art.wings[1],1,m.secondary,m.secondaryTicks,m.secondaryLevel)}</svg>${stats}</div>`;
+ return `<div class="dash sport${frame?' with-map':''}${compact?' compact':''}">${matte}<svg class="sface" style="${pct(scene)}" viewBox="${art.viewBox.join(' ')}" preserveAspectRatio="none" aria-hidden="true"><defs>${defs}</defs><g${cut?' mask="url(#cockpit-hole)"':''}>${face}</g>${wing(art.wings[0],0,{label:m.unit,value:m.speed},m.ticks,m.ratio,m.danger)}${wing(art.wings[1],1,m.secondary,m.secondaryTicks,m.secondaryLevel)}</svg>${stats}</div>`;
 }
 function applyDashboard(m){
  const el=$('#telemetry'),bounds=alignReadout(el);
@@ -723,7 +734,8 @@ function applyDashboard(m){
  if(skin==='sport'&&!frame&&!readoutWindow)clearFingers();
  placeReadoutPicture(frame);
  const H=compact?Math.min(bounds.h,bounds.w*.85):bounds.h;
- const sig=JSON.stringify(m)+'|'+Math.round(H)+'|'+compact+'|'+picturePlacement;
+ const sportSize=skin==='sport'?'|'+bounds.w+'x'+bounds.h:'';
+ const sig=JSON.stringify(m)+'|'+Math.round(H)+'|'+compact+'|'+picturePlacement+sportSize;
  if(sig===lastDashboardSig){el.hidden=false;return}
  lastDashboardSig=sig;lastPanelSig='';
  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));

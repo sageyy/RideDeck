@@ -26,11 +26,12 @@ const sport = {
     secondary: {label: 'G force', value: '0.00 g'}, secondaryLevel: 0,
     secondaryTicks: ['0.0','','0.25','','0.50','','0.75','','1.0'],
     stats: [{label: 'Lean', value: '+12.4°'}, {label: 'Top speed', value: '92 km/h'}, {label: 'Time', value: '10:09'}],
-    sport: {wideStage: [0,0,1,1], compactStage: [0,.126,1,.601], compactMapStage: [0,.025,1,.483],
-            footer: [.383,.894,.234,.084], compactFooter: [.14,.784,.72,.092], compactMapFooter: [.14,.876,.72,.092],
-            minAspect: 1.25, compactArtHeightPerWidth: .52, compactFooterHeightPerWidth: .106, compactFooterGap: .022},
+    sport: {wideStage: [0,.012,1,.802], compactStage: [0,.024,1,.746], compactMapStage: [0,.024,1,.418],
+            footer: [.20,.836,.60,.14], compactFooter: [.055,.792,.89,.158], compactMapFooter: [.055,.824,.89,.15],
+            minAspect: 1.25, compactArtHeightPerWidth: .56, compactStageTopBias: .20,
+            compactFooterHeightPerWidth: .16, compactFooterGap: .022, footerTileGap: .034},
 };
-const sportViewport = {wide: [.302,.198,.396,.611], compact: [.045,.516,.91,.327]};
+const sportViewport = {wide: [.302,.136,.396,.582], compact: [.045,.462,.91,.336]};
 
 for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', 'RideDeck/Resources/Localization/Receiver.en.html']) {
     const html = fs.readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
@@ -249,10 +250,19 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     const paths = cls => [...body.innerHTML.matchAll(new RegExp(`class="${cls}" d="([^"]+)"`, 'g'))]
         .map(([, d]) => d.match(/[\d.]+/g).map(Number));
     const progress = () => paths('sprogress');
+    const readRect = kind => {
+        const position = new RegExp(`class="${kind}" style="left:([\\d.]+)%;top:([\\d.]+)%;width:([\\d.]+)%;height:([\\d.]+)%`);
+        const match = body.innerHTML.match(position);
+        assert.ok(match, `missing ${kind} geometry`);
+        const [x, y, w, h] = match.slice(1).map(n => Number(n) / 100);
+        return {x, y, w, h};
+    };
+    const tileGap = () => Number(body.innerHTML.match(/--tile-gap:([\d.]+)px/)[1]);
+    const [artX, artY, artW, artH] = sportArt.viewBox;
     const assertMirrored = ([left, right]) => {
         assert.equal(left.length, right.length);
         for (let i = 0; i < left.length; i += 2) {
-            approx(left[i] + right[i], sportArt.size[0]);
+            approx(left[i] + right[i], artW);
             assert.equal(left[i + 1], right[i + 1]);
         }
     };
@@ -273,13 +283,19 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
         }
     }
     const [leftX, rightX] = [blue, red].map(w => w.readout[0] + w.readout[2] / 2);
-    assert.equal(leftX + rightX, sportArt.size[0]);
+    assert.equal(leftX + rightX, artW);
     assert.deepEqual(blue.readout.slice(1), red.readout.slice(1));
-    const footer = body.innerHTML.match(/class="sfooter" style="left:([\d.]+)%;top:[\d.]+%;width:([\d.]+)%/);
-    assert.ok(footer);
-    approx(Number(footer[1]) + Number(footer[2]) / 2, 50);
+    const scene = readRect('sface'), footer = readRect('sfooter');
+    assert.ok(scene.y + scene.h * (blue.roof[1] - artY) / artH < .09, 'the wings use the space near the top');
+    assert.ok(scene.y + scene.h < footer.y && footer.y + footer.h < 1);
+    approx(footer.x + footer.w / 2, .5);
+    assert.ok(footer.w > .55 && footer.h > .12, 'the row is wider and taller');
+    assert.ok(tileGap() > 800 * footer.w * .03, 'tiles have a visible gap');
+    assert.match(html, /\.sfooter>div\+div\{margin-left:var\(--tile-gap\)\}/);
+    const cards = [...body.innerHTML.matchAll(/<div style="clip-path:polygon\(([^)]+)\)[^"]*"><span>/g)];
+    assert.equal(new Set(cards.map(([, shape]) => shape)).size, 3, 'every tile has a different outline');
     assert.match(body.innerHTML, /<span>Time<\/span><b>10:09<\/b>/);
-    assert.equal((body.innerHTML.match(/<div><span>/g) || []).length, 3);
+    assert.match(body.innerHTML, new RegExp(`viewBox="${sportArt.viewBox.join(' ')}"`));
     assert.match(body.innerHTML, /class="s-digit"[^>]*fill-rule="evenodd"/);
     assert.equal(progress().length, 0, 'a zero reading must not paint any active band');
     const zeroCursors = paths('stip');
@@ -316,8 +332,13 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     const sportClip = call('readoutWindow.clip');
     approx(sportClip.w, 800 * sportViewport.wide[2]);
     approx(sportClip.x0 + sportClip.w / 2, 400);
-    assert.ok(sportClip.x0 > 800 * (blue.readout[0] + blue.readout[2]) / sportArt.size[0]);
-    assert.ok(sportClip.x0 + sportClip.w < 800 * red.readout[0] / sportArt.size[0]);
+    assert.ok(sportClip.x0 > 800 * (blue.readout[0] + blue.readout[2]) / artW);
+    assert.ok(sportClip.x0 + sportClip.w < 800 * red.readout[0] / artW);
+    const [, hx, hy, hw, hh] = body.innerHTML.match(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" fill="black"/).map(Number);
+    approx(hx, artX + (sportClip.x0 - 800 * scene.x) * artW / (800 * scene.w));
+    approx(hy, artY + (sportClip.y0 - 386 * scene.y) * artH / (386 * scene.h));
+    approx(hw, sportClip.w * artW / (800 * scene.w));
+    approx(hh, sportClip.h * artH / (386 * scene.h));
     assert.equal(sidebar.hidden, true, 'sport defaults to the uncropped source');
     tap(sportClip.x0 - 2, sportClip.y0 + sportClip.h / 2);
     assert.equal(messages.length, beforeTap);
@@ -328,17 +349,36 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.deepEqual(messages.at(-1), {type: 'touches', points: []});
     assert.equal(call('readoutWindow'), null);
     assert.deepEqual(Object.keys(viewport.style), ['setProperty']);
+    const wideGap = tileGap(), beforeWideResize = bodyUpdates;
+    window.innerWidth = 960; context.fmt = {width: 960, height: 386}; view.width = 960;
+    call('refreshReadout()');
+    assert.equal(bodyUpdates, beforeWideResize + 1, 'a width-only resize must update the sport geometry');
+    approx(tileGap() / wideGap, 960 / 800);
+    call('refreshReadout()');
+    assert.equal(bodyUpdates, beforeWideResize + 1, 'unchanged readouts still reuse the current layout');
     window.innerWidth = 480; window.innerHeight = 720; view.width = 480; view.height = 720;
     context.fmt = {width: 480, height: 720};
     call('receiveReadout({...sport,map:sportMap,ratio:.25,secondaryLevel:.25})');
     assert.match(body.innerHTML, /dash sport with-map compact/);
     const portraitClip = call('readoutWindow.clip');
-    assert.ok(portraitClip.y0 > 720 * (.025 + .483), 'portrait map starts below the entire cockpit');
-    assert.ok(portraitClip.y0 + portraitClip.h < 720 * .876, 'map must leave the three modules visible');
     assert.equal(progress().length, 2);
-    const portraitStage = body.innerHTML.match(/class="sface" style="left:0%;top:([\d.]+)%;width:100%;height:([\d.]+)%"/);
-    assert.ok(portraitStage);
-    approx(Number(portraitStage[2]) / 100 * 720, 480 * .52);
-    assert.ok((Number(portraitStage[1]) + Number(portraitStage[2])) / 100 * 720 < portraitClip.y0);
+    const portraitStage = readRect('sface'), portraitFoot = readRect('sfooter');
+    approx(portraitStage.h * 720, 480 * sport.sport.compactArtHeightPerWidth);
+    assert.ok(portraitStage.y < .045 && (portraitStage.y + portraitStage.h) * 720 < portraitClip.y0);
+    assert.ok(portraitClip.y0 + portraitClip.h < portraitFoot.y * 720, 'map must leave the larger modules visible');
+    approx(portraitFoot.h * 720, 480 * sport.sport.compactFooterHeightPerWidth);
+    approx(portraitFoot.x + portraitFoot.w / 2, .5);
+    const valueFit = body.innerHTML.match(/--value-fit:([\d.]+)"><span>Top speed<\/span><b>92 km\/h<\/b>/);
+    assert.ok(valueFit && Number(valueFit[1]) < .18, 'narrow cards fit the entire speed and its unit');
+    call('receiveReadout(sport)');
+    const noMapStage = readRect('sface'), noMapFoot = readRect('sfooter');
+    assert.ok(noMapStage.y < .12, 'avoid vertically centering the cockpit far from the top on tall screens');
+    approx(noMapFoot.y - noMapStage.y - noMapStage.h, sport.sport.compactFooterGap);
+    assert.ok(noMapFoot.y + noMapFoot.h <= 1);
+    window.innerWidth = 600; window.innerHeight = 600; view.width = 600; view.height = 600;
+    context.fmt = {width: 600, height: 600};
+    call('refreshReadout()');
+    const squareStage = readRect('sface'), squareFoot = readRect('sfooter');
+    assert.ok(squareStage.y + squareStage.h < squareFoot.y && squareFoot.y + squareFoot.h < 1);
     console.log(`${path}: navigation/sport layouts, progress, touch routing, clock, gravity dial and visibility OK`);
 }

@@ -154,7 +154,10 @@ enum DashboardSkinRenderer {
                                      sportGradient([0xa50921, 0xf42b38, 0xff3040], stops: [0, 0.53, 1])]
     private static let sportGrooves = [sportGradient([0x143056, 0x122746, 0x114f83], stops: [0, 0.45, 1]),
                                        sportGradient([0x4a101e, 0x2e1021, 0x6e1422], stops: [0, 0.45, 1])]
-    private static let sportFooter = sportGradient([0x174c86, 0x102c53, 0x21548c], stops: [0, 0.58, 1])
+    private static let sportFooterGradients = [sportGradient([0x184671, 0x10243d], stops: [0, 1]),
+                                               sportGradient([0x364864, 0x1a263b], stops: [0, 1]),
+                                               sportGradient([0x672737, 0x311620], stops: [0, 1])]
+    private static let sportFooterAccents = [sportColor(0x64caff), sportColor(0xc4d7ed), sportColor(0xff6875)]
 
     private static func sportColor(_ rgb: UInt32, alpha: CGFloat = 1) -> UIColor {
         UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
@@ -175,10 +178,12 @@ enum DashboardSkinRenderer {
         }
         let compact = DashboardMapLayout.isCompact(rect.size)
         let stage = DashboardSportLayout.stage(in: rect, showsMap: readout.showsMap)
+        let canvas = art.canvas
         func insideStage(_ draw: () -> Void) {
             context.saveGState()
             context.translateBy(x: stage.minX, y: stage.minY)
-            context.scaleBy(x: stage.width / art.size[0], y: stage.height / art.size[1])
+            context.scaleBy(x: stage.width / canvas.width, y: stage.height / canvas.height)
+            context.translateBy(x: -canvas.minX, y: -canvas.minY)
             draw()
             context.restoreGState()
         }
@@ -193,22 +198,22 @@ enum DashboardSkinRenderer {
         }
 
         let footer = DashboardSportLayout.footer(in: rect, showsMap: readout.showsMap)
-        let tileWidth = footer.width / CGFloat(readout.footer.count), height = footer.height
         for (index, metric) in readout.footer.enumerated() {
-            let tile = CGRect(x: footer.minX + CGFloat(index) * tileWidth, y: footer.minY,
-                              width: tileWidth, height: height)
-            let slant = min(tileWidth * 0.26, height * 0.52), gap = max(1, tileWidth * 0.023)
-            let outline = sportPath([CGPoint(x: tile.minX + slant, y: tile.minY),
-                                     CGPoint(x: tile.maxX - gap, y: tile.minY),
-                                     CGPoint(x: tile.maxX - gap - slant, y: tile.maxY),
-                                     CGPoint(x: tile.minX, y: tile.maxY)], closed: true)
-            sportFill(outline, gradient: sportFooter, color: sportColor(0x143765),
+            let tile = DashboardSportLayout.footerTile(at: index, in: footer), height = tile.height
+            let outline = sportPath(art.footerShapes[index].map {
+                CGPoint(x: tile.minX + tile.width * $0[0], y: tile.minY + height * $0[1])
+            }, closed: true)
+            sportFill(outline, gradient: sportFooterGradients[index], color: navigationBackground,
                       start: CGPoint(x: tile.midX, y: tile.minY), end: CGPoint(x: tile.midX, y: tile.maxY), context: context)
+            let accentY = tile.minY + height * 0.068
+            let accent = sportPath([CGPoint(x: tile.minX + tile.width * 0.30, y: accentY),
+                                    CGPoint(x: tile.maxX - tile.width * 0.30, y: accentY)])
+            sportStroke(accent, width: max(1, height * 0.04), color: sportFooterAccents[index])
             guard let metric else { continue }
-            let textX = tile.minX + slant * 0.55, textWidth = tile.width - slant * 1.1 - gap
-            let label = CGRect(x: textX, y: tile.minY + height * 0.02, width: textWidth, height: height * 0.40)
-            let value = CGRect(x: textX, y: tile.minY + height * 0.39, width: textWidth, height: height * 0.56)
-            text(metric.label, in: label, size: min(height * 0.30, textWidth * 0.22), weight: .semibold, color: sportDim)
+            let textX = tile.minX + tile.width * 0.13, textWidth = tile.width * 0.74
+            let label = CGRect(x: textX, y: tile.minY + height * 0.14, width: textWidth, height: height * 0.29)
+            let value = CGRect(x: textX, y: tile.minY + height * 0.42, width: textWidth, height: height * 0.53)
+            text(metric.label, in: label, size: min(height * 0.27, textWidth * 0.20), weight: .semibold, color: sportDim)
             text(metric.value, in: value, size: min(height * 0.46, textWidth * 0.31), weight: .heavy, color: .white)
         }
     }
@@ -266,12 +271,12 @@ enum DashboardSkinRenderer {
         sportStroke(innerRail, width: 2.6, color: light.withAlphaComponent(0.79))
 
         let left = side == 0
-        let tickWidth: CGFloat = 7
+        let tickWidth: CGFloat = 7, rightEdge = art.canvas.maxX
         for (index, tick) in ticks.enumerated() {
             let position = layout.point(at: CGFloat(index) / CGFloat(max(1, ticks.count - 1)), along: outer)
             let sign: CGFloat = left ? -1 : 1
             let anchor = position.x + sign * (tickWidth + 8)
-            let width = min(76, left ? anchor - 3 : art.size[0] - anchor - 3)
+            let width = min(76, left ? anchor - 3 : rightEdge - anchor - 3)
             let tickLine = sportPath([CGPoint(x: position.x + sign * 2, y: position.y),
                                       CGPoint(x: position.x + sign * (tickWidth + 2), y: position.y)])
             sportStroke(tickLine, width: 1.6, color: light.withAlphaComponent(0.64))
