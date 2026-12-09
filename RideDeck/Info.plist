@@ -70,6 +70,8 @@
 	<string>CarPlay 音频链路可能使用麦克风回传语音，RideDeck 仅在建立音频会话时请求。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>RideDeck 读取相册图片用于车辆照片设置。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>RideDeck 仅在你点按“保存到相册”后，将微信收款码添加到相册。</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_airplay._tcp</string>

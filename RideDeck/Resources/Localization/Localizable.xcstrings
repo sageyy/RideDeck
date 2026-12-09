@@ -20013,13 +20013,79 @@
         }
       }
     },
-    "请在支付宝内核对收款人，输入金额并确认。": {
+    "微信": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verify the recipient, enter an amount, and confirm in Alipay."
+            "value": "WeChat"
+          }
+        }
+      }
+    },
+    "微信收款码": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WeChat payment QR code"
+          }
+        }
+      }
+    },
+    "复制支付宝账号": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Alipay account"
+          }
+        }
+      }
+    },
+    "可在支付宝转账中粘贴该账号。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste the account in Alipay Transfer."
+          }
+        }
+      }
+    },
+    "可在微信「扫一扫」中从相册选择这张收款码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Scan in WeChat and select this payment code from Photos."
+          }
+        }
+      }
+    },
+    "请在系统设置中允许 RideDeck 添加照片，然后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow RideDeck to add photos in Settings, then try again."
+          }
+        }
+      }
+    },
+    "暂不可用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable"
           }
         }
       }
