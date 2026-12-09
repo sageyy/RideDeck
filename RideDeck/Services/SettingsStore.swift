@@ -47,6 +47,8 @@ final class SettingsStore {
 
     static let homeWeatherKey = "ridedeck.settings.homeWeather"
     static let liveTrackKey = "ridedeck.settings.liveTrack"
+    static let pictureInPictureKey = "ridedeck.settings.pictureInPicture"
+    static let keepAliveCarPlayKey = "ridedeck.settings.keepAliveCarPlay"
     static let leanThresholdOptions: [Double] = [0, 5, 10, 15, 20, 30, 45]
 
     static func leanThresholdTitle(_ value: Double) -> String {
@@ -57,23 +59,24 @@ final class SettingsStore {
         static let autoJoinWiFi = "ridedeck.settings.autoJoinWiFi"
         static let backgroundRecording = "ridedeck.settings.backgroundRecording"
         static let autoStartOnLaunch = "ridedeck.settings.autoStartOnLaunch"
-        static let keepAliveCarPlay = "ridedeck.settings.keepAliveCarPlay"
         static let autoReconnectCarPlay = "ridedeck.settings.autoReconnectCarPlay"
         static let unitSystem = "ridedeck.settings.unitSystem"
         static let shareMasksEndpoints = "ridedeck.settings.shareMasksEndpoints"
         static let leanRecordThreshold = "ridedeck.settings.leanRecordThreshold"
     }
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
 
-    private init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         defaults.register(defaults: [
             Self.liveTrackKey: true,
             Self.homeWeatherKey: true,
             Key.autoJoinWiFi: false,
             Key.backgroundRecording: true,
             Key.autoStartOnLaunch: false,
-            Key.keepAliveCarPlay: true,
+            Self.keepAliveCarPlayKey: true,
+            Self.pictureInPictureKey: true,
             Key.autoReconnectCarPlay: true,
             Key.unitSystem: RideUnitSystem.metric.rawValue,
             Key.shareMasksEndpoints: true,
@@ -113,8 +116,14 @@ final class SettingsStore {
 
     /// 锁屏或切到后台时用静音音频保持 CarPlay 会话（CarWithin 的「锁屏与后台继续运行」）。
     var keepAliveCarPlay: Bool {
-        get { defaults.bool(forKey: Key.keepAliveCarPlay) }
-        set { set(newValue, Key.keepAliveCarPlay) }
+        get { defaults.bool(forKey: Self.keepAliveCarPlayKey) }
+        set { set(newValue, Self.keepAliveCarPlayKey) }
+    }
+
+    /// App 全局开关：只控制系统画中画，不停投屏或修改车辆输出设置。
+    var pictureInPictureEnabled: Bool {
+        get { defaults.bool(forKey: Self.pictureInPictureKey) }
+        set { set(newValue, Self.pictureInPictureKey) }
     }
 
     /// 仪表意外断开后自动重连（CarWithin 的自动重连）。

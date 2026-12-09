@@ -82,6 +82,7 @@ final class SettingsViewController: RDSettingsPageHost {
     private let backgroundSwitch = UISwitch()
     private let autoStartSwitch = UISwitch()
     private let keepAliveSwitch = UISwitch()
+    private let pictureInPictureSwitch = UISwitch()
     private let autoReconnectSwitch = UISwitch()
     private let unitMenu = ChoiceMenu(items: RideUnitSystem.allCases.map(\.title))
     private let sharePrivacySwitch = UISwitch()
@@ -100,6 +101,7 @@ final class SettingsViewController: RDSettingsPageHost {
         backgroundSwitch.addTarget(self, action: #selector(backgroundChanged(_:)), for: .valueChanged)
         autoStartSwitch.addTarget(self, action: #selector(autoStartChanged(_:)), for: .valueChanged)
         keepAliveSwitch.addTarget(self, action: #selector(keepAliveChanged(_:)), for: .valueChanged)
+        pictureInPictureSwitch.addTarget(self, action: #selector(pictureInPictureChanged(_:)), for: .valueChanged)
         autoReconnectSwitch.addTarget(self, action: #selector(autoReconnectChanged(_:)), for: .valueChanged)
         unitMenu.addTarget(self, action: #selector(unitChanged(_:)), for: .valueChanged)
         sharePrivacySwitch.addTarget(self, action: #selector(sharePrivacyChanged(_:)), for: .valueChanged)
@@ -150,12 +152,13 @@ final class SettingsViewController: RDSettingsPageHost {
                     VehicleEditViewController(vehicle: VehicleStore.shared.selectedVehicle, showConnection: true)
                 }
             ]),
-            SettingsSection("输出与投屏", footer: "每辆车保存自己的输出方式、仪表 IP、画面和声音，切换车辆后自动读取。", [
+            SettingsSection("输出与投屏", footer: "每辆车保存自己的输出方式、仪表 IP、画面和声音，切换车辆后自动读取。画中画开关适用于所有车辆；自动开启还需打开「锁屏与后台保持 CarPlay」及 iOS 的自动画中画。", [
                 .action("当前输出",
                         icon: ("airplayvideo", theme.orange),
                         detail: { CarPlayService.shared.statusMessage }) {
                     CarPlayService.shared.toggle()
                 },
+                .control("显示画中画", icon: ("pip", theme.blue), pictureInPictureSwitch),
                 .page("蚂蚁 ANT BMS", icon: ("battery.100", .systemGreen)) {
                     CarPlayService.shared.bms.settingsPage()
                 },
@@ -214,6 +217,7 @@ final class SettingsViewController: RDSettingsPageHost {
         backgroundSwitch.setOn(settings.backgroundRecording, animated: false)
         autoStartSwitch.setOn(settings.autoStartOnLaunch, animated: false)
         keepAliveSwitch.setOn(settings.keepAliveCarPlay, animated: false)
+        pictureInPictureSwitch.setOn(settings.pictureInPictureEnabled, animated: false)
         autoReconnectSwitch.setOn(settings.autoReconnectCarPlay, animated: false)
         unitMenu.selectedSegmentIndex = settings.unitSystem.rawValue
         sharePrivacySwitch.setOn(settings.shareMasksEndpointsByDefault, animated: false)
@@ -252,6 +256,11 @@ final class SettingsViewController: RDSettingsPageHost {
     @objc private func keepAliveChanged(_ sender: UISwitch) {
         SettingsStore.shared.keepAliveCarPlay = sender.isOn
         DiagnosticLogStore.shared.append("[设置] 锁屏与后台保持 CarPlay：\(sender.isOn ? "开" : "关")")
+    }
+
+    @objc private func pictureInPictureChanged(_ sender: UISwitch) {
+        SettingsStore.shared.pictureInPictureEnabled = sender.isOn
+        DiagnosticLogStore.shared.append("[设置] 显示画中画：\(sender.isOn ? "开" : "关")")
     }
 
     @objc private func autoReconnectChanged(_ sender: UISwitch) {

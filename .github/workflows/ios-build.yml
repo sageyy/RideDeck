@@ -60,6 +60,11 @@ jobs:
           xcrun swiftc RideDeck/Services/CarPlayNetwork.swift Tools/CarPlayNetworkSmoke.swift -o /tmp/ridedeck-carplay-smoke
           /tmp/ridedeck-carplay-smoke
 
+      - name: 测试画中画开关默认值、持久化与后台设置隔离
+        run: |
+          xcrun swiftc RideDeck/Services/SettingsStore.swift Tools/CarPlayPictureInPictureSmoke.swift -o /tmp/ridedeck-pip-smoke
+          /tmp/ridedeck-pip-smoke
+
       - name: 测试倾角峰值、界面按需刷新和车辆画面设置
         run: |
           xcrun swiftc RideDeck/Services/LeanCalibration.swift RideDeck/Services/RidePresentationPolicy.swift \

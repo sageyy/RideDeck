@@ -88,6 +88,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         markerToast.textColor = Theme.color(GlassDesign.Focus.palette.text)
         markerToast.numberOfLines = 0
         toastSurface.isHidden = true
+        toastSurface.isUserInteractionEnabled = false
         toastSurface.rd_fill(with: markerToast, insets: .init(top: GlassDesign.small, left: GlassDesign.inset,
                                                                 bottom: GlassDesign.small, right: GlassDesign.inset))
         view.addSubview(toastSurface)
@@ -419,6 +420,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
 
         pipButton = dockButton(title: "画中画", icon: "pip.enter", color: .white)
         pipButton.addTarget(self, action: #selector(togglePictureInPicture), for: .touchUpInside)
+        refreshPictureInPictureButton()
 
         finishButton = dockButton(title: "结束并保存", icon: "xmark.circle",
                                   color: Theme.shared.destructive)
@@ -508,7 +510,11 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             refreshLayerButton()
             refreshCarPlayLayer()
         case .rideDeckSettingsChanged:
-            if (notification.object as? String) == SettingsStore.liveTrackKey { loadExistingTrack() }
+            switch notification.object as? String {
+            case SettingsStore.liveTrackKey: loadExistingTrack()
+            case SettingsStore.pictureInPictureKey: refreshPictureInPictureButton()
+            default: break
+            }
         case .rideDeckThemeChanged:
             applyTheme()
         case UIApplication.didEnterBackgroundNotification:
@@ -686,13 +692,14 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         showFeedback(success ? "已标记当前位置" : "定位信号弱，未标记")
     }
 
-    private func showFeedback(_ message: String) {
+    private func showFeedback(_ message: String, duration: TimeInterval = 2) {
         markerToastWork?.cancel()
         markerToast.text = message
+        view.bringSubviewToFront(toastSurface)
         toastSurface.isHidden = false
         let work = DispatchWorkItem { [weak self] in self?.toastSurface.isHidden = true }
         markerToastWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
     }
 
     func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
@@ -752,12 +759,26 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         if isShowingCarPlay { switchToMap() } else { switchToCarPlay() }
     }
 
-    /// 系统画中画：CarPlay 画面浮在其他 App 上层时仍可观看（触控由 CarPlay 会话本身接管）。
+    private func refreshPictureInPictureButton() {
+        pipButton.isHidden = !SettingsStore.shared.pictureInPictureEnabled
+    }
+
+    /// PiP takes its source from the inline CarPlay renderer, not from the map layer.
     @objc private func togglePictureInPicture() {
-        if CarPlayService.shared.isPictureInPictureActive {
-            CarPlayService.shared.stopPictureInPicture()
-        } else {
-            _ = CarPlayService.shared.startPictureInPicture()
+        guard SettingsStore.shared.pictureInPictureEnabled else { return }
+        let service = CarPlayService.shared
+        if service.isPictureInPictureActive {
+            service.stopPictureInPicture()
+            return
+        }
+        if service.isConnected {
+            if isShowingCarPlay { refreshCarPlayLayer() } else { switchToCarPlay() }
+            view.layoutIfNeeded()
+        }
+        service.startPictureInPicture { [weak self] message in
+            guard let self, self.isHUDVisible, UIApplication.shared.applicationState == .active else { return }
+            self.showFeedback(message, duration: 4)
+            UIAccessibility.post(notification: .announcement, argument: message)
         }
     }
 

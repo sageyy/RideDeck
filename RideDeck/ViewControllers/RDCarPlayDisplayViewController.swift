@@ -5,6 +5,7 @@ final class RDCarPlayDisplayViewController: UIViewController {
     private let canvas = UIView()
     private let status = UILabel()
     private lazy var startStop = button("播放 / 停止", "play.circle") { CarPlayService.shared.toggle() }
+    private lazy var pipButton = button("画中画", "pip") { [weak self] in self?.togglePictureInPicture() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -14,8 +15,7 @@ final class RDCarPlayDisplayViewController: UIViewController {
         status.numberOfLines = 0
         status.textAlignment = .center
         let close = button("关闭显示", "xmark.circle") { [weak self] in self?.dismiss(animated: true) }
-        let pip = button("画中画", "pip") { _ = CarPlayService.shared.startPictureInPicture() }
-        let bar = UIStackView(arrangedSubviews: [close, status, startStop, pip])
+        let bar = UIStackView(arrangedSubviews: [close, status, startStop, pipButton])
         bar.alignment = .center; bar.spacing = 8
         let controls = [CarPlayControl.home, .back, .previous, .playPause, .next, .siri]
         let transport = UIStackView(arrangedSubviews: controls.map { control in
@@ -35,6 +35,8 @@ final class RDCarPlayDisplayViewController: UIViewController {
         ])
         canvas.rd_fill(with: CarPlayService.shared.screenView)
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: .carPlayStatusChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged(_:)), name: .rideDeckSettingsChanged, object: nil)
+        refreshPictureInPictureButton()
         refresh()
     }
 
@@ -45,14 +47,40 @@ final class RDCarPlayDisplayViewController: UIViewController {
         startStop.setImage(UIImage(systemName: service.isRunning ? "stop.circle" : "play.circle"), for: .normal)
     }
 
+    @objc private func settingsChanged(_ note: Notification) {
+        if (note.object as? String) == SettingsStore.pictureInPictureKey {
+            refreshPictureInPictureButton()
+        }
+    }
+
+    private func refreshPictureInPictureButton() {
+        pipButton.isHidden = !SettingsStore.shared.pictureInPictureEnabled
+    }
+
+    private func togglePictureInPicture() {
+        let service = CarPlayService.shared
+        if service.isPictureInPictureActive {
+            service.stopPictureInPicture()
+            return
+        }
+        refresh()
+        service.startPictureInPicture { [weak self] message in
+            guard let self, self.viewIfLoaded?.window != nil, !self.isBeingDismissed,
+                  UIApplication.shared.applicationState == .active else { return }
+            self.status.text = message
+            UIAccessibility.post(notification: .announcement, argument: message)
+        }
+    }
+
     private func button(_ title: String, _ icon: String, run: @escaping () -> Void) -> UIButton {
         let button = UIButton(type: .system)
         button.rd_style(.focusIcon)
         button.accessibilityLabel = title
         button.setImage(UIImage(systemName: icon), for: .normal)
         button.addAction(UIAction { _ in run() }, for: .touchUpInside)
-        NSLayoutConstraint.activate([button.widthAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget),
-                                     button.heightAnchor.constraint(equalToConstant: GlassDesign.minimumTarget)])
+        let minimumWidth = button.widthAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget)
+        minimumWidth.priority = UILayoutPriority(999) // Allow the horizontal stack to hide its PiP button.
+        NSLayoutConstraint.activate([minimumWidth, button.heightAnchor.constraint(equalToConstant: GlassDesign.minimumTarget)])
         return button
     }
 }

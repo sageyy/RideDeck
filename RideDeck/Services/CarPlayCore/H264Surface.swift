@@ -6,6 +6,7 @@ final class H264Surface: UIView {
     override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
     private var display: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
     var pictureInPictureLayer: AVSampleBufferDisplayLayer { display }
+    var onFirstFrameEnqueued: (() -> Void)?
     var isReadyForPictureInPicture: Bool {
         guard format != nil, !awaitingKeyframe, !rendererNeedsRecovery, window != nil, !isHidden, !bounds.isEmpty else { return false }
         if #available(iOS 17.4, *) { return display.isReadyForDisplay }
@@ -220,7 +221,11 @@ final class H264Surface: UIView {
         while display.isReadyForMoreMediaData, !pending.isEmpty {
             let (sample, bytes) = pending.removeFirst(); pendingBytes -= bytes
             display.enqueue(sample)
-            hasEnqueuedFrame = true
+            if !hasEnqueuedFrame {
+                hasEnqueuedFrame = true
+                // iOS 16 uses enqueue readiness instead of the later ready-for-display notification.
+                onFirstFrameEnqueued?()
+            }
         }
         if pending.isEmpty {
             display.stopRequestingMediaData(); requesting = false

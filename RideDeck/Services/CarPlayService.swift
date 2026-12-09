@@ -89,8 +89,14 @@ final class CarPlayService {
             self.log("仪表显示切换：\(presentation.logTitle) / \(speedMode.rawValue)（不重连）")
             if self.mode == .browser { self.receiver?.refreshBrowserReadout() }
         }
-        NotificationCenter.default.addObserver(forName: .rideDeckSettingsChanged, object: nil, queue: .main) { [weak self] _ in
-            guard let self, self.isRunning else { return }
+        NotificationCenter.default.addObserver(forName: .rideDeckSettingsChanged, object: nil, queue: .main) { [weak self] note in
+            guard let self else { return }
+            let key = note.object as? String
+            if key == SettingsStore.pictureInPictureKey {
+                self.updatePictureInPictureConfiguration()
+                return
+            }
+            guard self.isRunning else { return }
             if self.retryCount > 0, !self.settings.autoReconnectCarPlay {
                 self.disconnect()
             } else if !self.settings.keepAliveCarPlay {
@@ -99,6 +105,7 @@ final class CarPlayService {
             } else if self.retryCount == 0 || self.settings.autoReconnectCarPlay {
                 self.keepAlive.start()
             }
+            if key == SettingsStore.keepAliveCarPlayKey { self.updatePictureInPictureConfiguration() }
         }
     }
 
@@ -124,6 +131,9 @@ final class CarPlayService {
             }
             view.onKeyframeNeeded = { [weak self] reason in
                 self?.receiver?.requestKeyFrame(reason: reason)
+            }
+            view.onFirstFrameEnqueued = { [weak self] in
+                self?.pictureInPicture?.sourceMayBeReady()
             }
             surface = view
             // 画面层可能晚于 CarPlay 会话创建，主动要一帧关键帧，避免黑屏等待。
@@ -181,6 +191,7 @@ final class CarPlayService {
             receiver?.requestKeyFrame(reason: "回到前台")
             skippedLocalVideo = false
         }
+        pictureInPicture?.returnedToForeground()
         setNightMode(from: outputSettings.carPlayAppearance)
         poll()
     }
@@ -336,10 +347,7 @@ final class CarPlayService {
         }
         _ = screenView
         skippedLocalVideo = UIApplication.shared.applicationState == .background
-        if settings.keepAliveCarPlay {
-            preparePictureInPicture()
-            pictureInPicture?.setAutomatic(true)
-        }
+        updatePictureInPictureConfiguration()
         if mode.instrument || mode == .carLife || mode == .carLink { setOutput("正在连接\(outputSettings.outputTitle(for: mode))…") }
         if mode == .airPlay { setOutput("正在准备 AirPlay 画面…") }
         receiver.start(configuration: config, identity: identity, advertise: true,
@@ -684,8 +692,18 @@ final class CarPlayService {
 
     var isPictureInPictureActive: Bool { pictureInPicture?.isActive == true }
 
+    private func updatePictureInPictureConfiguration() {
+        guard settings.pictureInPictureEnabled, receiver != nil else {
+            pictureInPicture?.stop()
+            return
+        }
+        // Preserve the existing automatic-start policy and leave background keep-alive independent.
+        if settings.keepAliveCarPlay { preparePictureInPicture() }
+        pictureInPicture?.setAutomatic(settings.keepAliveCarPlay)
+    }
+
     private func preparePictureInPicture() {
-        guard pictureInPicture == nil, let surface = screenView as? H264Surface else { return }
+        guard pictureInPicture == nil, let surface else { return }
         let pip = CarPlayPictureInPicture(surface: surface)
         pip.onLog = { DiagnosticLogStore.shared.append("[画中画] \($0)") }
         pip.onFailure = { [weak self] in
@@ -696,19 +714,28 @@ final class CarPlayService {
     }
 
     /// 手动进入系统画中画；首帧就绪后由系统接管转场。
-    @discardableResult
-    func startPictureInPicture() -> Bool {
+    func startPictureInPicture(onFailure: @escaping (String) -> Void) {
+        guard settings.pictureInPictureEnabled else {
+            onFailure("画中画已关闭，可在「设置 → 输出与投屏」开启。")
+            return
+        }
+        guard isConnected, receiver != nil else {
+            let message = isRunning ? "手机端 CarPlay 画面尚未就绪，请等画面出现后重试。" : CWL("请先启动 CarPlay")
+            log("画中画：\(message)")
+            onFailure(message)
+            return
+        }
         preparePictureInPicture()
         guard let pictureInPicture else {
-            log("本机不支持系统画中画")
-            return false
+            onFailure(CWL("暂时无法开启画中画"))
+            return
         }
         log("请求系统画中画")
-        return pictureInPicture.start()
+        pictureInPicture.start(onFailure: onFailure)
     }
 
     func stopPictureInPicture() {
-        pictureInPicture?.stop()
+        pictureInPicture?.stopActive()
     }
 
     private static let vehicleButtonIcon: Data? = {

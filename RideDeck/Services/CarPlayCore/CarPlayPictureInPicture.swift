@@ -11,12 +11,13 @@ final class CarPlayPictureInPicture: NSObject {
     private var controller: AVPictureInPictureController?
     private var possibleObservation: NSKeyValueObservation?
     private var startDeadline: DispatchWorkItem?
+    private var manualStartFailure: ((String) -> Void)?
     private var waitingForReadiness = false
     private var awaitingSystemStart = false
     private var acceptsStarts = true
     private(set) var isStarting = false
     var isActive: Bool { controller?.isPictureInPictureActive == true }
-    var canKeepSessionInBackground: Bool { isStarting || isActive || awaitingSystemStart }
+    var canKeepSessionInBackground: Bool { acceptsStarts && (isStarting || isActive || awaitingSystemStart) }
     var onLog: ((String) -> Void)?
     var onFailure: (() -> Void)?
     var onStopped: (() -> Void)?
@@ -56,38 +57,34 @@ final class CarPlayPictureInPicture: NSObject {
     /// iOS owns the Home gesture transition. Allow its delegate callbacks to arrive before
     /// deciding whether a session without silent audio can survive in the background.
     func awaitAutomaticStart() {
-        guard let controller, controller.canStartPictureInPictureAutomaticallyFromInline,
+        guard acceptsStarts, let controller, controller.canStartPictureInPictureAutomaticallyFromInline,
               !isStarting, !isActive, !awaitingSystemStart, surface.isReadyForPictureInPicture else { return }
         waitingForReadiness = false
+        manualStartFailure = nil
         awaitingSystemStart = true
         setStartDeadline(after: 4, message: CWL("iOS 未自动开启画中画，请检查系统的自动画中画设置"))
     }
 
     func returnedToForeground() {
-        guard awaitingSystemStart else { return }
-        awaitingSystemStart = false
-        cancelStartDeadline()
+        if awaitingSystemStart { clearStartState() }
+        sourceMayBeReady()
     }
 
-    func cancelPendingStart() {
-        guard waitingForReadiness else { return }
-        waitingForReadiness = false
-        cancelStartDeadline()
-    }
-
-    @discardableResult
-    func start() -> Bool {
+    func start(onFailure reportFailure: @escaping (String) -> Void) {
         guard controller != nil else {
-            onLog?(CWL("当前设备不支持系统画中画"))
-            return false
+            let message = CWL("当前设备不支持系统画中画")
+            onLog?(message)
+            reportFailure(message)
+            return
         }
-        guard !isActive, !isStarting, !waitingForReadiness else { return true }
+        guard !isActive, !isStarting, !waitingForReadiness else { return }
         acceptsStarts = true
+        awaitingSystemStart = false
+        manualStartFailure = reportFailure
         prepareAudioSession()
         waitingForReadiness = true
         setStartDeadline(after: 6, message: CWL("画中画未就绪：系统尚未允许启动或首帧未渲染"))
         sourceMayBeReady()
-        return true
     }
 
     func sourceMayBeReady() {
@@ -117,9 +114,7 @@ final class CarPlayPictureInPicture: NSObject {
         cancelStartDeadline()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.isActive else { return }
-            self.clearStartState()
-            self.onLog?(message)
-            self.onFailure?()
+            self.failStart(message)
         }
         startDeadline = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -130,7 +125,16 @@ final class CarPlayPictureInPicture: NSObject {
         startDeadline = nil
     }
 
+    private func failStart(_ message: String) {
+        let reportFailure = manualStartFailure
+        clearStartState()
+        onLog?(message)
+        onFailure?()
+        reportFailure?(message)
+    }
+
     private func clearStartState() {
+        manualStartFailure = nil
         waitingForReadiness = false
         awaitingSystemStart = false
         isStarting = false
@@ -141,9 +145,13 @@ final class CarPlayPictureInPicture: NSObject {
         acceptsStarts = false
         setAutomatic(false)
         clearStartState()
-        if isActive { controller?.stopPictureInPicture() }
+        stopActive()
     }
 
+    /// The user closed this window, but hasn't disabled the next automatic start.
+    func stopActive() {
+        if isActive { controller?.stopPictureInPicture() }
+    }
 }
 
 extension CarPlayPictureInPicture: AVPictureInPictureControllerDelegate {
@@ -166,10 +174,8 @@ extension CarPlayPictureInPicture: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                     failedToStartPictureInPictureWithError error: Error) {
-        clearStartState()
         guard acceptsStarts else { return }
-        onLog?(CWL("系统画中画启动失败：{1}", [String(describing: error.localizedDescription)]))
-        onFailure?()
+        failStart(CWL("系统画中画启动失败：{1}", [error.localizedDescription]))
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {

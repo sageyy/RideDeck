@@ -67,6 +67,53 @@ class UIAuditSmoke(unittest.TestCase):
             for fragment in fragments:
                 self.assertIn(fragment, source, path)
 
+    def test_detail_header_keeps_symbols_above_glass_and_original_actions(self):
+        detail = read("RideDeck/ViewControllers/RideDetailViewController.swift")
+        header = detail.split("private func setupHeader()", 1)[1].split("private func setupScroll()", 1)[0]
+        for button, symbol in (("backButton", "chevron.left"), ("shareButton", "square.and.arrow.up")):
+            self.assertIn(f'headerControl({button}, symbol: "{symbol}"', header)
+            self.assertNotIn(f"{button}.rd_applyCardStyle", detail)
+        self.assertIn("UIButton.Configuration.plain()", header)
+        self.assertIn("button.configuration = config", header)
+        self.assertIn("backing.rd_fill(with: button)", header)
+        self.assertIn("shareButton.addTarget(self, action: #selector(shareData(_:))", detail)
+        self.assertIn("RideSharing.present(alert, from: self, anchor: sender)", detail)
+
+    def test_detail_edge_swipe_reuses_close_and_leaves_other_gestures_intact(self):
+        detail = read("RideDeck/ViewControllers/RideDetailViewController.swift")
+        self.assertIn("pan.edges = .left", detail)
+        self.assertIn("view.addGestureRecognizer(backSwipe)", detail)
+        self.assertIn("target === mapView || target is UIControl { return false }", detail)
+        self.assertNotIn("interactivePopGestureRecognizer?.delegate =", detail)
+        self.assertRegex(detail, r"if #available\(iOS 26\.0, \*\), other === navigationController\?\.interactiveContentPopGestureRecognizer")
+        swipe = detail.split("func handleBackSwipe(", 1)[1].split("private func closeDetail()", 1)[0]
+        self.assertIn("gesture.state == .ended, canSwipeBack", swipe)
+        self.assertIn("closeDetail()", swipe)
+
+    def test_picture_in_picture_switch_controls_pip_without_resetting_carplay(self):
+        settings = read("RideDeck/ViewControllers/SettingsViewController.swift")
+        service = read("RideDeck/Services/CarPlayService.swift")
+        controller = read("RideDeck/Services/CarPlayCore/CarPlayPictureInPicture.swift")
+        self.assertIn('.control("显示画中画", icon: ("pip", theme.blue), pictureInPictureSwitch)', settings)
+        self.assertIn("pictureInPictureSwitch.setOn(settings.pictureInPictureEnabled", settings)
+        self.assertIn("SettingsStore.shared.pictureInPictureEnabled = sender.isOn", settings)
+        self.assertRegex(service, r"if key == SettingsStore\.pictureInPictureKey \{\s*self\.updatePictureInPictureConfiguration\(\)\s*return")
+        auto = service.split("private func updatePictureInPictureConfiguration()", 1)[1].split("private func preparePictureInPicture()", 1)[0]
+        self.assertRegex(auto, r"guard settings\.pictureInPictureEnabled, receiver != nil else \{\s*pictureInPicture\?\.stop\(\)\s*return")
+        self.assertIn("pictureInPicture?.setAutomatic(settings.keepAliveCarPlay)", auto)
+        manual = service.split("func startPictureInPicture(", 1)[1].split("func stopPictureInPicture()", 1)[0]
+        self.assertIn("guard settings.pictureInPictureEnabled else", manual)
+        self.assertIn("pictureInPicture.start(onFailure: onFailure)", manual)
+        self.assertRegex(controller, r"func stop\(\) \{\s*acceptsStarts = false\s*setAutomatic\(false\)\s*clearStartState\(\)\s*stopActive\(\)")
+        self.assertIn("reportFailure?(message)", controller)
+        self.assertIn("self?.pictureInPicture?.sourceMayBeReady()", service)
+        for name in ("RideHUDViewController", "RDCarPlayDisplayViewController"):
+            screen = read(f"RideDeck/ViewControllers/{name}.swift")
+            self.assertIn("pipButton.isHidden = !SettingsStore.shared.pictureInPictureEnabled", screen)
+            self.assertIn("service.startPictureInPicture { [weak self] message in", screen)
+        hud = read("RideDeck/ViewControllers/RideHUDViewController.swift")
+        self.assertRegex(hud, r"if service.isConnected \{\s*if isShowingCarPlay \{ refreshCarPlayLayer\(\) \} else \{ switchToCarPlay\(\) \}\s*view\.layoutIfNeeded\(\)\s*\}\s*service\.startPictureInPicture")
+
     def test_deployment_and_workflow(self):
         workflow = read(".github/workflows/ios-build.yml")
         self.assertRegex(workflow, r"DEVELOPER_DIR: /Applications/Xcode_26\.[0-9]+\.app/Contents/Developer")

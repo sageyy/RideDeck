@@ -3,7 +3,7 @@ import MapKit
 
 /// 骑行详情页：Apple MapKit 轨迹回放 + 数据明细 + 速度/海拔曲线 + 分享。
 /// 既可由记录列表 UINavigationController push，也可被任意页面 present（全屏）。
-final class RideDetailViewController: UIViewController, MKMapViewDelegate {
+final class RideDetailViewController: UIViewController, MKMapViewDelegate, UIGestureRecognizerDelegate {
 
     private var record: RideRecord
     private let replayPoints: [TrackPoint]
@@ -20,9 +20,15 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
     // MARK: - 顶部栏（系统导航条由调用方隐藏，这里自定义返回/标题/分享）
 
     private let headerView = UIView()
-    private let backButton = UIButton(type: .custom)
+    private let backButton = UIButton(type: .system)
     private let titleLabel = UIView.rd_label("骑行详情", size: GlassDesign.sectionTitle, weight: .semibold, lines: 0)
-    private let shareButton = UIButton(type: .custom)
+    private let shareButton = UIButton(type: .system)
+    private lazy var backSwipe: UIScreenEdgePanGestureRecognizer = {
+        let pan = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleBackSwipe(_:)))
+        pan.edges = .left
+        pan.delegate = self
+        return pan
+    }()
 
     // MARK: - 滚动内容
 
@@ -107,6 +113,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         setupScroll()
         buildContent()
         setupInteractions()
+        view.addGestureRecognizer(backSwipe)
         configureRecord()
         applyTheme()
 
@@ -164,13 +171,9 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
             headerView.heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.minimumTarget + 2 * GlassDesign.tight)
         ])
 
-        backButton.setImage(UIImage(systemName: "chevron.left")?.withRenderingMode(.alwaysTemplate),
-                            for: .normal)
-        shareButton.setImage(UIImage(systemName: "square.and.arrow.up")?.withRenderingMode(.alwaysTemplate),
-                             for: .normal)
-        backButton.accessibilityLabel = "返回"
-        shareButton.accessibilityLabel = "分享骑行"
-        [backButton, shareButton].forEach {
+        let backControl = headerControl(backButton, symbol: "chevron.left", label: "返回")
+        let shareControl = headerControl(shareButton, symbol: "square.and.arrow.up", label: "分享骑行")
+        [backControl, shareControl].forEach {
             headerView.addSubview($0)
             $0.translatesAutoresizingMaskIntoConstraints = false
         }
@@ -179,23 +182,39 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         titleLabel.textAlignment = .center
 
         NSLayoutConstraint.activate([
-            backButton.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: 12),
-            backButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
-            backButton.widthAnchor.constraint(equalToConstant: GlassDesign.minimumTarget),
-            backButton.heightAnchor.constraint(equalToConstant: GlassDesign.minimumTarget),
+            backControl.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: GlassDesign.gap),
+            backControl.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+            backControl.widthAnchor.constraint(equalToConstant: GlassDesign.minimumTarget),
+            backControl.heightAnchor.constraint(equalToConstant: GlassDesign.minimumTarget),
 
-            shareButton.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -12),
-            shareButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
-            shareButton.widthAnchor.constraint(equalToConstant: GlassDesign.minimumTarget),
-            shareButton.heightAnchor.constraint(equalToConstant: GlassDesign.minimumTarget),
+            shareControl.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -GlassDesign.gap),
+            shareControl.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+            shareControl.widthAnchor.constraint(equalToConstant: GlassDesign.minimumTarget),
+            shareControl.heightAnchor.constraint(equalToConstant: GlassDesign.minimumTarget),
 
             titleLabel.centerXAnchor.constraint(equalTo: headerView.centerXAnchor),
             titleLabel.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
             titleLabel.topAnchor.constraint(greaterThanOrEqualTo: headerView.topAnchor, constant: GlassDesign.tight),
             titleLabel.bottomAnchor.constraint(lessThanOrEqualTo: headerView.bottomAnchor, constant: -GlassDesign.tight),
-            titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: backButton.trailingAnchor, constant: 8),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: shareButton.leadingAnchor, constant: -8)
+            titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: backControl.trailingAnchor, constant: 8),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: shareControl.leadingAnchor, constant: -8)
         ])
+    }
+
+    private func headerControl(_ button: UIButton, symbol: String, label: String) -> UIView {
+        // Keep glass behind, not inside, UIKit's control-managed image hierarchy.
+        let backing = UIView.rd_card(radius: GlassDesign.minimumTarget / 2, role: .chrome)
+        var config = UIButton.Configuration.plain()
+        config.image = UIImage(systemName: symbol)?.withRenderingMode(.alwaysTemplate)
+        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
+            pointSize: GlassDesign.sectionTitle, weight: .semibold)
+        config.baseForegroundColor = Theme.dynamicColor(\.text)
+        config.contentInsets = .zero
+        config.cornerStyle = .capsule
+        button.configuration = config
+        button.accessibilityLabel = label
+        backing.rd_fill(with: button)
+        return backing
     }
 
     private func setupScroll() {
@@ -606,8 +625,6 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         backToListButton.addTarget(self, action: #selector(closeDetail), for: .touchUpInside)
         shareDataButton.addTarget(self, action: #selector(shareData(_:)), for: .touchUpInside)
         deleteRecordButton.addTarget(self, action: #selector(deleteRecord), for: .touchUpInside)
-        backButton.accessibilityLabel = "返回"
-        shareButton.accessibilityLabel = "分享"
     }
 
     // MARK: - 数据填充与轨迹回放
@@ -832,6 +849,52 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
 
     // MARK: - 交互
 
+    private var canSwipeBack: Bool {
+        guard view.window != nil, presentedViewController == nil, transitionCoordinator == nil,
+              !isBeingDismissed, !isMovingFromParent else { return false }
+        if let navigationController {
+            return navigationController.topViewController === self &&
+                (navigationController.viewControllers.count > 1 || navigationController.presentingViewController != nil)
+        }
+        return presentingViewController != nil
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === backSwipe else { return true }
+        let velocity = backSwipe.velocity(in: view)
+        return canSwipeBack && velocity.x > abs(velocity.y)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer === backSwipe else { return true }
+        // Leave map swipes and slider drags alone, even when they start near the edge.
+        var hitView = touch.view
+        while let target = hitView, target !== view {
+            if target === mapView || target is UIControl { return false }
+            hitView = target.superview
+        }
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === backSwipe else { return false }
+        if other === scrollView.panGestureRecognizer || other === navigationController?.interactivePopGestureRecognizer {
+            return true
+        }
+        // Prefer the detail's close route at the edge without changing any nav recognizer's delegate.
+        if #available(iOS 26.0, *), other === navigationController?.interactiveContentPopGestureRecognizer {
+            return true
+        }
+        return false
+    }
+
+    @objc private func handleBackSwipe(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        guard gesture.state == .ended, canSwipeBack,
+              gesture.translation(in: view).x >= GlassDesign.minimumTarget else { return }
+        closeDetail()
+    }
+
     @objc private func closeDetail() {
         let tab = resolvedTabBarController()
         if let navigationController, navigationController.viewControllers.count > 1 {
@@ -935,10 +998,6 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate {
         view.backgroundColor = theme.background
         headerView.rd_applyCardStyle(radius: 0, role: .backdrop)
         titleLabel.textColor = theme.text
-
-        [backButton, shareButton].forEach {
-            $0.rd_style(.icon, radius: GlassDesign.minimumTarget / 2)
-        }
 
         mapCard.rd_applyCardStyle(radius: GlassDesign.insetRadius)
         [heroCard, dataCard, speedCard, altitudeCard].forEach { $0.rd_applyCardStyle() }
