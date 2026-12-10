@@ -81,15 +81,11 @@ final class HomeViewController: UIViewController {
 
     private let castCard = UIView.rd_card()
     private let castTitleLabel = UIView.rd_label("RideDeck 投屏", size: GlassDesign.sectionTitle, weight: .semibold)
-    private let castStatusLabel = UIView.rd_label("未连接", size: 13, weight: .semibold)
+    private let castStatusLabel = UIView.rd_label("未连接", size: 13, weight: .semibold, lines: 0)
+    private let castHintLabel = UIView.rd_label(size: GlassDesign.caption, color: Theme.dynamicColor(\.secondary), lines: 0)
     private let castPreview = UIView()
-    private let castPlaceholder = UIStackView()
-    private var castPlaceholderMinHeight: NSLayoutConstraint?
-    private let castPlaceholderIcon = UIImageView(image: UIImage(systemName: "map"))
-    private let castPlaceholderLabel = UIView.rd_label("点击下方按钮连接 CarPlay", size: 13)
     private let castActiveLabel = UIView.rd_label("CARPLAY ACTIVE", size: 15, weight: .heavy)
     private let castButton = UIButton(type: .custom)
-    private let dashLayer = CAShapeLayer()
     /// 从配置页返回主页后继续“一键启动”的引导。
     /// 启动时自动执行过一键启动后不再重复。
     private var didAutoStart = false
@@ -186,10 +182,6 @@ final class HomeViewController: UIViewController {
         for grid in [todayGrid, recentGrid] {
             grid.setColumns(GlassDesign.columns(width: max(0, width - Self.stageHorizontalInset), preferred: 3, largeType: largeType))
         }
-        // 虚线边框跟随预览区实际尺寸（Auto Layout 完成后才有正确 bounds）。
-        dashLayer.frame = castPreview.bounds
-        dashLayer.path = UIBezierPath(roundedRect: castPreview.bounds,
-                                      cornerRadius: Theme.mediumRadius).cgPath
         if !bikeImageView.isHidden {
             let height = adaptivePhotoStageHeight
             if bikeStageHeight.constant != height { bikeStageHeight.constant = height }
@@ -462,7 +454,7 @@ final class HomeViewController: UIViewController {
         return card
     }
 
-    /// RideDeck 投屏卡片：未连接虚线占位 / 已连接黑底 CARPLAY ACTIVE。
+    /// 高频操作紧跟标题；只有连上后才占用画面预览的空间。
     private func buildCastCard() {
         let titleStack = UIStackView()
         titleStack.axis = .horizontal
@@ -485,40 +477,12 @@ final class HomeViewController: UIViewController {
         header.alignment = .center
         header.distribution = .equalSpacing
 
-        castPreview.rd_applyCardStyle(radius: GlassDesign.insetRadius, role: .inset)
+        castPreview.rd_applyCardStyle(radius: GlassDesign.insetRadius, role: .media)
         castPreview.layer.cornerCurve = .continuous
         castPreview.layer.cornerRadius = GlassDesign.insetRadius
         castPreview.clipsToBounds = true
-        dashLayer.lineWidth = 1
-        dashLayer.lineDashPattern = [6, 4]
-        dashLayer.fillColor = UIColor.clear.cgColor
-        castPreview.layer.addSublayer(dashLayer)
-
-        castPlaceholderIcon.contentMode = .scaleAspectFit
-        castPlaceholderIcon.alpha = 0.5
-        castPlaceholder.axis = .vertical
-        castPlaceholder.alignment = .center
-        castPlaceholder.spacing = 8
-        castPlaceholderLabel.rd_useFont(size: GlassDesign.caption)
-        castPlaceholderLabel.numberOfLines = 0
-        castPlaceholderLabel.lineBreakMode = .byWordWrapping
-        castPlaceholderLabel.textAlignment = .center
-        castPlaceholderLabel.setContentCompressionResistancePriority(.required, for: .vertical)
-        castPlaceholder.addArrangedSubview(castPlaceholderIcon)
-        castPlaceholder.addArrangedSubview(castPlaceholderLabel)
-        castPreview.addSubview(castPlaceholder)
-        castPlaceholder.translatesAutoresizingMaskIntoConstraints = false
-        let minHeight = castPreview.heightAnchor.constraint(greaterThanOrEqualTo: castPlaceholder.heightAnchor, constant: 28)
-        castPlaceholderMinHeight = minHeight
-        NSLayoutConstraint.activate([
-            castPlaceholder.leadingAnchor.constraint(equalTo: castPreview.leadingAnchor, constant: 14),
-            castPlaceholder.trailingAnchor.constraint(equalTo: castPreview.trailingAnchor, constant: -14),
-            castPlaceholder.centerYAnchor.constraint(equalTo: castPreview.centerYAnchor),
-            castPlaceholderIcon.widthAnchor.constraint(equalToConstant: 32),
-            castPlaceholderIcon.heightAnchor.constraint(equalToConstant: 32),
-            castPlaceholderLabel.widthAnchor.constraint(equalTo: castPlaceholder.widthAnchor),
-            minHeight
-        ])
+        castPreview.isHidden = true
+        castHintLabel.isHidden = true
 
         // 字距 3pt，贴近原型 letter-spacing: 3px。
         let activeText = NSAttributedString(string: "CARPLAY ACTIVE",
@@ -535,22 +499,22 @@ final class HomeViewController: UIViewController {
             castActiveLabel.widthAnchor.constraint(lessThanOrEqualTo: castPreview.widthAnchor, constant: -2 * GlassDesign.small)
         ])
 
-        castButton.setTitle("一键启动", for: .normal)
+        castButton.setTitle("启动 CarPlay", for: .normal)
         castButton.rd_style(.primary)
         castButton.setImage(UIImage(systemName: "bolt.fill"), for: .normal)
         castButton.imageEdgeInsets = UIEdgeInsets(top: 0, left: -6, bottom: 0, right: 6)
         castButton.addTarget(self, action: #selector(startOneTap), for: .touchUpInside)
 
-        let stack = UIStackView(arrangedSubviews: [header, castPreview, castButton])
+        let stack = UIStackView(arrangedSubviews: [header, castButton, castHintLabel, castPreview])
         stack.axis = .vertical
-        stack.spacing = 12
-        castCard.rd_fill(with: stack, insets: UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16))
-        // 保留预览区的默认尺寸；断开时如果状态文字换行，允许向下撑开卡片。
+        stack.spacing = GlassDesign.gap
+        let inset = GlassDesign.inset
+        castCard.rd_fill(with: stack, insets: UIEdgeInsets(top: inset, left: inset, bottom: inset, right: inset))
+        // 保留连线后的预览高度；隐藏时允许 UIStackView 将预览区折叠为 0。
         let previewHeight = castPreview.heightAnchor.constraint(equalToConstant: 150)
-        previewHeight.priority = UILayoutPriority(749)
+        previewHeight.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
             previewHeight,
-            castPreview.heightAnchor.constraint(greaterThanOrEqualToConstant: 150),
             castButton.heightAnchor.constraint(greaterThanOrEqualToConstant: GlassDesign.Focus.controlSize)
         ])
     }
@@ -863,22 +827,21 @@ final class HomeViewController: UIViewController {
         castStatusLabel.text = connected ? "已连接" : running ? "等待连接" : "未连接"
         castStatusLabel.textColor = connected ? Theme.shared.green
             : (status == "未连接" ? Theme.shared.secondaryText : Theme.shared.lean)
-        let buttonTitle = connected ? "断开 CarPlay" : running ? "停止投屏" : "一键启动"
+        let buttonTitle = connected ? "断开 CarPlay" : running ? "停止投屏" : "启动 CarPlay"
         let buttonSymbol = connected ? "xmark.circle.fill" : running ? "stop.circle.fill" : "bolt.fill"
         castButton.setTitle(buttonTitle, for: .normal)
         castButton.setImage(UIImage(systemName: buttonSymbol), for: .normal)
         castButton.accessibilityLabel = buttonTitle
 
-        if status == "未连接", InstrumentWiFiService.shared.address != nil {
-            castPlaceholderLabel.text = "Wi-Fi 已就绪，点击启动 CarPlay"
+        if connected {
+            castHintLabel.text = nil
+        } else if status != "未连接" {
+            castHintLabel.text = status
         } else {
-            castPlaceholderLabel.text = status == "未连接" ? "点击下方按钮启动 CarPlay" : status
+            castHintLabel.text = InstrumentWiFiService.shared.address == nil ? nil : "仪表 Wi-Fi 已就绪"
         }
-        castPreview.rd_applyCardStyle(radius: GlassDesign.insetRadius, role: connected ? .media : .inset)
-        castPlaceholder.isHidden = connected
-        castPlaceholderMinHeight?.isActive = !connected
-        castActiveLabel.isHidden = !connected
-        dashLayer.isHidden = connected
+        castHintLabel.isHidden = castHintLabel.text == nil
+        castPreview.isHidden = !connected
         if view.window != nil, presentedViewController == nil,
            tabBarController?.presentedViewController == nil {
             attachCarPlayPreview(connected: connected)
@@ -941,9 +904,6 @@ final class HomeViewController: UIViewController {
         zip(quickIcons, colors).forEach { $0.0.tintColor = $0.1 }
 
         castTitleLabel.textColor = theme.text
-        castPlaceholderLabel.textColor = theme.secondaryText
-        castPlaceholderIcon.tintColor = theme.secondaryText
-        dashLayer.strokeColor = theme.border.cgColor
 
         recentDistanceLabel.textColor = theme.text
         recentDurationLabel.textColor = theme.text

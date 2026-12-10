@@ -176,6 +176,38 @@ class UIAuditSmoke(unittest.TestCase):
         self.assertIn("menuControl.rd_applyCardStyle(radius: GlassDesign.Focus.menuSize / 2, role: paused ? .focusInset : .action)", hud)
         self.assertIn("dockViewport.bottomAnchor.constraint(equalTo: menuControl.topAnchor", hud)
 
+    def test_home_carplay_action_precedes_a_connected_only_preview(self):
+        home = read("RideDeck/ViewControllers/HomeViewController.swift")
+        build = home.split("private func buildCastCard()", 1)[1].split("private func buildRecentCard()", 1)[0]
+        refresh = home.split("private func refreshCarPlay()", 1)[1].split("private func attachCarPlayPreview(", 1)[0]
+        self.assertIn("UIStackView(arrangedSubviews: [header, castButton, castHintLabel, castPreview])", build)
+        self.assertIn("castPreview.isHidden = true", build)
+        self.assertNotIn("castPlaceholder", home)
+        self.assertIn("previewHeight.priority = UILayoutPriority(999)", build)
+        self.assertIn("castButton.addTarget(self, action: #selector(startOneTap)", build)
+        self.assertIn('connected ? "断开 CarPlay" : running ? "停止投屏" : "启动 CarPlay"', refresh)
+        self.assertIn("castHintLabel.text = status", refresh)
+        self.assertIn("castHintLabel.isHidden = castHintLabel.text == nil", refresh)
+        self.assertIn("castPreview.isHidden = !connected", refresh)
+        self.assertIn("attachCarPlayPreview(connected: connected)", refresh)
+
+    def test_detail_close_returns_to_its_source_without_selecting_a_tab(self):
+        home = read("RideDeck/ViewControllers/HomeViewController.swift")
+        records = read("RideDeck/ViewControllers/RecordsViewController.swift")
+        detail = read("RideDeck/ViewControllers/RideDetailViewController.swift")
+        self.assertIn("pushViewController(RideDetailViewController(record: latestRide)", home)
+        self.assertIn("pushViewController(detail, animated: true)", records)
+        show_records = home.split("func showRecords()", 1)[1].split("// MARK:", 1)[0]
+        self.assertIn("tabBarController.selectedIndex = 1", show_records)
+        close = detail.split("func closeDetail()", 1)[1].split("func deleteRecord()", 1)[0]
+        self.assertIn("navigationController.topViewController === self", close)
+        self.assertIn("popViewController(animated: true)", close)
+        self.assertIn("dismiss(animated: true)", close)
+        self.assertNotIn("selectedIndex", detail)
+        self.assertNotIn("selectedViewController", detail)
+        for control in ("backControl.button", "footerBackButton"):
+            self.assertIn(f"{control}.addTarget(self, action: #selector(closeDetail)", detail)
+
     def test_detail_edge_swipe_reuses_close_and_leaves_other_gestures_intact(self):
         detail = read("RideDeck/ViewControllers/RideDetailViewController.swift")
         self.assertIn("pan.edges = .left", detail)

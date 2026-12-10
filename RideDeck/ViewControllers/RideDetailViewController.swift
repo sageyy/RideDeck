@@ -2,7 +2,7 @@ import UIKit
 import MapKit
 
 /// 骑行详情页：Apple MapKit 轨迹回放 + 数据明细 + 速度/海拔曲线 + 分享。
-/// 既可由记录列表 UINavigationController push，也可被任意页面 present（全屏）。
+/// 支持由爱车或记录 push，也可由其他页面全屏 present。
 final class RideDetailViewController: UIViewController, MKMapViewDelegate, UIGestureRecognizerDelegate {
 
     private var record: RideRecord
@@ -87,7 +87,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate, UIGes
     private let speedChart = ChartView()
     private let altitudeChart = ChartView()
 
-    private let backToListButton = UIButton(type: .custom)
+    private let footerBackButton = UIButton(type: .custom)
     private let shareDataButton = UIButton(type: .custom)
     private let deleteRecordButton = UIButton(type: .custom)
 
@@ -301,15 +301,15 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate, UIGes
                              insets: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
 
         // 底部按钮
-        backToListButton.setTitle("返回列表", for: .normal)
+        footerBackButton.setTitle("返回", for: .normal)
         shareDataButton.setTitle("分享线路", for: .normal)
         deleteRecordButton.setTitle("删除", for: .normal)
         let actions = recordActions
-        [backToListButton, shareDataButton, deleteRecordButton].forEach { actions.addArrangedSubview($0) }
+        [footerBackButton, shareDataButton, deleteRecordButton].forEach { actions.addArrangedSubview($0) }
         actions.axis = .horizontal
         actions.distribution = .fillEqually
         actions.spacing = GlassDesign.gap
-        backToListButton.rd_style(.secondary)
+        footerBackButton.rd_style(.secondary)
         shareDataButton.rd_style(.primary)
         deleteRecordButton.rd_style(.danger)
 
@@ -609,7 +609,7 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate, UIGes
     private func setupInteractions() {
         backControl.button.addTarget(self, action: #selector(closeDetail), for: .touchUpInside)
         shareControl.button.addTarget(self, action: #selector(shareData(_:)), for: .touchUpInside)
-        backToListButton.addTarget(self, action: #selector(closeDetail), for: .touchUpInside)
+        footerBackButton.addTarget(self, action: #selector(closeDetail), for: .touchUpInside)
         shareDataButton.addTarget(self, action: #selector(shareData(_:)), for: .touchUpInside)
         deleteRecordButton.addTarget(self, action: #selector(deleteRecord), for: .touchUpInside)
     }
@@ -882,15 +882,18 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate, UIGes
         closeDetail()
     }
 
+    /// 返回打开详情的页面，不切换 Tab。
     @objc private func closeDetail() {
-        let tab = resolvedTabBarController()
-        if let navigationController, navigationController.viewControllers.count > 1 {
-            navigationController.popViewController(animated: true)
-        } else {
+        if let navigationController {
+            guard navigationController.topViewController === self else { return }
+            if navigationController.viewControllers.count > 1 {
+                navigationController.popViewController(animated: true)
+            } else if navigationController.presentingViewController != nil {
+                navigationController.dismiss(animated: true)
+            }
+        } else if presentingViewController != nil {
             dismiss(animated: true)
         }
-        // 无论 push 还是 present，返回后都切到记录 Tab。
-        tab?.selectedIndex = 1
     }
 
     @objc private func deleteRecord() {
@@ -965,14 +968,6 @@ final class RideDetailViewController: UIViewController, MKMapViewDelegate, UIGes
         累计下降：\(descentText) m
         """
         RideSharing.share([summary], from: self, anchor: anchor)
-    }
-
-    /// 兼容 push / present / 嵌在 Nav 中的 present，找到承载的 TabBar。
-    private func resolvedTabBarController() -> UITabBarController? {
-        if let tabBarController { return tabBarController }
-        if let tab = navigationController?.tabBarController { return tab }
-        if let tab = presentingViewController?.tabBarController { return tab }
-        return presentingViewController as? UITabBarController
     }
 
     // MARK: - 主题
