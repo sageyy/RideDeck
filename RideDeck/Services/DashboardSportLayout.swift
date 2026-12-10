@@ -38,8 +38,10 @@ struct DashboardSportArtwork: Decodable {
 }
 
 enum DashboardSportLayout {
-    static let wideCenter = CGRect(x: 0.302, y: 0.136, width: 0.396, height: 0.582)
-    static let compactCenter = CGRect(x: 0.045, y: 0.462, width: 0.91, height: 0.336)
+    // Viewports for the picture, not the bezel. Leave room outside the fitted
+    // video for the chamfers without touching the readouts or the footer.
+    static let wideCenter = CGRect(x: 0.325, y: 0.168, width: 0.35, height: 0.39)
+    static let compactCenter = CGRect(x: 0.075, y: 0.466, width: 0.85, height: 0.31)
     static let wideStage = CGRect(x: 0, y: 0.012, width: 1, height: 0.802)
     static let compactStage = CGRect(x: 0, y: 0.024, width: 1, height: 0.746)
     static let compactMapStage = CGRect(x: 0, y: 0.024, width: 1, height: 0.418)
@@ -109,11 +111,124 @@ enum DashboardSportLayout {
         "minAspect": DashboardMapLayout.minimumWideAspect,
         "compactArtHeightPerWidth": Double(compactArtHeightPerWidth), "compactStageTopBias": Double(compactStageTopBias),
         "compactFooterHeightPerWidth": Double(compactFooterHeightPerWidth), "compactFooterGap": Double(compactFooterGap),
-        "footerTileGap": Double(footerTileGap),
+        "footerTileGap": Double(footerTileGap), "mapHUD": DashboardSportMapHUD.browserSpec,
     ]
 
     static func coordinates(_ rect: CGRect) -> [Double] {
         [rect.minX, rect.minY, rect.width, rect.height].map { Double($0) }
+    }
+}
+
+/// The HUD surrounds the aspect-fitted picture, not the maximum viewport.
+/// Chamfers are outside the picture so turn cards and lane guidance keep all their pixels.
+/// Drawn into the existing HUD bitmap; no image processing on the CarPlay video.
+struct DashboardSportMapHUD {
+    private static let bezelFraction: CGFloat = 0.046
+    private static let chamferRatio: CGFloat = 1.65
+    private static let featherFraction: CGFloat = 0.055
+    private static let lineRatio: CGFloat = 0.22
+    private static let maxLine: CGFloat = 1.15
+    private static let glowRatio: CGFloat = 4.5
+    static let browserSpec = ["bezel": Double(bezelFraction), "chamfer": Double(chamferRatio),
+                              "feather": Double(featherFraction), "lineRatio": Double(lineRatio),
+                              "maxLine": Double(maxLine), "glowRatio": Double(glowRatio)]
+
+    let picture: CGRect
+    private var unit: CGFloat { min(picture.width, picture.height) }
+    private var bezel: CGFloat { unit * Self.bezelFraction }
+    private var line: CGFloat { min(Self.maxLine, bezel * Self.lineRatio) }
+    var frame: CGRect { picture.insetBy(dx: -bezel, dy: -bezel) }
+    var paintBounds: CGRect {
+        let spread = line * Self.glowRatio / 2
+        return frame.insetBy(dx: -spread, dy: -spread)
+    }
+
+    var outline: [CGPoint] {
+        let r = frame, cut = bezel * Self.chamferRatio
+        return [CGPoint(x: r.minX + cut, y: r.minY), CGPoint(x: r.maxX - cut, y: r.minY),
+                CGPoint(x: r.maxX, y: r.minY + cut), CGPoint(x: r.maxX, y: r.maxY - cut),
+                CGPoint(x: r.maxX - cut, y: r.maxY), CGPoint(x: r.minX + cut, y: r.maxY),
+                CGPoint(x: r.minX, y: r.maxY - cut), CGPoint(x: r.minX, y: r.minY + cut)]
+    }
+
+    private var brackets: [[CGPoint]] {
+        let r = frame, pad = bezel, cut = pad * Self.chamferRatio
+        let corners: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (r.minX, r.minY, 1, 1), (r.maxX, r.minY, -1, 1),
+            (r.minX, r.maxY, 1, -1), (r.maxX, r.maxY, -1, -1),
+        ]
+        return corners.map { x, y, dx, dy in
+            [CGPoint(x: x, y: y + (cut + pad * 0.72) * dy), CGPoint(x: x, y: y + cut * dy),
+             CGPoint(x: x + cut * dx, y: y), CGPoint(x: x + (cut + pad * 1.45) * dx, y: y)]
+        }
+    }
+
+    private static let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private static func color(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ alpha: CGFloat) -> CGColor {
+        CGColor(colorSpace: space, components: [r / 255, g / 255, b / 255, alpha])!
+    }
+    private static let surround = CGGradient(colorsSpace: space, colors: [color(12, 31, 55, 0.92),
+        color(5, 14, 27, 0.76), color(6, 21, 40, 0.92)] as CFArray, locations: [0, 0.51, 1])
+    private static let tint = color(7, 24, 43, 0.09)
+    private static let feather = CGGradient(colorsSpace: space, colors: [0.76, 0.38, 0.10, 0].map { (alpha: CGFloat) in
+        color(5, 14, 27, alpha)
+    } as CFArray, locations: [0, 0.24, 0.62, 1])
+    private static let rimLayers: [(CGFloat, CGColor)] = [
+        (glowRatio, color(42, 139, 249, 0.10)), (2.55, color(53, 151, 255, 0.23)),
+        (1, color(100, 190, 255, 0.71)),
+    ]
+    private static let highlight = color(143, 225, 255, 0.91)
+
+    func draw(in context: CGContext, sample: ((CGRect) -> Void)? = nil) {
+        // Speed's small animation tile usually doesn't intersect the map HUD.
+        guard !picture.isEmpty, context.boundingBoxOfClipPath.intersects(paintBounds) else { return }
+        let hull = Self.path(outline, closed: true)
+        context.saveGState()
+        defer { context.restoreGState() }
+        if let surround = Self.surround {
+            context.saveGState()
+            context.addPath(hull)
+            context.addRect(picture)
+            context.clip(using: .evenOdd)
+            context.drawLinearGradient(surround, start: CGPoint(x: picture.midX, y: frame.minY),
+                                       end: CGPoint(x: picture.midX, y: frame.maxY), options: [])
+            context.restoreGState()
+        }
+        context.saveGState()
+        context.clip(to: picture)
+        if let sample { sample(picture) } else { context.clear(picture) }
+        context.setFillColor(Self.tint)
+        context.fill(picture)
+        if let feather = Self.feather {
+            let r = picture, d = unit * Self.featherFraction
+            let edges = [(CGPoint(x: r.minX, y: r.midY), CGPoint(x: r.minX + d, y: r.midY)),
+                         (CGPoint(x: r.maxX, y: r.midY), CGPoint(x: r.maxX - d, y: r.midY)),
+                         (CGPoint(x: r.midX, y: r.minY), CGPoint(x: r.midX, y: r.minY + d)),
+                         (CGPoint(x: r.midX, y: r.maxY), CGPoint(x: r.midX, y: r.maxY - d))]
+            for (start, end) in edges {
+                context.drawLinearGradient(feather, start: start, end: end, options: [])
+            }
+        }
+        context.restoreGState()
+        context.setLineJoin(.round)
+        context.setLineCap(.round)
+        for (width, color) in Self.rimLayers {
+            context.setStrokeColor(color)
+            context.setLineWidth(line * width)
+            context.addPath(hull)
+            context.strokePath()
+        }
+        context.setStrokeColor(Self.highlight)
+        context.setLineWidth(line * 1.35)
+        for points in brackets { context.addPath(Self.path(points)) }
+        context.strokePath()
+    }
+
+    private static func path(_ points: [CGPoint], closed: Bool = false) -> CGPath {
+        let path = CGMutablePath()
+        path.addLines(between: points)
+        if closed { path.closeSubpath() }
+        return path
     }
 }
 

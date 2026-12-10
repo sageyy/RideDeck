@@ -221,7 +221,7 @@ enum DashboardSkinRenderer {
             context.restoreGState()
         }
         insideStage { drawSportFace(art, mapCutout: mapPicture != nil && !compact, context: context) }
-        if let mapPicture { DashboardMapMatte.draw(in: mapPicture, context: context, sample: drawExample) }
+        if let mapPicture { DashboardSportMapHUD(picture: mapPicture).draw(in: context, sample: drawExample) }
         insideStage {
             let speed = DashboardMetric(label: readout.speedUnit, value: readout.speedText, level: readout.speedRatio)
             sportWing(art.wings[0], art: art, metric: speed, ticks: readout.speedTicks, side: 0, danger: readout.speedBarDanger,
