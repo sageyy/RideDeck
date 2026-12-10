@@ -187,11 +187,20 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     speedOnly('0', 0);
     assert.equal(digit(), '0'); assert.equal(barWidth(), '0.0%'); assert.equal(timers.size, 0);
 
+    const withPeak = instant(panelMessage(68));
+    Object.assign(withPeak.panels[0], {showPeak: true, peakLabel: 'Top speed', peak: '68'});
+    transmit(withPeak);
+    const peakMarkup = bodyUpdates;
+    speedOnly('0', 0);
+    assert.equal(digit(), '0');
+    assert.match(body.innerHTML, /Top speed <b>68<\/b>/, 'the session peak is independent of the current-speed patch');
+    assert.equal(bodyUpdates, peakMarkup);
+
     document.hidden = true; events.get('visibilitychange')();
     assert.deepEqual(messages.at(-1), {type: 'readoutVisibility', visible: false});
     speedOnly('93', .93);
     transmit(instant(panelMessage(95)));
-    assert.equal(bodyUpdates, highMarkup);
+    assert.equal(bodyUpdates, peakMarkup);
     document.hidden = false; events.get('visibilitychange')();
     assert.deepEqual(messages.at(-1), {type: 'readoutVisibility', visible: true});
     assert.equal(digit(), '—', 'resume does not replay hidden or stale speed');

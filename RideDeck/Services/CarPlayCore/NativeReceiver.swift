@@ -104,6 +104,8 @@ final class NativeReceiver {
     var onFailure: (() -> Void)?
     /// CarPlay's event channel dropped unexpectedly (not during an explicit stop).
     var onCarPlayDisconnected: (() -> Void)?
+    /// Observation only: the peer explicitly tore down the whole session, not one stream.
+    var onPeerSessionTeardown: (() -> Void)?
     /// The CFMOTO/ZXMOTO instrument link failed while CarPlay itself is still running.
     var onCfmotoConnectionFailed: (() -> Void)?
     /// Unparsed PXC control frames. Returning true lets the settings UI consume a key for learning.
@@ -755,9 +757,13 @@ final class NativeReceiver {
                 log("CarPlay TEARDOWN details: no property-list dictionary; bytes=\(request.body.count)")
             }
             if try state.media?.teardown(request.body) == true {
+                let wasConnected = state.reportedVideo
                 state.media = nil
                 state.reportedVideo = false
-                DispatchQueue.main.async { [weak self] in self?.onCarPlayDisconnected?() }
+                DispatchQueue.main.async { [weak self] in
+                    if wasConnected { self?.onPeerSessionTeardown?() }
+                    self?.onCarPlayDisconnected?()
+                }
                 log("CarPlay TEARDOWN: all media stopped; control connection may remain open")
             }
             return RTSPResponse()

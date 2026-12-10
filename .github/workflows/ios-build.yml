@@ -113,6 +113,11 @@ jobs:
           fi
           /tmp/ridedeck-speed-smoke
 
+      - name: 测试仪表会话最高车速、停车保持与重连边界
+        run: |
+          xcrun swiftc RideDeck/Services/DashboardSessionSpeed.swift Tools/DashboardSessionSpeedSmoke.swift -o /tmp/ridedeck-speed-session-smoke
+          /tmp/ridedeck-speed-session-smoke
+
       - name: 测试浏览器导航窗口、触点与两种车速模式
         run: |
           log=$(mktemp)

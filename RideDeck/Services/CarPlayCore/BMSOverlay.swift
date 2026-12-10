@@ -187,6 +187,7 @@ final class LargeReadoutOverlay: @unchecked Sendable {
 
     let vehicleID: UUID
     private let sidebarOnRight: Bool
+    private let speedSession: DashboardSessionSpeed // Main-queue use only, survives receiver replacement.
     private let lock = NSLock()
     private var refresh = DashboardRefreshGate()
     private var speedMode: SpeedDisplayMode
@@ -204,8 +205,9 @@ final class LargeReadoutOverlay: @unchecked Sendable {
     private var clock = DashboardClock()
 
     init(vehicleID: UUID, presentation: DashboardPresentation, sidebarOnRight: Bool, speedMode: SpeedDisplayMode,
-         highSensitivitySpeed: Bool) {
+         highSensitivitySpeed: Bool, speedSession: DashboardSessionSpeed) {
         self.vehicleID = vehicleID
+        self.speedSession = speedSession
         self.sidebarOnRight = sidebarOnRight
         self.speedMode = speedMode
         self.highSensitivitySpeed = highSensitivitySpeed
@@ -298,6 +300,15 @@ final class LargeReadoutOverlay: @unchecked Sendable {
         }
     }
 
+    /// The diagnostics report the current target, not the animation between display frames.
+    func currentSpeedForDiagnostics(fallback: Double, at uptime: TimeInterval) -> Double? {
+        lock.withLock {
+            guard refresh.active, highSensitivitySpeed, let latest, latest.epoch == refresh.epoch,
+                  latest.usesResponsiveSpeed else { return fallback }
+            return responsiveReading?.artwork(at: uptime).kph
+        }
+    }
+
     private func publishResponsiveSpeed(_ reading: DashboardSpeedReading?) {
         let now = ProcessInfo.processInfo.systemUptime
         let delivery: (((UInt64) -> Void), UInt64)? = lock.withLock {
@@ -318,7 +329,15 @@ final class LargeReadoutOverlay: @unchecked Sendable {
             return
         }
         if speedSampler == nil {
-            speedSampler = DashboardSpeedSampler { [weak self] reading in self?.publishResponsiveSpeed(reading) }
+            speedSampler = DashboardSpeedSampler { [weak self] reading, location in
+                guard let self else { return }
+                self.publishResponsiveSpeed(reading)
+                if let reading, let location {
+                    self.speedSession.observe(rawSpeed: location.speed * 3.6, currentSpeed: reading.kph,
+                                              sampledAt: location.timestamp, receivedAt: Date(),
+                                              uptime: ProcessInfo.processInfo.systemUptime, source: reading.source.rawValue)
+                }
+            }
         }
         speedSampler?.renewDemand()
     }
@@ -385,7 +404,7 @@ final class LargeReadoutOverlay: @unchecked Sendable {
         let store = TelemetryLayoutStore.shared
         let layout = store.layout(for: vehicleID)
         guard presentation != .panels || layout.hasVisiblePanel else { return nil }
-        let readout = Self.liveReadout(layout: layout)
+        let readout = Self.liveReadout(layout: layout, sessionMaxSpeed: speedSession.sessionMaxSpeed)
         if presentation == .panels {
             let config = layout.config(.gravity)
             let gravity = config.visible ? readout.gravityDial(config) : nil
@@ -410,14 +429,14 @@ final class LargeReadoutOverlay: @unchecked Sendable {
     }
 
     /// The panel editor can also read today's live snapshot while no output session is running.
-    static func liveReadout(layout: TelemetryLayout) -> TelemetryReadout {
+    static func liveReadout(layout: TelemetryLayout, sessionMaxSpeed: Double? = nil) -> TelemetryReadout {
         let snapshot = RideRecorder.shared.displaySnapshot
         let reading = CarPlayService.shared.bms.freshReading
         var thresholds = TelemetryThresholds.standard
         thresholds.leanScale = layout.leanScale
         thresholds.speedFullScale = layout.speedFullScaleKPH
         return TelemetryReadout(
-            speed: max(0, snapshot.speed), peakSpeed: max(0, snapshot.maxSpeed), lean: snapshot.lean,
+            speed: max(0, snapshot.speed), peakSpeed: max(0, sessionMaxSpeed ?? snapshot.maxSpeed), lean: snapshot.lean,
             signedLean: snapshot.hasSignedLean ? snapshot.signedLean : nil, gForce: max(0, snapshot.gForce),
             lateralG: snapshot.hasDirectionalG ? snapshot.lateralG : nil,
             longitudinalG: snapshot.hasDirectionalG ? snapshot.longitudinalG : nil,

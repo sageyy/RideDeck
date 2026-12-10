@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreLocation
 import Network
 import UIKit
 
@@ -18,6 +19,8 @@ final class CarPlayService {
     private let pathMonitor = NWPathMonitor(requiredInterfaceType: .wifi)
     private var receiver: NativeReceiver?
     private var readoutOverlay: LargeReadoutOverlay?
+    private let dashboardSpeed = DashboardSessionSpeed { DiagnosticLogStore.shared.append($0) }
+    private var dashboardLocationObserver: NSObjectProtocol?
     private var attempt: UUID?
     private var identity: AccessoryIdentity?
     private var configuration: ReceiverConfiguration?
@@ -321,7 +324,7 @@ final class CarPlayService {
             let (presentation, speedMode, highSensitivity) = outputSettings.liveDashboardConfiguration()
             readoutOverlay = LargeReadoutOverlay(vehicleID: outputSettings.vehicleID, presentation: presentation,
                                                  sidebarOnRight: config.rightHandDrive, speedMode: speedMode,
-                                                 highSensitivitySpeed: highSensitivity)
+                                                 highSensitivitySpeed: highSensitivity, speedSession: dashboardSpeed)
             log("仪表初始显示：\(presentation.logTitle)；车速模式=\(highSensitivity ? "高灵敏" : "低功耗")")
         }
         let receiver = NativeReceiver()
@@ -411,6 +414,12 @@ final class CarPlayService {
             guard let self, self.attempt == token else { return }
             do { try self.surface?.enqueue(accessUnit: data, codec: codec) }
             catch { self.log("本机画面解码：\(error.localizedDescription)") }
+        }
+        // The peer ended the full media session, rather than briefly losing a channel.
+        // This ends only the peak's retention window; the existing recovery callback is unchanged.
+        receiver.onPeerSessionTeardown = { [weak self] in
+            guard let self, self.attempt == token else { return }
+            self.disconnectDashboardSpeed(confirmed: true)
         }
         receiver.onCarPlayDisconnected = { [weak self] in
             guard self?.attempt == token else { return }
@@ -509,6 +518,7 @@ final class CarPlayService {
     }
 
     private func stop() {
+        disconnectDashboardSpeed(confirmed: true)
         isRunning = false
         retryID = nil; retry?.cancel(); retry = nil
         pollTimer?.invalidate(); pollTimer = nil
@@ -529,10 +539,42 @@ final class CarPlayService {
     }
 
     private func setStatus(_ connected: Bool, _ message: String) {
-        guard isConnected != connected || statusMessage != message else { return }
+        let linkChanged = isConnected != connected
+        guard linkChanged || statusMessage != message else { return }
         isConnected = connected; statusMessage = message
+        if linkChanged {
+            if connected { connectDashboardSpeed() }
+            else { disconnectDashboardSpeed(confirmed: false) }
+        }
         onStatus?(connected, message)
         NotificationCenter.default.post(name: .carPlayStatusChanged, object: nil)
+    }
+
+    private func connectDashboardSpeed() {
+        guard readoutOverlay != nil else { return }
+        dashboardSpeed.connected(at: now)
+        // Track the existing GPS fixes even when the current skin or video frame is hidden.
+        dashboardLocationObserver = NotificationCenter.default.addObserver(
+            forName: .rideLocationChanged, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self, let overlay = self.readoutOverlay, self.isConnected,
+                  let locationService = note.object as? LocationService, !locationService.isDenied,
+                  let fix = locationService.lastLocation, (0...65).contains(fix.horizontalAccuracy),
+                  CLLocationCoordinate2DIsValid(fix.coordinate) else { return }
+            let rawSpeed = fix.speed * 3.6
+            let uptime = self.now
+            let current = overlay.currentSpeedForDiagnostics(fallback: max(0, rawSpeed), at: uptime)
+            self.dashboardSpeed.observe(rawSpeed: rawSpeed, currentSpeed: current, sampledAt: fix.timestamp,
+                                        receivedAt: Date(), uptime: uptime, source: DashboardSpeedSource.recordingGPS.rawValue)
+        }
+    }
+
+    private func disconnectDashboardSpeed(confirmed: Bool) {
+        if let observer = dashboardLocationObserver {
+            NotificationCenter.default.removeObserver(observer)
+            dashboardLocationObserver = nil
+        }
+        dashboardSpeed.disconnected(at: now, confirmed: confirmed)
     }
 
     private func displayPlan(for screen: CarScreen?, using settings: VehicleOutputSettings? = nil)

@@ -133,6 +133,12 @@ class UIAuditSmoke(unittest.TestCase):
             for fragment in fragments:
                 self.assertIn(fragment, source, path)
 
+    def test_vehicle_output_settings_use_the_same_icon_tile(self):
+        settings = read("RideDeck/ViewControllers/SettingsViewController.swift")
+        vehicle_edit = read("RideDeck/ViewControllers/VehicleManagementViewController.swift")
+        self.assertIn('.page("当前车辆的输出设置", icon: ("airplayvideo", .systemOrange),', settings)
+        self.assertIn('.page("投屏画面与输出", icon: ("airplayvideo", .systemOrange),', vehicle_edit)
+
     def test_symbol_controls_keep_native_buttons_in_front_of_the_material(self):
         helpers = read("RideDeck/Views/UIKitHelpers.swift")
         symbol_control = helpers.split("final class RDSymbolControl: UIView", 1)[1].split("final class RDAdaptiveGrid", 1)[0]

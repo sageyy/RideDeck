@@ -162,7 +162,7 @@ final class SettingsViewController: RDSettingsPageHost {
                 .page("蚂蚁 ANT BMS", icon: ("battery.100", .systemGreen)) {
                     CarPlayService.shared.bms.settingsPage()
                 },
-                .page("当前车辆的输出设置", icon: ("slider.horizontal.3", .systemGray),
+                .page("当前车辆的输出设置", icon: ("airplayvideo", .systemOrange),
                       detail: { SettingsStore.shared.vehicleOutput.effectiveOutputTitle }) {
                     RDOutputSettingsViewController(vehicle: current)
                 }

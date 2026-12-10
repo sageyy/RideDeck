@@ -4,7 +4,7 @@ import UIKit
 /// Main-queue confined. No extra manager, observers or timer are created in the default mode.
 final class DashboardSpeedSampler: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
-    private let onReading: (DashboardSpeedReading?) -> Void
+    private let onReading: (DashboardSpeedReading?, CLLocation?) -> Void
     private var filter = DashboardSpeedFilter()
     private var demand = DashboardSpeedDemand()
     private var idleCheck: Timer?
@@ -15,7 +15,7 @@ final class DashboardSpeedSampler: NSObject, CLLocationManagerDelegate {
     private var loggedSource: DashboardSpeedSource?
     private var lastSourceLog: TimeInterval = 0
 
-    init(onReading: @escaping (DashboardSpeedReading?) -> Void) {
+    init(onReading: @escaping (DashboardSpeedReading?, CLLocation?) -> Void) {
         self.onReading = onReading
         super.init()
         manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
@@ -107,7 +107,7 @@ final class DashboardSpeedSampler: NSObject, CLLocationManagerDelegate {
         }
         filter = DashboardSpeedFilter()
         reading = nil; loggedSource = nil
-        onReading(nil)
+        onReading(nil, nil)
     }
 
     @objc private func recordingFixChanged() {
@@ -146,6 +146,6 @@ final class DashboardSpeedSampler: NSObject, CLLocationManagerDelegate {
             DiagnosticLogStore.shared.append(latest.parked ? "[车速] 已确认停车，速度归零" : "[车速] 已退出停车保持")
         }
         reading = latest
-        onReading(latest)
+        onReading(latest, location)
     }
 }
