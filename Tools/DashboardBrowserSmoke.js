@@ -30,10 +30,10 @@ const sport = {
     sport: {wideStage: [0,.012,1,.802], compactStage: [0,.024,1,.746], compactMapStage: [0,.024,1,.418],
             footer: [.20,.836,.60,.14], compactFooter: [.055,.792,.89,.158], compactMapFooter: [.055,.824,.89,.15],
             minAspect: 1.25, compactArtHeightPerWidth: .56, compactStageTopBias: .20,
-            compactFooterHeightPerWidth: .16, compactFooterGap: .022, footerTileGap: .034,
-            mapHUD: {bezel: .046, chamfer: 1.65, feather: .055, lineRatio: .22, maxLine: 1.15, glowRatio: 4.5}},
+            compactFooterHeightPerWidth: .16, compactFooterGap: .022, footerTileGap: .034, mapFloorEnd: .29,
+            mapBackdrop: {sideFeather: .17, verticalFeather: .024, readoutRadiusX: .185, readoutRadiusY: .22}},
 };
-const sportViewport = {wide: [.325,.168,.35,.39], compact: [.075,.466,.85,.31]};
+const sportViewport = {wide: [.06,.074,.88,.683], compact: [.045,.45,.91,.365]};
 
 for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', 'RideDeck/Resources/Localization/Receiver.en.html']) {
     const html = fs.readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
@@ -435,15 +435,16 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     const [blue, red] = sportArt.wings;
     call('receiveReadout(sport)');
     assert.match(body.innerHTML, /dash sport"/);
-    assert.doesNotMatch(body.innerHTML, /snav-hud|cockpit-hole/);
+    assert.doesNotMatch(body.innerHTML, /class="smap/);
     const mapOffMarkup = body.innerHTML;
     const sportFooter = () => body.innerHTML.slice(body.innerHTML.indexOf('class="sfooter"'));
     const wideFooter = sportFooter();
     assert.match(body.innerHTML, /class="scenter"/);
     assert.equal((body.innerHTML.match(/class="s-facet"/g) || []).length, 6);
     assert.equal((body.innerHTML.match(/class="s-stripe"/g) || []).length, 2);
-    for (const cls of ['s-outer-rail', 's-inner-rail']) {
-        const rails = paths(cls);
+    const railTypes = ['s-outer-rail', 's-inner-rail'];
+    const fullRails = railTypes.map(paths);
+    fullRails.forEach(rails => {
         assert.equal(rails.length, 2);
         assertMirrored(rails);
         for (const rail of rails) {
@@ -451,7 +452,7 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
             assert.equal(rail[1], rail[3], 'roof extension must be level');
             assert.equal(rail[7], rail[9], 'floor extension must be level');
         }
-    }
+    });
     const [leftX, rightX] = [blue, red].map(w => w.readout[0] + w.readout[2] / 2);
     assert.equal(leftX + rightX, artW);
     assert.deepEqual(blue.readout.slice(1), red.readout.slice(1));
@@ -494,43 +495,45 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.equal(progress().length, 1);
     assert.deepEqual(progress()[0].slice(4,6), blue.outer[2]);
     assert.match(body.innerHTML, /class="sprogress"[^>]*Z" fill="url\(#cockpit-fill0\)"/, 'the progress is a filled shape, not a hairline');
-    const verifySportHUD = clip => {
-        const g = sport.sport.mapHUD, edge = Math.min(clip.w, clip.h);
-        const pad = edge * g.bezel, cut = pad * g.chamfer;
-        assert.match(body.innerHTML, /class="snav-hud"/);
-        assert.doesNotMatch(body.innerHTML, /class="dmap"/);
-        assert.match(body.innerHTML, /fill-rule="evenodd"/);
-        assert.match(body.innerHTML, /fill="#07182b" fill-opacity=".09"/);
-        const [rim] = paths('snav-rim');
-        assert.equal(rim.length, 24, 'eight bezel vertices plus a four-vertex video opening');
-        assert.equal(rim[1], rim[3], 'the top of the frame remains horizontal');
-        assert.equal(rim[9], rim[11], 'the bottom of the frame remains horizontal');
-        approx(rim[0], -pad + cut); approx(rim[1], -pad);
-        approx(rim[4], clip.w + pad); approx(rim[9], clip.h + pad);
-        const opening = rim.slice(16);
-        [0,0,clip.w,0,clip.w,clip.h,0,clip.h].forEach((value, i) => approx(opening[i], value));
-        return pad + g.glowRatio / 2 * Math.min(g.maxLine, pad * g.lineRatio);
+    const verifySportBackdrop = (clip, wide) => {
+        const g = sport.sport.mapBackdrop;
+        const inset = body.innerHTML.match(/<div class="smap( wide)?" style="([^"]+)"/);
+        assert.ok(inset, 'the map blends into the instrument instead of drawing a frame');
+        assert.equal(!!inset[1], wide);
+        assert.doesNotMatch(body.innerHTML, /snav|cockpit-hole|class="dmap|class="scenter|class="s-facet|class="s-stripe|class="s-shell/);
+        assert.ok(body.innerHTML.indexOf('class="smap') < body.innerHTML.indexOf('class="sface"'));
+        const styles = Object.fromEntries(inset[2].split(';').map(item => item.split(':')));
+        approx(parseFloat(styles.width), clip.w);
+        approx(parseFloat(styles.height), clip.h);
+        approx(parseFloat(styles['--fade-x']), clip.w * g.sideFeather);
+        approx(parseFloat(styles['--fade-y']), clip.h * g.verticalFeather);
+        assert.equal('--cy' in styles, wide, 'only maps beneath the wings get a local readout shade');
     };
     call('receiveReadout({...sport,map:sportMap})');
     assert.match(body.innerHTML, /dash sport with-map/);
-    assert.match(body.innerHTML, /mask="url\(#cockpit-hole\)"/);
-    assert.doesNotMatch(body.innerHTML, /class="scenter"/);
-    assert.ok(body.innerHTML.indexOf('class="snav-hud"') < body.innerHTML.indexOf('class="swing left"'));
     assert.equal(sportFooter(), wideFooter);
     const sportClip = call('readoutWindow.clip');
-    const spread = verifySportHUD(sportClip);
-    approx(sportClip.w, 800 * sportViewport.wide[2]);
+    verifySportBackdrop(sportClip, true);
+    approx(sportClip.y0, 386 * sportViewport.wide[1]);
+    approx(sportClip.h, 386 * sportViewport.wide[3]);
+    approx(sportClip.w, 800 * sportViewport.wide[3]);
     approx(sportClip.x0 + sportClip.w / 2, 400);
     approx(sportClip.w / sportClip.h, 800 / 386);
-    assert.ok((sportClip.y0 + sportClip.h / 2) / 386 < .4);
-    assert.ok(sportClip.x0 - spread > 800 * (blue.readout[0] + blue.readout[2]) / artW);
-    assert.ok(sportClip.x0 + sportClip.w + spread < 800 * red.readout[0] / artW);
-    assert.ok(sportClip.y0 + sportClip.h + spread < 386 * footer.y);
-    const [, hx, hy, hw, hh] = body.innerHTML.match(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" fill="black"/).map(Number);
-    approx(hx, artX + (sportClip.x0 - 800 * scene.x) * artW / (800 * scene.w));
-    approx(hy, artY + (sportClip.y0 - 386 * scene.y) * artH / (386 * scene.h));
-    approx(hw, sportClip.w * artW / (800 * scene.w));
-    approx(hh, sportClip.h * artH / (386 * scene.h));
+    const [roof, floor] = [blue.roof, blue.floor].map(([, y]) => 386 * (scene.y + scene.h * (y - artY) / artH));
+    assert.ok(Math.abs(sportClip.y0 - roof) < 1 && Math.abs(sportClip.y0 + sportClip.h - floor) < 1);
+    assert.ok(sportClip.x0 < 800 * (blue.readout[0] + blue.readout[2]) / artW, 'video extends underneath the wings');
+    assert.ok(sportClip.x0 + sportClip.w > 800 * red.readout[0] / artW);
+    assert.ok(sportClip.y0 + sportClip.h < 386 * footer.y);
+    railTypes.forEach((cls, type) => {
+        const rails = paths(cls);
+        assertMirrored(rails);
+        rails.forEach((rail, side) => {
+            const old = fullRails[type][side];
+            assert.deepEqual(rail.slice(0, 8), old.slice(0, 8), 'only the decorative tail may change');
+            assert.equal(rail[9], old[9], 'the floor stays level');
+            approx(rail[8], artW * (side ? 1 - sport.sport.mapFloorEnd : sport.sport.mapFloorEnd));
+        });
+    });
     assert.equal(sidebar.hidden, true, 'sport defaults to the uncropped source');
     tap(sportClip.x0 - 2, sportClip.y0 + sportClip.h / 2);
     assert.equal(messages.length, beforeTap);
@@ -540,7 +543,8 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     // A configured dock trim still uses the original full video for normalized touch positions.
     call('receiveReadout({...sport,map:{...sportMap,sidebarPercent:12}})');
     const trimmed = call('readoutWindow.clip');
-    verifySportHUD(trimmed);
+    verifySportBackdrop(trimmed, true);
+    approx(trimmed.h, sportClip.h);
     approx(trimmed.w / trimmed.h, (800 - 96) / 386);
     assert.equal(sidebar.hidden, false);
     tap(trimmed.x0 + trimmed.w * .5, trimmed.y0 + trimmed.h * .3);
@@ -563,15 +567,15 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     call('receiveReadout({...sport,map:sportMap,ratio:.25,secondaryLevel:.25})');
     assert.match(body.innerHTML, /dash sport with-map compact/);
     const portraitClip = call('readoutWindow.clip');
-    const portraitSpread = verifySportHUD(portraitClip);
-    assert.match(body.innerHTML, /class="snav"/);
-    assert.doesNotMatch(body.innerHTML, /cockpit-hole/);
+    verifySportBackdrop(portraitClip, false);
+    approx(portraitClip.h, 720 * sportViewport.compact[3]);
     approx(portraitClip.w / portraitClip.h, 480 / 720);
     assert.equal(progress().length, 2);
     const portraitStage = readRect('sface'), portraitFoot = readRect('sfooter');
     approx(portraitStage.h * 720, 480 * sport.sport.compactArtHeightPerWidth);
-    assert.ok(portraitStage.y < .045 && (portraitStage.y + portraitStage.h) * 720 < portraitClip.y0 - portraitSpread);
-    assert.ok(portraitClip.y0 + portraitClip.h + portraitSpread < portraitFoot.y * 720, 'even the glow leaves the larger modules visible');
+    assert.ok(portraitStage.y < .045 && (portraitStage.y + portraitStage.h) * 720 < portraitClip.y0);
+    assert.ok(portraitClip.y0 + portraitClip.h < portraitFoot.y * 720, 'the map uses the gap but leaves the footer visible');
+    railTypes.forEach((cls, i) => assert.deepEqual(paths(cls), fullRails[i], 'portrait has no tails over the map'));
     approx(portraitFoot.h * 720, 480 * sport.sport.compactFooterHeightPerWidth);
     approx(portraitFoot.x + portraitFoot.w / 2, .5);
     const valueFit = body.innerHTML.match(/--value-fit:([\d.]+)"><span>Top speed<\/span><b>92 km\/h<\/b>/);
@@ -587,10 +591,11 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     const squareStage = readRect('sface'), squareFoot = readRect('sfooter');
     assert.ok(squareStage.y + squareStage.h < squareFoot.y && squareFoot.y + squareFoot.h < 1);
     call('receiveReadout({...sport,map:sportMap})');
-    const squareClip = call('readoutWindow.clip'), squareSpread = verifySportHUD(squareClip);
+    const squareClip = call('readoutWindow.clip');
+    verifySportBackdrop(squareClip, false);
     const squareMapStage = readRect('sface'), squareMapFoot = readRect('sfooter');
-    assert.ok(squareClip.y0 - squareSpread > (squareMapStage.y + squareMapStage.h) * 600);
-    assert.ok(squareClip.y0 + squareClip.h + squareSpread < squareMapFoot.y * 600);
+    assert.ok(squareClip.y0 > (squareMapStage.y + squareMapStage.h) * 600);
+    assert.ok(squareClip.y0 + squareClip.h < squareMapFoot.y * 600);
     // Test the real WebSocket and layout handlers together. Decoder callbacks are mocked;
     // decoding is only allowed to time out *after* the server announces a video format.
     call('receiveReadout(null)');

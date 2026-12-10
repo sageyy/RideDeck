@@ -34,7 +34,6 @@ struct DashboardSkinSmoke {
             precondition(savedBattery[.right] == .battery && savedBattery.overrides == ["right": "battery"], "保留已保存的电量选项")
         }
         try! verifySportLayout()
-        verifySportHUDPixels()
         verifySportSpeedScale()
         var sport = load(.sport)
         precondition(!sport.showsMap && sport.mapFraming == .full && sport.maximumSpeedKPH == 330)
@@ -253,7 +252,8 @@ struct DashboardSkinSmoke {
             precondition(layout.point(at: 0, along: outer) == outer[0])
             precondition(layout.point(at: 1, along: outer) == outer[2])
         }
-        for size in [CGSize(width: 480, height: 216), CGSize(width: 800, height: 386), CGSize(width: 1920, height: 540),
+        for size in [CGSize(width: 480, height: 216), CGSize(width: 800, height: 386), CGSize(width: 1270, height: 724),
+                     CGSize(width: 1920, height: 540),
                      CGSize(width: 600, height: 480), CGSize(width: 599, height: 480),
                      CGSize(width: 600, height: 600), CGSize(width: 480, height: 720), CGSize(width: 360, height: 780)] {
             let bounds = CGRect(origin: CGPoint(x: 9, y: 11), size: size)
@@ -282,23 +282,15 @@ struct DashboardSkinSmoke {
                         precondition(stage.maxY < center.minY)
                     } else {
                         precondition(stage.contains(center))
-                        let leftReadoutMaxX = (left.readout[0] + left.readout[2]) / canvas.width
-                        let rightReadoutMinX = right.readout[0] / canvas.width
-                        precondition(center.minX > stage.minX + stage.width * leftReadoutMaxX)
-                        precondition(center.maxX < stage.minX + stage.width * rightReadoutMinX)
+                        let floorY = stage.minY + stage.height * (left.floor[1] - canvas.minY) / canvas.height
+                        precondition(abs(center.minY - roofY) < bounds.height * 0.002, "Map reaches the upper wing rails")
+                        precondition(abs(center.maxY - floorY) < bounds.height * 0.002, "Map reaches the lower wing rails")
                     }
                 }
             }
             let video = DashboardMapLayout.coreImageViewport(in: bounds, skin: .sport)
             precondition(abs(center.minY + video.maxY - bounds.minY - bounds.maxY) < 0.001)
-            if !compact {
-                precondition((0.34...0.40).contains((center.midY - bounds.minY) / bounds.height), "The wide HUD sits slightly high")
-            }
-            let stage = layout.stage(in: bounds, showsMap: true)
-            let footer = layout.footer(in: bounds, showsMap: true)
-            let leftEdge = stage.minX + stage.width * (left.readout[0] + left.readout[2] - canvas.minX) / canvas.width
-            let rightEdge = stage.minX + stage.width * (right.readout[0] - canvas.minX) / canvas.width
-            for sourceSize in [CGSize(width: 800, height: 386), CGSize(width: 1920, height: 540),
+            for sourceSize in [size, CGSize(width: 800, height: 386), CGSize(width: 1920, height: 540),
                                CGSize(width: 600, height: 600), CGSize(width: 480, height: 720)] {
                 let source = CGRect(x: 9, y: 11, width: sourceSize.width, height: sourceSize.height)
                 for framing in [DashboardMapFraming.full, .hide12] {
@@ -308,32 +300,31 @@ struct DashboardSkinSmoke {
                     if framing == .full { precondition(crop == source) }
                     precondition(video.insetBy(dx: -0.001, dy: -0.001).contains(picture))
                     precondition(abs(picture.width / picture.height - crop.width / crop.height) < 0.001)
-                    // Core Image puts its origin at the bottom. The HUD uses top-down picture coordinates.
-                    let displayed = CGRect(x: picture.minX, y: bounds.minY + bounds.maxY - picture.maxY,
-                                           width: picture.width, height: picture.height)
-                    let hud = DashboardSportMapHUD(picture: displayed)
-                    let outer = hud.paintBounds
-                    precondition(bounds.contains(outer) && outer.maxY < footer.minY)
-                    if compact {
-                        precondition(outer.minY > stage.maxY, "Even the glow stays below the compact wings")
-                    } else {
-                        precondition(stage.contains(outer) && outer.minX > leftEdge && outer.maxX < rightEdge)
+                    if sourceSize == size {
+                        precondition(abs(picture.height - center.height) < 0.001, "Matching CarPlay canvas uses the whole map height")
+                        if !compact {
+                            precondition(picture.width > bounds.width * 0.60, "Do not squeeze the map into a central card")
+                        }
                     }
-                    let o = hud.outline
-                    precondition(o.count == 8 && o[0].y == o[1].y && o[4].y == o[5].y, "Keep the upper and lower bezel level")
-                    precondition(abs(o[0].x + o[1].x - 2 * displayed.midX) < 0.001)
-                    precondition(o[0].x < displayed.minX + displayed.minY - hud.frame.minY, "The bevel must never cut video corners")
                 }
             }
         }
+        let mapLeft = layout.mapFloorX(in: canvas, left: true), mapRight = layout.mapFloorX(in: canvas, left: false)
+        precondition(left.inner[0][0] < mapLeft && mapLeft < left.floor[0])
+        precondition(right.floor[0] < mapRight && mapRight < right.inner[0][0])
+        precondition(abs(mapLeft + mapRight - canvas.minX - canvas.maxX) < 0.001)
+        verifySportBackdropPixels(art)
     }
 
-    private static func verifySportHUDPixels() {
-        let width = 640, height = 320
+    private static func verifySportBackdropPixels(_ art: DashboardSportArtwork) {
+        let width = 800, height = 480
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-        let picture = CGRect(x: 180, y: 84, width: 280, height: 152)
-        let hud = DashboardSportMapHUD(picture: picture)
+        let picture = CGRect(x: 120, y: 80, width: 560, height: 320)
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let stageHeight: CGFloat = 350
+        let readout = art.wings[0].readout, canvas = art.canvas
+        let readoutY = (readout[1] + readout[3] / 2 - canvas.minY) / canvas.height
+        let stage = CGRect(x: 0, y: bounds.midY - stageHeight * readoutY, width: bounds.width, height: stageHeight)
         func bitmap() -> CGContext {
             CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                       space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)!
@@ -352,29 +343,31 @@ struct DashboardSkinSmoke {
             plate.fill(bounds)
             let output: CGContext
             if preview {
-                hud.draw(in: plate) { fitted in
-                    precondition(fitted == picture, "Preview must use the untrimmed fitted rectangle")
+                DashboardSportMapBackdrop.draw(in: picture, context: plate, gauges: (stage, art)) { fitted in
+                    precondition(fitted == picture)
                     paintMap(plate)
                 }
                 output = plate
             } else {
-                hud.draw(in: plate)
-                let alpha = pixel(plate, x: width / 2, y: height / 2)[3]
-                precondition((20...28).contains(alpha), "The live HUD only lightly tints the center, keeping the video visible: alpha \(alpha)")
+                DashboardSportMapBackdrop.draw(in: picture, context: plate, gauges: (stage, art))
+                precondition(pixel(plate, x: width / 2, y: height / 2)[3] == 0, "No tint on the live map center")
                 output = bitmap()
                 paintMap(output)
                 output.draw(plate.makeImage()!, in: bounds)
             }
-            let row = height / 2
-            let base = pixel(output, x: 2, y: row)
-            let rim = pixel(output, x: Int(picture.minX) - 3, y: row)
-            let stroke = pixel(output, x: Int(hud.frame.minX), y: row)
-            let edge = pixel(output, x: Int(picture.minX) + 1, y: row)[0]
-            let feather = pixel(output, x: Int(picture.minX) + 4, y: row)[0]
-            let center = pixel(output, x: width / 2, y: row)[0]
-            precondition(base == [6, 10, 17, 255] && base[2] < rim[2] && rim[2] < stroke[2], "Only the HUD changes the face, with a blue rim")
-            precondition(base[0] < edge && edge < feather && feather < center && center > 225,
-                         "A short feather softens only the perimeter and keeps a bright map readable")
+            let centerX = width / 2, centerY = height / 2, top = Int(picture.minY)
+            let base = pixel(output, x: 2, y: centerY)
+            let edge = pixel(output, x: centerX, y: top + 1)[0]
+            let upper = pixel(output, x: centerX, y: top + 12)[0]
+            let lower = pixel(output, x: centerX, y: Int(picture.maxY) - 12)[0]
+            let center = pixel(output, x: centerX, y: centerY)[0]
+            let leftReadoutX = Int((readout[0] + readout[2] / 2 - canvas.minX) * bounds.width / canvas.width)
+            let shade = pixel(output, x: leftReadoutX, y: centerY)[0]
+            precondition(base == [6, 10, 17, 255] && pixel(output, x: Int(picture.minX) - 2, y: centerY) == base,
+                         "No bezel, stroke, or glow outside the video")
+            precondition(base[0] < edge && edge < 120 && upper > 248 && lower > 248 && center > 248,
+                         "The map stays clear across its height except a narrow soft transition")
+            precondition(shade < 55, "The white readouts stay legible over bright source frames")
         }
     }
 

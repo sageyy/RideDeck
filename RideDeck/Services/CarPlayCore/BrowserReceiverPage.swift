@@ -21,7 +21,7 @@ import Foundation
 enum BrowserReceiverPage {
     /// Sent with hello/format. An open page from an older app build reloads itself,
     /// because its in-page reconnect would otherwise keep running the old script.
-    static var version: String { "1.0.21-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
+    static var version: String { "1.0.22-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
     static var html: Data {
         if CarWithinLanguage.isEnglish,
            let url = Bundle.main.url(forResource: "Receiver.en", withExtension: "html"),
@@ -182,7 +182,19 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 #telemetry .dash.sport::before{content:none}
 #telemetry .sface,#telemetry .sfooter{position:absolute}
 #telemetry .sface{overflow:hidden}
-#telemetry .snav{position:absolute;overflow:visible}
+/* Sport uses the live map as the face. Fade into the receiver background, without a rim. */
+#telemetry .smap{position:absolute}
+/* A pixel of overlap prevents a light seam at fractional video coordinates. */
+#telemetry .smap::before{content:'';position:absolute;inset:-1px;
+ --edge:#060a11 1.5px,rgba(6,10,17,.79) 22%,rgba(6,10,17,.31) 57%,rgba(6,10,17,0);
+ background:linear-gradient(to right,var(--edge)) left/calc(var(--fade-x) + 1px) 100% no-repeat,
+ linear-gradient(to left,var(--edge)) right/calc(var(--fade-x) + 1px) 100% no-repeat,
+ linear-gradient(to bottom,var(--edge)) top/100% calc(var(--fade-y) + 1px) no-repeat,
+ linear-gradient(to top,var(--edge)) bottom/100% calc(var(--fade-y) + 1px) no-repeat}
+#telemetry .smap.wide::after{content:'';position:absolute;inset:0;
+ --shade:rgba(6,10,17,.92),rgba(6,10,17,.88) 55%,rgba(6,10,17,.38) 84%,rgba(6,10,17,0);
+ background:radial-gradient(ellipse var(--rx) var(--ry) at var(--left-x) var(--cy),var(--shade)),
+ radial-gradient(ellipse var(--rx) var(--ry) at var(--right-x) var(--cy),var(--shade))}
 #telemetry .sfooter{display:flex;align-items:stretch;margin:0}
 #telemetry .sfooter>div{flex:1;min-width:0;position:relative;--accent:#64caff;background:linear-gradient(#184671,#10243d)}
 #telemetry .sfooter>div+div{margin-left:var(--tile-gap)}
@@ -639,25 +651,19 @@ function dashboardWindowStyle(frame,bounds,spec){
  return `left:${clip.x0-bounds.x}px;top:${clip.y0-bounds.y}px;width:${clip.w}px;height:${clip.h}px;--sx:${pct(width)};--sy:${pct(height)};--side-cover:${pct(Math.min(width,cover))}`;
 }
 const SPORT_ART=/*sport-artwork*/null;
-// Sport only: bevel the real fitted video, not the nominal viewport.
-// The source stays rectangular, including the turn banner and lane guidance.
-function sportMapHUD({w,h},g,path,f){
- const unit=Math.min(w,h),pad=unit*g.bezel,c=pad*g.chamfer,d=unit*g.feather;
- const x0=-pad,x1=w+pad,y0=-pad,y1=h+pad,line=Math.min(g.maxLine,pad*g.lineRatio);
- const hull=path([[x0+c,y0],[x1-c,y0],[x1,y0+c],[x1,y1-c],[x1-c,y1],[x0+c,y1],[x0,y1-c],[x0,y0+c]],true);
- const opening=path([[0,0],[w,0],[w,h],[0,h]],true);
- const edgeStops=[[0,.76],[.24,.38],[.62,.10],[1,0]].map(([offset,alpha])=>
-  `<stop offset="${offset}" stop-color="#050e1b" stop-opacity="${alpha}"/>`).join('');
- const edges=[['left',[0,0,1,0],[0,0,d,h]],['right',[1,0,0,0],[w-d,0,d,h]],
-              ['top',[0,0,0,1],[0,0,w,d]],['bottom',[0,1,0,0],[0,h-d,w,d]]];
- const gradient=([side,[xA,yA,xB,yB]])=>`<linearGradient id="sport-hud-${side}" x1="${xA}" y1="${yA}" x2="${xB}" y2="${yB}">${edgeStops}</linearGradient>`;
- const edge=([side,,[x,y,rw,rh]])=>`<rect x="${f(x)}" y="${f(y)}" width="${f(rw)}" height="${f(rh)}" fill="url(#sport-hud-${side})"/>`;
- const stroke=(p,width,color,alpha)=>`<path d="${p}" fill="none" stroke="${color}" stroke-width="${f(width*line)}" stroke-opacity="${alpha}"/>`;
- const brackets=[[x0,y0,1,1],[x1,y0,-1,1],[x0,y1,1,-1],[x1,y1,-1,-1]].map(([x,y,dx,dy])=>
-  path([[x,y+(c+pad*.72)*dy],[x,y+c*dy],[x+c*dx,y],[x+(c+pad*1.45)*dx,y]])).join(' ');
- return `<g class="snav-hud"><defs><linearGradient id="sport-hud-metal" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#0c1f37" stop-opacity=".92"/><stop offset=".51" stop-color="#050e1b" stop-opacity=".76"/><stop offset="1" stop-color="#061528" stop-opacity=".92"/></linearGradient>${edges.map(gradient).join('')}</defs>`
-  +`<path class="snav-rim" d="${hull} ${opening}" fill="url(#sport-hud-metal)" fill-rule="evenodd"/><path d="${opening}" fill="#07182b" fill-opacity=".09"/>${edges.map(edge).join('')}`
-  +`<g stroke-linejoin="round" stroke-linecap="round">${stroke(hull,g.glowRatio,'#2a8bf9',.10)}${stroke(hull,2.55,'#3597ff',.23)}${stroke(hull,1,'#64beff',.71)}${stroke(brackets,1.35,'#8fe1ff',.91)}</g></g>`;
+// Use the same fitted video rect for the backdrop and touch, without stretching or cropping vertically.
+function sportMapBackdrop({clip},bounds,scene,art,spec,wide){
+ let style=`left:${clip.x0-bounds.x}px;top:${clip.y0-bounds.y}px;width:${clip.w}px;height:${clip.h}px;--fade-x:${clip.w*spec.sideFeather}px;--fade-y:${clip.h*spec.verticalFeather}px`;
+ if(wide){
+  const [X,Y,W,H]=art.viewBox,[x,y,w,h]=scene;
+  const width=w*bounds.w,height=h*bounds.h;
+  const [left,right]=art.wings.map(({readout:[rx,ry,rw,rh]},side)=>[
+   bounds.x+x*bounds.w+width*(rx+(side?rw:0)-X)/W-clip.x0,
+   bounds.y+y*bounds.h+height*(ry+rh/2-Y)/H-clip.y0,
+  ]);
+  style+=`;--rx:${width*spec.readoutRadiusX}px;--ry:${height*spec.readoutRadiusY}px;--left-x:${left[0]}px;--right-x:${right[0]}px;--cy:${left[1]}px`;
+ }
+ return `<div class="smap${wide?' wide':''}" style="${style}"></div>`;
 }
 function sportDashboard(m,bounds,frame,validRect,esc){
  const g=m.sport,art=SPORT_ART;
@@ -681,7 +687,7 @@ function sportDashboard(m,bounds,frame,validRect,esc){
  const ink=id=>`url(#cockpit-${id})`;
  const gradient=(id,x1,y1,x2,y2,stops)=>`<linearGradient id="cockpit-${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops.map(([offset,color,alpha=1])=>`<stop offset="${offset}" stop-color="${color}" stop-opacity="${alpha}"/>`).join('')}</linearGradient>`;
  const axes=art.wings.map(wing=>[0,wing.outer[2][1],0,wing.outer[0][1]]);
- let defs=gradient('glass',0,42,0,400,[[0,'#0c1729'],[.48,'#070e1a'],[1,'#091321']])
+ const defs=gradient('glass',0,42,0,400,[[0,'#0c1729'],[.48,'#070e1a'],[1,'#091321']])
   +gradient('facet',480,77,537,370,[[0,'#184582'],[.42,'#133b73'],[.77,'#125da6'],[1,'#15447d']])
   +gradient('blueStrip',0,80,0,355,[[0,'#3e9fff',.8],[.43,'#1b80e7',.62],[.89,'#1b80e7',0]])
   +gradient('redStrip',0,80,0,355,[[0,'#e42d71',.71],[.44,'#ec254c',.76],[.85,'#ec254c',0]])
@@ -689,22 +695,12 @@ function sportDashboard(m,bounds,frame,validRect,esc){
   +gradient('groove1',...axes[1],[[0,'#4a101e'],[.45,'#2e1021'],[1,'#6e1422']])
   +gradient('fill0',...axes[0],[[0,'#1b53a1'],[.56,'#1085e8'],[1,'#57d9ff']])
   +gradient('fill1',...axes[1],[[0,'#a50921'],[.53,'#f42b38'],[1,'#ff3040']]);
- const cut=!!frame&&!compact;
- const clip=frame?.clip,hud=clip?sportMapHUD(clip,g.mapHUD,path,f):'';
- let inStage='',belowStage='';
- if(cut){
-  const scaleX=W/(scene[2]*bounds.w),scaleY=H/(scene[3]*bounds.h);
-  const x=X+(clip.x0-bounds.x-scene[0]*bounds.w)*scaleX,y=Y+(clip.y0-bounds.y-scene[1]*bounds.h)*scaleY;
-  defs+=`<mask id="cockpit-hole" maskUnits="userSpaceOnUse" x="${X}" y="${Y}" width="${W}" height="${H}"><rect x="${X}" y="${Y}" width="${W}" height="${H}" fill="white"/><rect x="${x}" y="${y}" width="${clip.w*scaleX}" height="${clip.h*scaleY}" fill="black"/></mask>`;
-  // Above the face but below the wing vectors. Undo the stage's anisotropic scaling.
-  inStage=`<g transform="translate(${x} ${y}) scale(${scaleX} ${scaleY})">${hud}</g>`;
- }else if(clip){
-  // Compact layouts already put the map below both wings rather than between them.
-  belowStage=`<svg class="snav" style="left:${clip.x0-bounds.x}px;top:${clip.y0-bounds.y}px;width:${clip.w}px;height:${clip.h}px" viewBox="0 0 ${clip.w} ${clip.h}" aria-hidden="true">${hud}</svg>`;
- }
- let face=paint(art.shell,ink('glass'),1,'s-shell');
- art.facets.forEach((p,i)=>{if(!cut||i!==3)face+=paint(p,ink('facet'),1,i===3?'scenter':'s-facet')});
- if(!cut){
+ const mapBehindWings=!!frame&&!compact;
+ const backdrop=frame?sportMapBackdrop(frame,bounds,scene,art,g.mapBackdrop,mapBehindWings):'';
+ let face='';
+ if(!frame){
+  face=paint(art.shell,ink('glass'),1,'s-shell');
+  art.facets.forEach((p,i)=>{face+=paint(p,ink('facet'),1,i===3?'scenter':'s-facet')});
   art.slivers.forEach(p=>{face+=paint(p,'#091632',.20)});
   art.stripes.forEach((p,i)=>{face+=paint(p,ink(i?'redStrip':'blueStrip'),1,'s-stripe')});
   art.etching.forEach(p=>{face+=line(p,1.35,'#69acdf',.25)});
@@ -751,11 +747,13 @@ function sportDashboard(m,bounds,frame,validRect,esc){
   const left=i===0,color=left?'#2e9dff':'#ff273a',light=left?'#79dfff':'#ff6370',dim='#b6d1eb';
   const level=Number.isFinite(ratio)?Math.max(0,Math.min(1,ratio)):0;
   const outer=[...w.outer].reverse(),inner=[...w.inner].reverse();
-  let out=paint(w.spill,color,.20)+paint([...w.outer,...inner],ink('groove'+i),1,'s-groove');
+  const endX=mapBehindWings?X+W*(left?g.mapFloorEnd:1-g.mapFloorEnd):w.floor[0];
+  const floor=[endX,w.floor[1]],spill=mapBehindWings?w.spill.map(([x,y])=>[left?Math.min(x,endX):Math.max(x,endX),y]):w.spill;
+  let out=paint(spill,color,.20)+paint([...w.outer,...inner],ink('groove'+i),1,'s-groove');
   const fill=band(w,i,level);
   out+=left?speedGroup('fill',fill):fill;
-  const main=[w.roof,...outer,w.floor];
-  out+=line(main,15,color,.07)+line(main,9,color,.23)+line(main,5,color,1,'s-outer-rail')+line(main,2,light,.76)+line([w.roof,...inner,w.floor],2.6,light,.79,'s-inner-rail');
+  const main=[w.roof,...outer,floor];
+  out+=line(main,15,color,.07)+line(main,9,color,.23)+line(main,5,color,1,'s-outer-rail')+line(main,2,light,.76)+line([w.roof,...inner,floor],2.6,light,.79,'s-inner-rail');
   const scale=Array.isArray(ticks)?ticks.slice(0,9):[];
   for(let j=0;j<scale.length;j++){
    const [x,y]=at(j/Math.max(1,scale.length-1),w.outer),sign=left?-1:1,anchor=x+sign*15;
@@ -784,7 +782,7 @@ function sportDashboard(m,bounds,frame,validRect,esc){
   const fit=p?`;--label-fit:${textFit(p.label,.148)};--value-fit:${textFit(p.value,.229)}`:'';
   return `<div style="clip-path:polygon(${clip})${fit}">${p?`<span>${esc(p.label)}</span><b>${esc(p.value)}</b>`:''}</div>`;
  }).join('')}</div>`;
- return `<div class="dash sport${frame?' with-map':''}${compact?' compact':''}">${belowStage}<svg class="sface" style="${pct(scene)}" viewBox="${art.viewBox.join(' ')}" preserveAspectRatio="none" aria-hidden="true"><defs>${defs}</defs><g${cut?' mask="url(#cockpit-hole)"':''}>${face}</g>${inStage}${wing(art.wings[0],0,{label:m.unit,value:m.speed},m.ticks,m.ratio,m.danger)}${wing(art.wings[1],1,m.secondary,m.secondaryTicks,m.secondaryLevel)}</svg>${stats}</div>`;
+ return `<div class="dash sport${frame?' with-map':''}${compact?' compact':''}">${backdrop}<svg class="sface" style="${pct(scene)}" viewBox="${art.viewBox.join(' ')}" preserveAspectRatio="none" aria-hidden="true"><defs>${defs}</defs><g>${face}</g>${wing(art.wings[0],0,{label:m.unit,value:m.speed},m.ticks,m.ratio,m.danger)}${wing(art.wings[1],1,m.secondary,m.secondaryTicks,m.secondaryLevel)}</svg>${stats}</div>`;
 }
 function applyDashboard(m){
  const el=$('#telemetry'),bounds=alignReadout(el),base=$('#telemetryBody');

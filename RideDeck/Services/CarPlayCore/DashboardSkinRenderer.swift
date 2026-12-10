@@ -220,14 +220,19 @@ enum DashboardSkinRenderer {
             draw()
             context.restoreGState()
         }
-        insideStage { drawSportFace(art, mapCutout: mapPicture != nil && !compact, context: context) }
-        if let mapPicture { DashboardSportMapHUD(picture: mapPicture).draw(in: context, sample: drawExample) }
+        let mapBehindWings = mapPicture != nil && !compact
+        if let mapPicture {
+            DashboardSportMapBackdrop.draw(in: mapPicture, context: context,
+                                           gauges: mapBehindWings ? (stage, art) : nil, sample: drawExample)
+        } else {
+            insideStage { drawSportFace(art, context: context) }
+        }
         insideStage {
             let speed = DashboardMetric(label: readout.speedUnit, value: readout.speedText, level: readout.speedRatio)
             sportWing(art.wings[0], art: art, metric: speed, ticks: readout.speedTicks, side: 0, danger: readout.speedBarDanger,
-                      compact: compact, context: context)
+                      compact: compact, mapBehindWings: mapBehindWings, context: context)
             sportWing(art.wings[1], art: art, metric: readout.secondary, ticks: readout.secondaryTicks, side: 1, danger: false,
-                      compact: compact, context: context)
+                      compact: compact, mapBehindWings: mapBehindWings, context: context)
         }
 
         let footer = DashboardSportLayout.footer(in: rect, showsMap: readout.showsMap)
@@ -251,39 +256,44 @@ enum DashboardSkinRenderer {
         }
     }
 
-    private static func drawSportFace(_ art: DashboardSportArtwork, mapCutout: Bool, context: CGContext) {
+    private static func drawSportFace(_ art: DashboardSportArtwork, context: CGContext) {
         let vertStart = CGPoint(x: 0, y: 42), vertEnd = CGPoint(x: 0, y: 400)
         sportFill(sportPath(DashboardSportLayout.vertices(art.shell), closed: true), gradient: sportGlass, color: navigationBackground,
                   start: vertStart, end: vertEnd, context: context)
-        for (index, contour) in art.facets.enumerated() where !mapCutout || index != 3 {
+        for contour in art.facets {
             let tile = sportPath(DashboardSportLayout.vertices(contour), closed: true)
             sportFill(tile, gradient: sportFacets, color: sportColor(0x154883),
                       start: CGPoint(x: 480, y: 77), end: CGPoint(x: 537, y: 370), context: context)
         }
-        if !mapCutout {
-            for contour in art.slivers {
-                sportColor(0x091632, alpha: 0.20).setFill()
-                sportPath(DashboardSportLayout.vertices(contour), closed: true).fill()
-            }
-            for (index, contour) in art.stripes.enumerated() {
-                sportFill(sportPath(DashboardSportLayout.vertices(contour), closed: true), gradient: sportStripes[index],
-                          color: index == 0 ? sportBlue : sportRed, start: CGPoint(x: 0, y: 80), end: CGPoint(x: 0, y: 355), context: context)
-            }
-            for contour in art.etching {
-                sportStroke(sportPath(DashboardSportLayout.vertices(contour)), width: 1.35, color: sportColor(0x69acdf, alpha: 0.25))
-            }
+        for contour in art.slivers {
+            sportColor(0x091632, alpha: 0.20).setFill()
+            sportPath(DashboardSportLayout.vertices(contour), closed: true).fill()
+        }
+        for (index, contour) in art.stripes.enumerated() {
+            sportFill(sportPath(DashboardSportLayout.vertices(contour), closed: true), gradient: sportStripes[index],
+                      color: index == 0 ? sportBlue : sportRed, start: CGPoint(x: 0, y: 80), end: CGPoint(x: 0, y: 355), context: context)
+        }
+        for contour in art.etching {
+            sportStroke(sportPath(DashboardSportLayout.vertices(contour)), width: 1.35, color: sportColor(0x69acdf, alpha: 0.25))
         }
     }
 
     private static func sportWing(_ wing: DashboardSportArtwork.Wing, art: DashboardSportArtwork,
-                                  metric: DashboardMetric?, ticks: [String], side: Int, danger: Bool, compact: Bool, context: CGContext) {
+                                  metric: DashboardMetric?, ticks: [String], side: Int, danger: Bool, compact: Bool,
+                                  mapBehindWings: Bool, context: CGContext) {
         let layout = DashboardSportLayout.self
         let outer = layout.vertices(wing.outer), inner = layout.vertices(wing.inner)
-        let accent = side == 0 ? sportBlue : sportRed
-        let light = side == 0 ? sportColor(0x79dfff) : sportColor(0xff6370)
+        let left = side == 0
+        let accent = left ? sportBlue : sportRed
+        let light = left ? sportColor(0x79dfff) : sportColor(0xff6370)
         let axisTop = CGPoint(x: 0, y: outer[2].y), axisBottom = CGPoint(x: 0, y: outer[0].y)
+        let endX = mapBehindWings ? layout.mapFloorX(in: art.canvas, left: left) : wing.floor[0]
+        let spill = layout.vertices(wing.spill)
+        let spillShape = mapBehindWings ? spill.map { point in
+            CGPoint(x: left ? min(point.x, endX) : max(point.x, endX), y: point.y)
+        } : spill
         accent.withAlphaComponent(0.20).setFill()
-        sportPath(layout.vertices(wing.spill), closed: true).fill()
+        sportPath(spillShape, closed: true).fill()
         let groove = sportPath(outer + inner.reversed(), closed: true)
         sportFill(groove, gradient: sportGrooves[side], color: accent.withAlphaComponent(0.23),
                   start: axisTop, end: axisBottom, context: context)
@@ -294,7 +304,7 @@ enum DashboardSkinRenderer {
             sportFill(sportPath(face, closed: true), gradient: sportFills[side], color: accent,
                       start: axisTop, end: axisBottom, context: context)
         }
-        let roof = CGPoint(x: wing.roof[0], y: wing.roof[1]), floor = CGPoint(x: wing.floor[0], y: wing.floor[1])
+        let roof = CGPoint(x: wing.roof[0], y: wing.roof[1]), floor = CGPoint(x: endX, y: wing.floor[1])
         let outerRail = sportPath([roof] + outer.reversed() + [floor])
         let innerRail = sportPath([roof] + inner.reversed() + [floor])
         sportStroke(outerRail, width: 15, color: accent.withAlphaComponent(0.07))
@@ -303,7 +313,6 @@ enum DashboardSkinRenderer {
         sportStroke(outerRail, width: 2, color: light.withAlphaComponent(0.76))
         sportStroke(innerRail, width: 2.6, color: light.withAlphaComponent(0.79))
 
-        let left = side == 0
         let tickWidth: CGFloat = 7, rightEdge = art.canvas.maxX
         for (index, tick) in ticks.enumerated() {
             let position = layout.point(at: CGFloat(index) / CGFloat(max(1, ticks.count - 1)), along: outer)
