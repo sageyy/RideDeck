@@ -31,7 +31,7 @@ const sport = {
             footer: [.20,.836,.60,.14], compactFooter: [.055,.792,.89,.158], compactMapFooter: [.055,.824,.89,.15],
             minAspect: 1.25, compactArtHeightPerWidth: .56, compactStageTopBias: .20,
             compactFooterHeightPerWidth: .16, compactFooterGap: .022, footerTileGap: .034, mapFloorEnd: .29,
-            mapBackdrop: {sideFeather: .17, verticalFeather: .024, readoutRadiusX: .185, readoutRadiusY: .22}},
+            mapBackdrop: {sideFeather: .17, verticalFeather: .024, wideClearInset: .355, wideSideLimit: .42}},
 };
 const sportViewport = {wide: [.06,.074,.88,.683], compact: [.045,.45,.91,.365]};
 
@@ -495,6 +495,10 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.equal(progress().length, 1);
     assert.deepEqual(progress()[0].slice(4,6), blue.outer[2]);
     assert.match(body.innerHTML, /class="sprogress"[^>]*Z" fill="url\(#cockpit-fill0\)"/, 'the progress is a filled shape, not a hairline');
+    const sportMapCSS = part(html, '#telemetry .smap{', '#telemetry .sfooter{');
+    assert.doesNotMatch(sportMapCSS, /radial-gradient|::after/, 'no local shadow around the numbers');
+    assert.match(sportMapCSS, /to right,var\(--side-edge\)\) left\/calc\(var\(--fade-left\) \+ 1px\) 100% no-repeat/);
+    assert.match(sportMapCSS, /to left,var\(--side-edge\)\) right\/calc\(var\(--fade-right\) \+ 1px\) 100% no-repeat/);
     const verifySportBackdrop = (clip, wide) => {
         const g = sport.sport.mapBackdrop;
         const inset = body.innerHTML.match(/<div class="smap( wide)?" style="([^"]+)"/);
@@ -505,9 +509,13 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
         const styles = Object.fromEntries(inset[2].split(';').map(item => item.split(':')));
         approx(parseFloat(styles.width), clip.w);
         approx(parseFloat(styles.height), clip.h);
-        approx(parseFloat(styles['--fade-x']), clip.w * g.sideFeather);
+        const x = parseFloat(styles.left), w = parseFloat(telemetry.style.width);
+        const edge = clip.w * g.sideFeather, reach = w * g.wideClearInset;
+        const width = gap => wide ? Math.min(clip.w * g.wideSideLimit, Math.max(edge, reach - gap)) : edge;
+        approx(parseFloat(styles['--fade-left']), width(x));
+        approx(parseFloat(styles['--fade-right']), width(w - x - clip.w));
         approx(parseFloat(styles['--fade-y']), clip.h * g.verticalFeather);
-        assert.equal('--cy' in styles, wide, 'only maps beneath the wings get a local readout shade');
+        assert.ok(!('--cy' in styles), 'the shade does not depend on vertical readout placement');
     };
     call('receiveReadout({...sport,map:sportMap})');
     assert.match(body.innerHTML, /dash sport with-map/);

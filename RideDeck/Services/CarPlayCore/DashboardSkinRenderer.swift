@@ -223,7 +223,7 @@ enum DashboardSkinRenderer {
         let mapBehindWings = mapPicture != nil && !compact
         if let mapPicture {
             DashboardSportMapBackdrop.draw(in: mapPicture, context: context,
-                                           gauges: mapBehindWings ? (stage, art) : nil, sample: drawExample)
+                                           wideBounds: mapBehindWings ? rect : nil, sample: drawExample)
         } else {
             insideStage { drawSportFace(art, context: context) }
         }

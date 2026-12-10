@@ -145,14 +145,14 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 /* A pixel of overlap prevents a light seam at fractional video coordinates. */
 #telemetry .smap::before{content:'';position:absolute;inset:-1px;
  --edge:#060a11 1.5px,rgba(6,10,17,.79) 22%,rgba(6,10,17,.31) 57%,rgba(6,10,17,0);
- background:linear-gradient(to right,var(--edge)) left/calc(var(--fade-x) + 1px) 100% no-repeat,
- linear-gradient(to left,var(--edge)) right/calc(var(--fade-x) + 1px) 100% no-repeat,
+ --side-edge:var(--edge);
+ background:linear-gradient(to right,var(--side-edge)) left/calc(var(--fade-left) + 1px) 100% no-repeat,
+ linear-gradient(to left,var(--side-edge)) right/calc(var(--fade-right) + 1px) 100% no-repeat,
  linear-gradient(to bottom,var(--edge)) top/100% calc(var(--fade-y) + 1px) no-repeat,
  linear-gradient(to top,var(--edge)) bottom/100% calc(var(--fade-y) + 1px) no-repeat}
-#telemetry .smap.wide::after{content:'';position:absolute;inset:0;
- --shade:rgba(6,10,17,.92),rgba(6,10,17,.88) 55%,rgba(6,10,17,.38) 84%,rgba(6,10,17,0);
- background:radial-gradient(ellipse var(--rx) var(--ry) at var(--left-x) var(--cy),var(--shade)),
- radial-gradient(ellipse var(--rx) var(--ry) at var(--right-x) var(--cy),var(--shade))}
+/* Both wide side bands are full-height; only opacity along x changes. */
+#telemetry .smap.wide::before{
+ --side-edge:#060a11 1.5px,rgba(6,10,17,.97) 35%,rgba(6,10,17,.88) 65%,rgba(6,10,17,.56) 83%,rgba(6,10,17,0)}
 #telemetry .sfooter{display:flex;align-items:stretch;margin:0}
 #telemetry .sfooter>div{flex:1;min-width:0;position:relative;--accent:#64caff;background:linear-gradient(#184671,#10243d)}
 #telemetry .sfooter>div+div{margin-left:var(--tile-gap)}
@@ -610,17 +610,11 @@ function dashboardWindowStyle(frame,bounds,spec){
 }
 const SPORT_ART=/*sport-artwork*/null;
 // Use the same fitted video rect for the backdrop and touch, without stretching or cropping vertically.
-function sportMapBackdrop({clip},bounds,scene,art,spec,wide){
- let style=`left:${clip.x0-bounds.x}px;top:${clip.y0-bounds.y}px;width:${clip.w}px;height:${clip.h}px;--fade-x:${clip.w*spec.sideFeather}px;--fade-y:${clip.h*spec.verticalFeather}px`;
- if(wide){
-  const [X,Y,W,H]=art.viewBox,[x,y,w,h]=scene;
-  const width=w*bounds.w,height=h*bounds.h;
-  const [left,right]=art.wings.map(({readout:[rx,ry,rw,rh]},side)=>[
-   bounds.x+x*bounds.w+width*(rx+(side?rw:0)-X)/W-clip.x0,
-   bounds.y+y*bounds.h+height*(ry+rh/2-Y)/H-clip.y0,
-  ]);
-  style+=`;--rx:${width*spec.readoutRadiusX}px;--ry:${height*spec.readoutRadiusY}px;--left-x:${left[0]}px;--right-x:${right[0]}px;--cy:${left[1]}px`;
- }
+function sportMapBackdrop({clip},bounds,spec,wide){
+ const x=clip.x0-bounds.x,y=clip.y0-bounds.y,side=clip.w*spec.sideFeather;
+ const reach=bounds.w*spec.wideClearInset,limit=clip.w*spec.wideSideLimit;
+ const fade=gap=>wide?Math.min(limit,Math.max(side,reach-gap)):side;
+ const style=`left:${x}px;top:${y}px;width:${clip.w}px;height:${clip.h}px;--fade-left:${fade(x)}px;--fade-right:${fade(bounds.w-x-clip.w)}px;--fade-y:${clip.h*spec.verticalFeather}px`;
  return `<div class="smap${wide?' wide':''}" style="${style}"></div>`;
 }
 function sportDashboard(m,bounds,frame,validRect,esc){
@@ -654,7 +648,7 @@ function sportDashboard(m,bounds,frame,validRect,esc){
   +gradient('fill0',...axes[0],[[0,'#1b53a1'],[.56,'#1085e8'],[1,'#57d9ff']])
   +gradient('fill1',...axes[1],[[0,'#a50921'],[.53,'#f42b38'],[1,'#ff3040']]);
  const mapBehindWings=!!frame&&!compact;
- const backdrop=frame?sportMapBackdrop(frame,bounds,scene,art,g.mapBackdrop,mapBehindWings):'';
+ const backdrop=frame?sportMapBackdrop(frame,bounds,g.mapBackdrop,mapBehindWings):'';
  let face='';
  if(!frame){
   face=paint(art.shell,ink('glass'),1,'s-shell');

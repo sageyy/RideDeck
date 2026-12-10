@@ -313,18 +313,14 @@ struct DashboardSkinSmoke {
         precondition(left.inner[0][0] < mapLeft && mapLeft < left.floor[0])
         precondition(right.floor[0] < mapRight && mapRight < right.inner[0][0])
         precondition(abs(mapLeft + mapRight - canvas.minX - canvas.maxX) < 0.001)
-        verifySportBackdropPixels(art)
+        verifySportBackdropPixels()
     }
 
-    private static func verifySportBackdropPixels(_ art: DashboardSportArtwork) {
+    private static func verifySportBackdropPixels() {
         let width = 800, height = 480
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
         let picture = CGRect(x: 120, y: 80, width: 560, height: 320)
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
-        let stageHeight: CGFloat = 350
-        let readout = art.wings[0].readout, canvas = art.canvas
-        let readoutY = (readout[1] + readout[3] / 2 - canvas.minY) / canvas.height
-        let stage = CGRect(x: 0, y: bounds.midY - stageHeight * readoutY, width: bounds.width, height: stageHeight)
         func bitmap() -> CGContext {
             CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                       space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)!
@@ -343,13 +339,13 @@ struct DashboardSkinSmoke {
             plate.fill(bounds)
             let output: CGContext
             if preview {
-                DashboardSportMapBackdrop.draw(in: picture, context: plate, gauges: (stage, art)) { fitted in
+                DashboardSportMapBackdrop.draw(in: picture, context: plate, wideBounds: bounds) { fitted in
                     precondition(fitted == picture)
                     paintMap(plate)
                 }
                 output = plate
             } else {
-                DashboardSportMapBackdrop.draw(in: picture, context: plate, gauges: (stage, art))
+                DashboardSportMapBackdrop.draw(in: picture, context: plate, wideBounds: bounds)
                 precondition(pixel(plate, x: width / 2, y: height / 2)[3] == 0, "No tint on the live map center")
                 output = bitmap()
                 paintMap(output)
@@ -361,13 +357,22 @@ struct DashboardSkinSmoke {
             let upper = pixel(output, x: centerX, y: top + 12)[0]
             let lower = pixel(output, x: centerX, y: Int(picture.maxY) - 12)[0]
             let center = pixel(output, x: centerX, y: centerY)[0]
-            let leftReadoutX = Int((readout[0] + readout[2] / 2 - canvas.minX) * bounds.width / canvas.width)
-            let shade = pixel(output, x: leftReadoutX, y: centerY)[0]
             precondition(base == [6, 10, 17, 255] && pixel(output, x: Int(picture.minX) - 2, y: centerY) == base,
                          "No bezel, stroke, or glow outside the video")
             precondition(base[0] < edge && edge < 120 && upper > 248 && lower > 248 && center > 248,
                          "The map stays clear across its height except a narrow soft transition")
-            precondition(shade < 55, "The white readouts stay legible over bright source frames")
+            // An x-only fade, not a dark spot around the middle row's readout.
+            let columns = [183, 245, 270, 300]
+            let middleBand = columns.map { pixel(output, x: $0, y: centerY)[0] }
+            for y in [top + 12, centerY, Int(picture.maxY) - 12] {
+                let band = columns.map { pixel(output, x: $0, y: y)[0] }
+                let mirror = columns.map { pixel(output, x: width - 1 - $0, y: y)[0] }
+                precondition(zip(band, middleBand).allSatisfy { abs(Int($0.0) - Int($0.1)) <= 1 } &&
+                             zip(band, mirror).allSatisfy { abs(Int($0.0) - Int($0.1)) <= 1 },
+                             "The left and right fades must extend from the roof to the floor")
+                precondition(band[0] < 55 && band[0] < band[1] && band[1] < band[2] && band[2] < band[3] && band[3] > 248,
+                             "The full-height sides remain dark and fade smoothly into an untinted center")
+            }
         }
     }
 

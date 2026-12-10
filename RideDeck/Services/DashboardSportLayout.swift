@@ -132,10 +132,10 @@ enum DashboardSportLayout {
 enum DashboardSportMapBackdrop {
     private static let sideFeather: CGFloat = 0.17
     private static let verticalFeather: CGFloat = 0.024
-    private static let readoutRadiusX: CGFloat = 0.185
-    private static let readoutRadiusY: CGFloat = 0.22
+    private static let wideClearInset: CGFloat = 0.355
+    private static let wideSideLimit: CGFloat = 0.42
     static let browserSpec = ["sideFeather": Double(sideFeather), "verticalFeather": Double(verticalFeather),
-                              "readoutRadiusX": Double(readoutRadiusX), "readoutRadiusY": Double(readoutRadiusY)]
+                              "wideClearInset": Double(wideClearInset), "wideSideLimit": Double(wideSideLimit)]
 
     private static let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     private static func color(alpha: CGFloat) -> CGColor {
@@ -145,9 +145,9 @@ enum DashboardSportMapBackdrop {
         CGGradient(colorsSpace: space, colors: opacity.map { color(alpha: $0) } as CFArray, locations: stops)
     }
     private static let edge = gradient([0, 0.22, 0.57, 1], [1, 0.79, 0.31, 0])
-    private static let readoutShade = gradient([0, 0.55, 0.84, 1], [0.92, 0.88, 0.38, 0])
+    private static let wideSide = gradient([0, 0.35, 0.65, 0.83, 1], [1, 0.97, 0.88, 0.56, 0])
 
-    static func draw(in picture: CGRect, context: CGContext, gauges: (stage: CGRect, art: DashboardSportArtwork)? = nil,
+    static func draw(in picture: CGRect, context: CGContext, wideBounds: CGRect? = nil,
                      sample: ((CGRect) -> Void)? = nil) {
         guard !picture.isEmpty, context.boundingBoxOfClipPath.intersects(picture) else { return }
         context.saveGState()
@@ -155,34 +155,29 @@ enum DashboardSportMapBackdrop {
         context.clip(to: picture)
         if let sample { sample(picture) } else { context.clear(picture) }
 
-        if let edge {
-            let r = picture, dx = r.width * sideFeather, dy = r.height * verticalFeather
-            // Keep the first fraction of a pixel opaque so video resampling cannot expose a seam.
-            let seal = min(0.5, min(dx, dy) * 0.1)
-            let sides = [(CGPoint(x: r.minX + seal, y: r.midY), CGPoint(x: r.minX + dx, y: r.midY)),
-                         (CGPoint(x: r.maxX - seal, y: r.midY), CGPoint(x: r.maxX - dx, y: r.midY)),
-                         (CGPoint(x: r.midX, y: r.minY + seal), CGPoint(x: r.midX, y: r.minY + dy)),
-                         (CGPoint(x: r.midX, y: r.maxY - seal), CGPoint(x: r.midX, y: r.maxY - dy))]
-            for (start, end) in sides {
-                context.drawLinearGradient(edge, start: start, end: end, options: [.drawsBeforeStartLocation])
+        let r = picture, side = r.width * sideFeather, vertical = r.height * verticalFeather
+        let left: CGFloat, right: CGFloat
+        if let wideBounds {
+            // Anchor the full-height dark bands to the instrument, even when the source aspect or dock trim changes.
+            let inset = wideBounds.width * wideClearInset, limit = r.width * wideSideLimit
+            left = min(limit, max(side, wideBounds.minX + inset - r.minX))
+            right = min(limit, max(side, r.maxX - (wideBounds.maxX - inset)))
+        } else {
+            left = side
+            right = side
+        }
+        // Keep the first fraction of a pixel opaque so video resampling cannot expose a seam.
+        let seal = min(0.5, min(side, vertical) * 0.1)
+        func paint(_ gradient: CGGradient?, from start: CGPoint, to end: CGPoint) {
+            if let gradient {
+                context.drawLinearGradient(gradient, start: start, end: end, options: [.drawsBeforeStartLocation])
             }
         }
-        // Keep light maps from washing out the readouts. The shade is local to each readout,
-        // leaving the map's center, upper navigation instructions and lower arrival card clear.
-        if let gauges, let readoutShade {
-            let (stage, art) = gauges, canvas = art.canvas
-            for (side, wing) in art.wings.enumerated() {
-                let b = wing.readout
-                let outerX = b[0] + (side == 0 ? 0 : b[2])
-                context.saveGState()
-                context.translateBy(x: stage.minX + stage.width * (outerX - canvas.minX) / canvas.width,
-                                    y: stage.minY + stage.height * (b[1] + b[3] / 2 - canvas.minY) / canvas.height)
-                context.scaleBy(x: stage.width * readoutRadiusX, y: stage.height * readoutRadiusY)
-                context.drawRadialGradient(readoutShade, startCenter: .zero, startRadius: 0,
-                                           endCenter: .zero, endRadius: 1, options: [])
-                context.restoreGState()
-            }
-        }
+        let horizontal = wideBounds == nil ? edge : wideSide
+        paint(horizontal, from: CGPoint(x: r.minX + seal, y: r.midY), to: CGPoint(x: r.minX + left, y: r.midY))
+        paint(horizontal, from: CGPoint(x: r.maxX - seal, y: r.midY), to: CGPoint(x: r.maxX - right, y: r.midY))
+        paint(edge, from: CGPoint(x: r.midX, y: r.minY + seal), to: CGPoint(x: r.midX, y: r.minY + vertical))
+        paint(edge, from: CGPoint(x: r.midX, y: r.maxY - seal), to: CGPoint(x: r.midX, y: r.maxY - vertical))
     }
 }
 
