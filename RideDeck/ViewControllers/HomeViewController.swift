@@ -499,7 +499,7 @@ final class HomeViewController: UIViewController {
             castActiveLabel.widthAnchor.constraint(lessThanOrEqualTo: castPreview.widthAnchor, constant: -2 * GlassDesign.small)
         ])
 
-        castButton.setTitle("启动 CarPlay", for: .normal)
+        castButton.setTitle("一键启动", for: .normal)
         castButton.rd_style(.primary)
         castButton.setImage(UIImage(systemName: "bolt.fill"), for: .normal)
         castButton.imageEdgeInsets = UIEdgeInsets(top: 0, left: -6, bottom: 0, right: 6)
@@ -827,7 +827,7 @@ final class HomeViewController: UIViewController {
         castStatusLabel.text = connected ? "已连接" : running ? "等待连接" : "未连接"
         castStatusLabel.textColor = connected ? Theme.shared.green
             : (status == "未连接" ? Theme.shared.secondaryText : Theme.shared.lean)
-        let buttonTitle = connected ? "断开 CarPlay" : running ? "停止投屏" : "启动 CarPlay"
+        let buttonTitle = connected ? "断开 CarPlay" : running ? "停止投屏" : "一键启动"
         let buttonSymbol = connected ? "xmark.circle.fill" : running ? "stop.circle.fill" : "bolt.fill"
         castButton.setTitle(buttonTitle, for: .normal)
         castButton.setImage(UIImage(systemName: buttonSymbol), for: .normal)
