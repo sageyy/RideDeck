@@ -22,6 +22,14 @@ struct SpeedDisplayGauge: Equatable {
         return min(1, max(0, kph / maximumKPH))
     }
 
+    func displayFields(for speed: DashboardSpeedArtwork) -> (text: String, ratio: Double) {
+        (speed.kph.map { units.formattedSpeed($0, digits: 0) } ?? "—", ratio(for: speed.kph ?? 0))
+    }
+
+    func browserSpeedEpoch(_ epoch: UInt64) -> String {
+        "\(epoch)/\(units.speedUnit)/\(maximumKPH)/\(sport)"
+    }
+
     func browserSpecification(kph: Double, mode: SpeedDisplayMode) -> [String: Any] {
         var data: [String: Any] = [
             "kph": kph.isFinite ? max(0, kph) : 0,
@@ -125,10 +133,11 @@ struct DashboardReadout: Equatable {
     }
 
     /// Artwork override only: keep warnings, peak and other telemetry at their actual values.
-    func displayingSpeed(_ kph: Double) -> Self {
+    func displayingSpeed(_ speed: DashboardSpeedArtwork) -> Self {
         var result = self
-        result.speedText = speedGauge.units.formattedSpeed(kph, digits: 0)
-        result.speedRatio = speedGauge.ratio(for: kph)
+        let fields = speedGauge.displayFields(for: speed)
+        result.speedText = fields.text
+        result.speedRatio = fields.ratio
         return result
     }
 

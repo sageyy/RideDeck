@@ -835,7 +835,10 @@ final class VideoOutputServer {
         queue.async { [weak self] in
             guard let self, let overlay = self.readoutOverlay else { return }
             self.updateLargeReadoutTimer()
-            if !overlay.isEnabled {
+            if overlay.isEnabled {
+                // Publish one full snapshot so a live mode change need not wait for the next tick.
+                self.broadcastLargeReadout()
+            } else {
                 for client in self.clients.values where client.mode == .webSocket && client.browserReady {
                     self.sendJSON(LargeReadout.emptyMessage, to: client)
                 }
@@ -848,18 +851,28 @@ final class VideoOutputServer {
     }
 
     private func stopLargeReadoutTimer() {
+        if largeReadoutTimer != nil { readoutOverlay?.setBrowserSpeedObserver(nil) }
         largeReadoutTimer?.cancel(); largeReadoutTimer = nil; largeReadoutInterval = nil
     }
 
     /// Text only, on the existing WebSocket, and only with a visible receiver.
     private func updateLargeReadoutTimer() {
-        guard let interval = readoutOverlay?.browserReadoutInterval,
+        guard let overlay = readoutOverlay, let interval = overlay.browserReadoutInterval,
               clients.values.contains(where: { $0.mode == .webSocket && $0.browserReady && $0.readoutVisible }) else {
             stopLargeReadoutTimer()
             return
         }
         guard largeReadoutInterval != interval else { return }
-        stopLargeReadoutTimer()
+        if largeReadoutTimer == nil {
+            overlay.setBrowserSpeedObserver { [weak self, weak overlay] epoch in
+                self?.queue.async { [weak self, weak overlay] in
+                    guard let self, let overlay, self.readoutOverlay === overlay,
+                          let message = overlay.takeBrowserSpeedMessage(epoch: epoch) else { return }
+                    for client in self.visibleReadoutViewers { self.sendJSON(message, to: client) }
+                }
+            }
+        }
+        largeReadoutTimer?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: interval, leeway: .milliseconds(interval < 0.2 ? 10 : 20))
         timer.setEventHandler { [weak self] in self?.broadcastLargeReadout() }
@@ -870,7 +883,8 @@ final class VideoOutputServer {
 
     private func sendReadout(to client: Client) {
         guard client.readoutVisible, let overlay = readoutOverlay else { return }
-        let message = overlay.isEnabled ? overlay.cachedBrowserSnapshot()?.browserMessage : LargeReadout.emptyMessage
+        let message = overlay.isEnabled ? overlay.cachedBrowserSnapshot().map { overlay.browserMessage(for: $0) }
+            : LargeReadout.emptyMessage
         if let message { sendJSON(message, to: client) }
     }
 
@@ -881,7 +895,7 @@ final class VideoOutputServer {
                 guard let self, let overlay, self.readoutOverlay === overlay, overlay.isCurrent(sample) else { return }
                 let viewers = self.visibleReadoutViewers
                 guard !viewers.isEmpty else { return }
-                let message = sample.browserMessage
+                let message = overlay.browserMessage(for: sample)
                 for client in viewers { self.sendJSON(message, to: client) }
             }
         }

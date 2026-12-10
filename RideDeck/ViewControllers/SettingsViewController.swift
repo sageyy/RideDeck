@@ -308,6 +308,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
     private let audioMenu = ChoiceMenu(items: ["App 播放", "手机 / 系统音频", "浏览器播放"])
     private let pxcMenu = ChoiceMenu(items: ["5 寸", "6.2 寸", "按车型 / 自动"])
     private let speedDisplayMenu = ChoiceMenu(items: [CWL("省电（默认）"), CWL("流畅"), CWL("直显（无过渡）")])
+    private let highSensitivitySpeedSwitch = UISwitch()
     private let performanceMenu = ChoiceMenu(items: BrowserPerformance.allCases.map(\.title))
     private let zeehoFPSMenu = ChoiceMenu(items: ZeehoFrameRate.allCases.map(\.title))
     private let zeehoVideoMenu = ChoiceMenu(items: ZeehoVideoMode.allCases.map(\.title))
@@ -341,7 +342,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         portField.keyboardType = .numberPad
         addressField.addTarget(self, action: #selector(saveAddress), for: .editingDidEnd)
         portField.addTarget(self, action: #selector(savePort), for: .editingDidEnd)
-        for toggle in [httpsSwitch, touchesSwitch, followScreenSwitch, audioSwitch, rightHandDriveSwitch] {
+        for toggle in [httpsSwitch, touchesSwitch, followScreenSwitch, audioSwitch, rightHandDriveSwitch, highSensitivitySpeedSwitch] {
             toggle.addTarget(self, action: #selector(switchChanged(_:)), for: .valueChanged)
         }
         telemetryModeControl.addTarget(self, action: #selector(telemetryModeChanged(_:)), for: .valueChanged)
@@ -434,6 +435,9 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
                     footer: CWL("省电：每秒最多取 4 次读数，仅在速度变化时做短过渡。流畅：最多取 8 次，过渡更细，可能更耗电。直显：关闭过渡。每辆车单独保存，不改变 GPS 采样和视频帧率。"),
                     [.control("车速显示刷新", speedDisplayMenu)]))
             }
+            sections.append(SettingsSection(CWL("高灵敏速度模式"),
+                footer: CWL("默认关闭，按车辆保存，即时生效。仅在仪表或面板显示当前车速时启用独立定位，车速随新读数刷新、减少减速拖尾，确认停车后归零。开启可能增加耗电。"),
+                [.control("高灵敏速度模式", highSensitivitySpeedSwitch)]))
             switch displayMode {
             case .panels:
                 sections.append(SettingsSection("遥测面板", [
@@ -449,7 +453,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
             case .off:
                 break
             }
-            sections.append(SettingsSection("生效范围", footer: "开启后在浏览器或支持的仪表画面上叠加车速、倾角、G 值和 BMS 电量。只读已有骑行快照与 ANT BMS 数据，不增加采样或降低分辨率。切换显示方式或皮肤会应用到当前车辆的投屏，无需重新连接。", [
+            sections.append(SettingsSection("生效范围", footer: CWL("在浏览器或支持的仪表画面上叠加车速、倾角、G 值和 BMS 电量。默认使用已有骑行和 ANT BMS 数据；高灵敏模式只另取显示车速。不改变视频分辨率，切换显示方式或皮肤无需重新连接。"), [
                 .info("生效范围", detail: { mode == .browser ? "浏览器接收页" : "当前车型仪表画面" })
             ]))
         }
@@ -513,6 +517,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         audioMenu.selectedSegmentIndex = store.audioRouteIndex
         pxcMenu.selectedSegmentIndex = store.cfmotoScreenIndex
         speedDisplayMenu.selectedSegmentIndex = SpeedDisplayMode.allCases.firstIndex(of: store.speedDisplayMode) ?? 0
+        highSensitivitySpeedSwitch.isOn = store.highSensitivitySpeed
         performanceMenu.selectedSegmentIndex = BrowserPerformance.allCases.firstIndex(of: store.browserPerformance) ?? 0
         zeehoFPSMenu.selectedSegmentIndex = ZeehoFrameRate.allCases.firstIndex(of: store.zeehoFrameRate) ?? 0
         zeehoVideoMenu.selectedSegmentIndex = store.zeehoVideoMode.rawValue
@@ -586,6 +591,7 @@ final class RDOutputSettingsViewController: RDSettingsPageHost {
         else if sender === followScreenSwitch { store.followDashboardScreen = sender.isOn }
         else if sender === audioSwitch { store.carPlayAudioEnabled = sender.isOn }
         else if sender === rightHandDriveSwitch { store.rightHandDrive = sender.isOn }
+        else if sender === highSensitivitySpeedSwitch { store.highSensitivitySpeed = sender.isOn }
     }
 
     private func openSkin(_ skin: DashboardSkin, editing: Bool) {

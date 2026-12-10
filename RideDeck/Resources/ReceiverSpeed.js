@@ -16,7 +16,9 @@ const speedDisplay=(()=>{
  };
  function frame(){
   if(!motion||!paint||document.hidden)return;
-  const m=motion,t=elapsed(m,performance.now()),done=t>=m.duration;
+  const m=motion;
+  if(m.spec.instant===true){paint(m.text,m.ratio);return}
+  const t=elapsed(m,performance.now()),done=t>=m.duration;
   const kph=value(m,t);
   paint(done?m.text:String(Math.round(kph*m.spec.unitFactor)),done?m.ratio:fraction(kph,m.spec));
   if(!done&&timer===null){
@@ -25,6 +27,10 @@ const speedDisplay=(()=>{
   }
  }
  function track(spec,source,text,ratio,received){
+  if(spec?.instant===true){
+   cancel();motion={spec,text,ratio};
+   frame();return true;
+  }
   if(!spec||!Number.isFinite(spec.kph)||!(spec.maximumKPH>0)||!(spec.stepMS>0)){
    reset();return false;
   }
@@ -67,5 +73,9 @@ const speedDisplay=(()=>{
   };
   frame();
  }
- return {track,bind,reset};
+ function updateInstant(text,ratio){
+  if(!motion||motion.spec.instant!==true)return;
+  motion.text=text;motion.ratio=ratio;frame();
+ }
+ return {track,bind,reset,updateInstant};
 })();

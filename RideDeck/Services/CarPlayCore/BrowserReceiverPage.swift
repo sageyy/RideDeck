@@ -21,7 +21,7 @@ import Foundation
 enum BrowserReceiverPage {
     /// Sent with hello/format. An open page from an older app build reloads itself,
     /// because its in-page reconnect would otherwise keep running the old script.
-    static var version: String { "1.0.19-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
+    static var version: String { "1.0.20-" + (CarWithinLanguage.isEnglish ? "en" : "zh") }
     static var html: Data {
         if CarWithinLanguage.isEnglish,
            let url = Bundle.main.url(forResource: "Receiver.en", withExtension: "html"),
@@ -434,6 +434,7 @@ function teardown(){
  clearTimeout(firstFrameTimer);
  if(ws){ws.onopen=ws.onmessage=ws.onclose=ws.onerror=null;try{ws.close()}catch(e){}ws=null}
  fmt=null;shown=false;receiverReady=false;clockOffset=null;bestRtt=Infinity;
+ if(lastReadout?.speedMotion?.instant===true)speedDisplay.updateInstant('—',0);
  lastReadout=null;speedDisplay.reset();
  audioOffered=false;clearAudio();audioStateChanged();
  teardownMSE();teardownWC();
@@ -522,7 +523,29 @@ function placeReadoutPicture(frame){
  }else layer.removeAttribute('style');
  document.body.classList.toggle('navigation-on',!!frame);
 }
-function receiveReadout(message){lastReadout=message;lastReadoutAt=performance.now();refreshReadout()}
+function readoutSpeedField(m){
+ return m.type==='dashboard'?m:m.panels?.find(p=>p.kind==='speed'&&p.visible&&p.showSpeed);
+}
+function suspendReadoutSpeed(){
+ if(lastReadout?.speedMotion?.instant!==true)return;
+ // Don't show cached high-sensitivity speed after a hidden tab resumes. Wait for a fresh full readout.
+ const field=readoutSpeedField(lastReadout);
+ if(field){field.speed='—';field.ratio=0}
+ lastReadout.speedEpoch=null;
+}
+function receiveReadout(message){
+ lastReadout=message;lastReadoutAt=performance.now();
+ if(document.hidden)suspendReadoutSpeed();
+ else refreshReadout();
+}
+function receiveReadoutSpeed(message){
+ if(document.hidden||lastReadout?.speedMotion?.instant!==true||typeof message.speedEpoch!=='string'||
+    message.speedEpoch!==lastReadout.speedEpoch||typeof message.speed!=='string'||!Number.isFinite(message.ratio))return;
+ const field=readoutSpeedField(lastReadout);
+ if(!field)return;
+ field.speed=message.speed;field.ratio=Math.max(0,Math.min(1,message.ratio));
+ speedDisplay.updateInstant(field.speed,field.ratio);
+}
 function refreshReadout(){
  if(document.hidden)return;
  if(lastReadout&&lastReadout.type==='dashboard')applyDashboard(lastReadout);
@@ -821,6 +844,7 @@ function applyDashboard(m){
 }
 function onText(m){
  if(m.type==='readout'||m.type==='dashboard'){receiveReadout(m);return}
+ if(m.type==='readoutSpeed'){receiveReadoutSpeed(m);return}
  if(m.type==='hello'){
   if(m.page!==PAGE_VERSION){location.reload();return}
   if(PERF[m.perf]){perfMode=m.perf;P=PERF[m.perf]}
@@ -1141,7 +1165,7 @@ document.addEventListener('mousemove',wake);
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)clearAudio();
  ensureAudioPlayback();
- if(document.hidden){clearFingers();speedDisplay.reset()}
+ if(document.hidden){clearFingers();suspendReadoutSpeed();speedDisplay.reset()}
  else refreshReadout();
  if(largeReadout)send({type:'readoutVisibility',visible:!document.hidden});
  if(!document.hidden&&useWebCodecs&&decoder){wcWaiting=true;askKey('页面回到前台')}

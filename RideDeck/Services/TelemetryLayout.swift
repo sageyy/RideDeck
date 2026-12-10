@@ -211,7 +211,7 @@ enum TelemetryPanelRenderer {
 
     static func draw(panel: TelemetryPanel, config: TelemetryPanelConfig, readout: TelemetryReadout,
                      in rect: CGRect, context: CGContext, gravity: GravityDialReading? = nil,
-                     displaySpeedKPH: Double? = nil) {
+                     displaySpeed: DashboardSpeedArtwork? = nil) {
         guard rect.width > 6, rect.height > 6 else { return }
         UIGraphicsPushContext(context)
         defer { UIGraphicsPopContext() }
@@ -254,7 +254,7 @@ enum TelemetryPanelRenderer {
 
         switch panel {
         case .speed:
-            drawSpeed(config: config, readout: readout, in: body, context: context, displaySpeedKPH: displaySpeedKPH)
+            drawSpeed(config: config, readout: readout, in: body, context: context, displaySpeed: displaySpeed)
         case .lean:
             drawLean(config: config, readout: readout, in: body, context: context)
         case .gravity: break // Drawn above without a rectangular card.
@@ -266,7 +266,7 @@ enum TelemetryPanelRenderer {
     // MARK: - 各面板
 
     private static func drawSpeed(config: TelemetryPanelConfig, readout: TelemetryReadout,
-                                  in rect: CGRect, context: CGContext, displaySpeedKPH: Double?) {
+                                  in rect: CGRect, context: CGContext, displaySpeed: DashboardSpeedArtwork?) {
         let showsValue = config.shows(.speedCurrent)
         let showsPeak = config.shows(.speedPeak)
         let showsGear = config.shows(.gear)
@@ -277,7 +277,10 @@ enum TelemetryPanelRenderer {
         if showsValue {
             let valueHeight = max(10, rect.height - metaHeight - barHeight - rect.height * 0.12)
             let valueRect = CGRect(x: rect.minX, y: rect.minY, width: rect.width * 0.74, height: valueHeight)
-            let speedText = displaySpeedKPH.map { readout.units.formattedSpeed($0, digits: 0) } ?? readout.speedText
+            let fields = displaySpeed.map {
+                SpeedDisplayGauge(units: readout.units, maximumKPH: max(1, readout.thresholds.speedFullScale)).displayFields(for: $0)
+            }
+            let speedText = fields?.text ?? readout.speedText
             drawText(speedText, in: valueRect, size: max(12, rect.height * 0.56),
                      weight: .heavy, color: TelemetryAccent.normal.color)
             drawText(readout.speedUnit,
@@ -288,7 +291,7 @@ enum TelemetryPanelRenderer {
             let barRect = CGRect(x: rect.minX, y: barY, width: rect.width, height: barHeight)
             context.setFillColor(UIColor.white.withAlphaComponent(0.10).cgColor)
             UIBezierPath(roundedRect: barRect, cornerRadius: barHeight / 2).fill()
-            let ratio = displaySpeedKPH.map { min(1, max(0, $0 / max(1, readout.thresholds.speedFullScale))) } ?? readout.speedRatio
+            let ratio = fields?.ratio ?? readout.speedRatio
             let fillWidth = max(0, barRect.width * CGFloat(ratio))
             if fillWidth > 0.5 {
                 let fillColor = readout.speedBarDanger ? TelemetryAccent.danger.color : TelemetryAccent.normal.color

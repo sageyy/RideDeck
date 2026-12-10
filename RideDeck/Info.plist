@@ -50,14 +50,14 @@
 		<string>bluetooth-central</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>RideDeck 使用位置记录速度、里程、海拔与轨迹。查看首页天气时，会向天气服务发送约略位置，并在本机暂存最近的天气与约略位置。</string>
+	<string>RideDeck 使用位置记录速度、里程、海拔与轨迹，也可在开启高灵敏速度模式时更新仪表车速。查看首页天气时，会向天气服务发送约略位置，并在本机暂存最近的天气与约略位置。</string>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
 	<dict>
 		<key>WiFiName</key>
 		<string>iOS 只有获得精确位置时才允许读取当前 Wi-Fi 名称，用于把仪表热点自动填入车辆。</string>
 	</dict>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>RideDeck 需要在后台持续记录骑行轨迹与速度；仅在骑行记录期间使用。</string>
+	<string>RideDeck 使用后台位置持续记录骑行轨迹与速度。开启高灵敏速度模式且投屏仪表显示车速时，也可使用位置更新显示车速。</string>
 	<key>NSMotionUsageDescription</key>
 	<string>RideDeck 使用运动与姿态数据计算倾角、G 值和骑行状态。</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>

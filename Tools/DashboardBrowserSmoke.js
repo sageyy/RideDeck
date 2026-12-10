@@ -100,7 +100,7 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
         clearTimeout(id) { timers.delete(id); },
     });
     const script = scripts[1].replace('/*sport-artwork*/null', JSON.stringify(sportArt));
-    vm.runInContext(part(script, 'let readoutWindow=', 'function onText(m)')
+    vm.runInContext(part(script, 'let readoutWindow=', 'function ping()')
         + part(script, 'const fingers=new Map()', "$('#full').onclick="), context, {filename: path});
     const call = code => vm.runInContext(code, context);
     const approx = (x, y) => assert.ok(Math.abs(x - y) < 0.001, `${x} ≠ ${y}`);
@@ -168,6 +168,65 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     assert.match(sportNode('tip'), new RegExp(String(Number(cursorY.toFixed(3))).replace('.', '\\.')));
     transmit({...sportMessage(60, .25), type:'readout',panels:[]});
     assert.equal(timers.size, 0, 'a disabled readout clears its pending animation');
+    const instant = (message, epoch = 'speed-1') => ({...message, speedEpoch: epoch, speedMotion: {instant: true}});
+    const speedOnly = (speed, ratio, epoch = 'speed-1') => {
+        context.speedUpdate = {type: 'readoutSpeed', speedEpoch: epoch, speed, ratio};
+        call('onText(speedUpdate)');
+    };
+    transmit(panelMessage(10)); transmit(panelMessage(20));
+    assert.ok(timers.size > 0);
+    transmit(instant(panelMessage(20)));
+    assert.equal(digit(), '20'); assert.equal(timers.size, 0, 'switching on cancels legacy interpolation');
+    const highMarkup = bodyUpdates;
+    speedOnly('17', .17);
+    assert.equal(digit(), '17'); assert.equal(barWidth(), '17.0%');
+    assert.equal(bodyUpdates, highMarkup, 'speed-only delivery must not rebuild panels or video');
+    speedOnly('8', .08, 'stale-epoch');
+    speedOnly('9', NaN);
+    assert.equal(digit(), '17', 'reject stale and invalid speed packets');
+    speedOnly('0', 0);
+    assert.equal(digit(), '0'); assert.equal(barWidth(), '0.0%'); assert.equal(timers.size, 0);
+
+    document.hidden = true; events.get('visibilitychange')();
+    assert.deepEqual(messages.at(-1), {type: 'readoutVisibility', visible: false});
+    speedOnly('93', .93);
+    transmit(instant(panelMessage(95)));
+    assert.equal(bodyUpdates, highMarkup);
+    document.hidden = false; events.get('visibilitychange')();
+    assert.deepEqual(messages.at(-1), {type: 'readoutVisibility', visible: true});
+    assert.equal(digit(), '—', 'resume does not replay hidden or stale speed');
+    speedOnly('93', .93);
+    assert.equal(digit(), '—', 'wait for a full snapshot after visibility changes');
+    transmit(instant(panelMessage(12), 'speed-2'));
+    speedOnly('93', .93);
+    assert.equal(digit(), '12');
+    speedOnly('14', .14, 'speed-2');
+    assert.equal(digit(), '14'); assert.equal(timers.size, 0);
+
+    transmit(panelMessage(10));
+    speedOnly('93', .93, 'speed-2');
+    assert.equal(digit(), '10', 'switching off discards any queued high-sensitivity packet');
+    transmit(panelMessage(20)); advance(84);
+    assert.equal(digit(), '14', 'the default animation is restored without reconnecting');
+
+    transmit(instant({...nav, speed: '30', ratio: .15}));
+    const mapBeforeSpeed = call('readoutWindow');
+    const navMarkup = bodyUpdates;
+    speedOnly('45', .23);
+    assert.equal(digit(), '45'); assert.equal(bodyUpdates, navMarkup);
+    assert.equal(call('readoutWindow'), mapBeforeSpeed, 'a speed patch must not move the map');
+    approx(parseFloat(nodes.get('[data-speed-rail]').attributes['stroke-dasharray']), .23);
+
+    transmit(instant(sportMessage(60, .25)));
+    const sportMarkupCount = bodyUpdates;
+    speedOnly('—', 0);
+    assert.match(sportNode('number'), />—<\/text>/, 'unavailable speed uses text rather than the sport zero glyph');
+    assert.equal(sportNode('fill'), '');
+    speedOnly('0', 0);
+    assert.match(sportNode('number'), /class="s-digit"/, 'confirmed zero uses the digit artwork');
+    assert.equal(bodyUpdates, sportMarkupCount); assert.equal(timers.size, 0);
+    transmit({type: 'readout', panels: []});
+
     messages.length = 0;
     context.nav = nav;
     // The handshake advertises capability even if the instrument starts off.
@@ -577,5 +636,5 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
         }
         call('teardown()');
     }
-    console.log(`${path}: browser source wait/reconnect, navigation/sport layouts, touch routing, clock, gravity dial and speed transitions OK`);
+    console.log(`${path}: browser source wait/reconnect, navigation/sport layouts, touch routing, clock, gravity dial and live/default speed display OK`);
 }

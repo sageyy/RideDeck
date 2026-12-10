@@ -17058,6 +17058,36 @@
         }
       }
     },
+    "高灵敏速度模式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High-Responsiveness Speed Mode"
+          }
+        }
+      }
+    },
+    "默认关闭，按车辆保存，即时生效。仅在仪表或面板显示当前车速时启用独立定位，车速随新读数刷新、减少减速拖尾，确认停车后归零。开启可能增加耗电。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off by default and saved per vehicle. Takes effect immediately. A dedicated location feed runs only while a dashboard or panel shows current speed. Speed follows new readings, responds faster to braking, and resets to zero after a confirmed stop. This may use more battery."
+          }
+        }
+      }
+    },
+    "在浏览器或支持的仪表画面上叠加车速、倾角、G 值和 BMS 电量。默认使用已有骑行和 ANT BMS 数据；高灵敏模式只另取显示车速。不改变视频分辨率，切换显示方式或皮肤无需重新连接。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adds speed, lean, G-force, and BMS battery levels to the browser or a supported instrument cluster. By default it uses existing ride and ANT BMS data. High-responsiveness mode uses a separate feed only for displayed speed. Video resolution is unchanged; layout and skin changes do not require reconnecting."
+          }
+        }
+      }
+    },
     "车速显示刷新": {
       "localizations": {
         "en": {

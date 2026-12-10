@@ -100,12 +100,20 @@ jobs:
             exit 1
           fi
 
-      - name: 测试车速显示过渡、急减速与刷新档位
+      - name: 测试车速显示过渡、高灵敏滤波与采样启停
         run: |
-          xcrun swiftc RideDeck/Services/SpeedDisplayMotion.swift Tools/SpeedDisplaySmoke.swift -o /tmp/ridedeck-speed-smoke
+          log=$(mktemp)
+          if ! xcrun swiftc RideDeck/Services/SpeedDisplayMotion.swift RideDeck/Services/DashboardSpeedFilter.swift \
+            Tools/SpeedDisplaySmoke.swift -o /tmp/ridedeck-speed-smoke 2>"$log"; then
+            tail -n 25 "$log"
+            grep -m 5 'error:' "$log" | while IFS= read -r line; do
+              echo "::error::${line//%/%25}"
+            done || true
+            exit 1
+          fi
           /tmp/ridedeck-speed-smoke
 
-      - name: 测试浏览器导航窗口、适配、触点与车速过渡
+      - name: 测试浏览器导航窗口、触点与两种车速模式
         run: |
           log=$(mktemp)
           if ! node Tools/DashboardBrowserSmoke.js 2>"$log"; then

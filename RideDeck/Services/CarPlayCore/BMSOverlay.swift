@@ -123,13 +123,26 @@ struct LargeReadout {
         }
     }
 
-    func browserMessage(speedMode: SpeedDisplayMode) -> [String: Any] {
+    func browserMessage(speedMode: SpeedDisplayMode, responsive: DashboardSpeedArtwork?, epoch: UInt64) -> [String: Any] {
         var message: [String: Any]
         switch signature {
         case .dashboard(let model): message = model.browserMessage
         case .panels: message = ["type": "readout", "panels": readout.browserPanels(layout: layout, gravity: gravity)]
         }
-        if speedMode != .direct, let speedGauge {
+        if let responsive, let speedGauge {
+            let fields = speedGauge.displayFields(for: responsive)
+            if var panels = message["panels"] as? [[String: Any]],
+               let index = panels.firstIndex(where: { $0["kind"] as? String == TelemetryPanel.speed.rawValue }) {
+                panels[index]["speed"] = fields.text
+                panels[index]["ratio"] = fields.ratio
+                message["panels"] = panels
+            } else {
+                message["speed"] = fields.text
+                message["ratio"] = fields.ratio
+            }
+            message["speedEpoch"] = speedGauge.browserSpeedEpoch(epoch)
+            message["speedMotion"] = ["instant": true]
+        } else if speedMode != .direct, let speedGauge {
             message["speedMotion"] = speedGauge.browserSpecification(kph: readout.speed, mode: speedMode)
         }
         return message
@@ -153,8 +166,7 @@ final class LargeReadoutOverlay: @unchecked Sendable {
         let gravityMotion: GravityDialMotion?
         let speedMotion: SpeedDisplayMotion?
         let speedMode: SpeedDisplayMode
-
-        var browserMessage: [String: Any] { model?.browserMessage(speedMode: speedMode) ?? LargeReadout.emptyMessage }
+        let usesResponsiveSpeed: Bool
     }
 
     struct Scene {
@@ -170,7 +182,7 @@ final class LargeReadoutOverlay: @unchecked Sendable {
     }
     private struct SpeedPatchKey: Equatable {
         let base: BitmapKey
-        let kph: Double
+        let speed: DashboardSpeedArtwork
     }
 
     let vehicleID: UUID
@@ -178,17 +190,25 @@ final class LargeReadoutOverlay: @unchecked Sendable {
     private let lock = NSLock()
     private var refresh = DashboardRefreshGate()
     private var speedMode: SpeedDisplayMode
+    private var highSensitivitySpeed: Bool
     private var latest: Snapshot?
     private var bitmap: (key: BitmapKey, image: CIImage)?
     private var speedPatch: (key: SpeedPatchKey, image: CIImage)?
+    private var responsiveReading: DashboardSpeedReading?
+    private var browserSpeedObserver: ((UInt64) -> Void)?
+    private var pendingBrowserSpeedEpoch: UInt64?
+    // The sampler is only created, renewed and stopped on the main queue.
+    private var speedSampler: DashboardSpeedSampler?
     // Accessed only while taking a snapshot on the main queue. No weather task is started.
     private var weatherCache = DashboardWeatherCacheReader()
     private var clock = DashboardClock()
 
-    init(vehicleID: UUID, presentation: DashboardPresentation, sidebarOnRight: Bool, speedMode: SpeedDisplayMode) {
+    init(vehicleID: UUID, presentation: DashboardPresentation, sidebarOnRight: Bool, speedMode: SpeedDisplayMode,
+         highSensitivitySpeed: Bool) {
         self.vehicleID = vehicleID
         self.sidebarOnRight = sidebarOnRight
         self.speedMode = speedMode
+        self.highSensitivitySpeed = highSensitivitySpeed
         refresh.select(presentation)
     }
 
@@ -197,20 +217,28 @@ final class LargeReadoutOverlay: @unchecked Sendable {
 
     // Called from the main queue; no telemetry work until an output requests its next frame.
     @discardableResult
-    func select(_ presentation: DashboardPresentation, speedMode: SpeedDisplayMode? = nil) -> Bool {
-        lock.withLock {
+    func select(_ presentation: DashboardPresentation, speedMode: SpeedDisplayMode? = nil,
+                highSensitivitySpeed: Bool? = nil) -> Bool {
+        let change: (changed: Bool, releaseSpeed: Bool) = lock.withLock {
             let mode = speedMode ?? self.speedMode
-            guard refresh.select(presentation, refreshSamePresentation: mode != self.speedMode) else { return false }
+            let high = highSensitivitySpeed ?? self.highSensitivitySpeed
+            let changesSpeed = mode != self.speedMode || high != self.highSensitivitySpeed
+            guard refresh.select(presentation, refreshSamePresentation: changesSpeed) else { return (false, false) }
             self.speedMode = mode
+            self.highSensitivitySpeed = high
             speedPatch = nil
+            pendingBrowserSpeedEpoch = nil
+            if !high || !presentation.isEnabled { responsiveReading = nil }
             // A skin-to-skin switch may show the last valid frame until the first new sample.
             // Turning everything off releases the sample and bitmap immediately.
             if !presentation.isEnabled {
                 latest = nil
                 bitmap = nil
             }
-            return true
+            return (true, !high || !presentation.isEnabled)
         }
+        if change.releaseSpeed { releaseSpeedSampler() }
+        return change.changed
     }
 
     func cachedBrowserSnapshot() -> Snapshot? {
@@ -223,6 +251,82 @@ final class LargeReadoutOverlay: @unchecked Sendable {
 
     func isCurrent(_ sample: Snapshot) -> Bool {
         lock.withLock { refresh.active && refresh.epoch == sample.epoch }
+    }
+
+    func browserMessage(for sample: Snapshot) -> [String: Any] {
+        let speed = sample.usesResponsiveSpeed ? responsiveArtwork(epoch: sample.epoch) : nil
+        return sample.model?.browserMessage(speedMode: sample.speedMode, responsive: speed, epoch: sample.epoch)
+            ?? LargeReadout.emptyMessage
+    }
+
+    /// Browser output has its own visible-viewer lifecycle. Register on the server queue.
+    func setBrowserSpeedObserver(_ observer: ((UInt64) -> Void)?) {
+        let release = lock.withLock {
+            browserSpeedObserver = observer
+            if observer == nil { pendingBrowserSpeedEpoch = nil }
+            return observer == nil && highSensitivitySpeed
+        }
+        if release {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.lock.withLock({ self.browserSpeedObserver == nil }) else { return }
+                self.releaseSpeedSampler()
+            }
+        }
+    }
+
+    /// At most one speed-only delivery is queued per overlay epoch; a slow browser never replays old readings.
+    func takeBrowserSpeedMessage(epoch: UInt64) -> [String: Any]? {
+        let current: (SpeedDisplayGauge, DashboardSpeedArtwork)? = lock.withLock {
+            guard pendingBrowserSpeedEpoch == epoch else { return nil }
+            pendingBrowserSpeedEpoch = nil
+            guard refresh.active, refresh.epoch == epoch, highSensitivitySpeed,
+                  browserSpeedObserver != nil, let latest, latest.epoch == epoch, latest.usesResponsiveSpeed,
+                  let gauge = latest.model?.speedGauge else { return nil }
+            let artwork = responsiveReading?.artwork(at: ProcessInfo.processInfo.systemUptime) ?? .unavailable
+            return (gauge, artwork)
+        }
+        guard let (gauge, artwork) = current else { return nil }
+        let fields = gauge.displayFields(for: artwork)
+        return ["type": "readoutSpeed", "speedEpoch": gauge.browserSpeedEpoch(epoch),
+                "speed": fields.text, "ratio": fields.ratio]
+    }
+
+    private func responsiveArtwork(epoch: UInt64) -> DashboardSpeedArtwork? {
+        lock.withLock {
+            guard refresh.active, refresh.epoch == epoch, highSensitivitySpeed else { return nil }
+            return responsiveReading?.artwork(at: ProcessInfo.processInfo.systemUptime) ?? .unavailable
+        }
+    }
+
+    private func publishResponsiveSpeed(_ reading: DashboardSpeedReading?) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let delivery: (((UInt64) -> Void), UInt64)? = lock.withLock {
+            guard refresh.active, highSensitivitySpeed else { return nil }
+            let previous = responsiveReading?.artwork(at: now) ?? .unavailable
+            responsiveReading = reading
+            let next = reading?.artwork(at: now) ?? .unavailable
+            guard previous != next, pendingBrowserSpeedEpoch == nil, let observer = browserSpeedObserver else { return nil }
+            pendingBrowserSpeedEpoch = refresh.epoch
+            return (observer, refresh.epoch)
+        }
+        if let (observer, epoch) = delivery { observer(epoch) }
+    }
+
+    private func renewSpeedDemand(for sample: Snapshot, browser: Bool) {
+        guard sample.usesResponsiveSpeed, !browser || lock.withLock({ browserSpeedObserver != nil }) else {
+            releaseSpeedSampler()
+            return
+        }
+        if speedSampler == nil {
+            speedSampler = DashboardSpeedSampler { [weak self] reading in self?.publishResponsiveSpeed(reading) }
+        }
+        speedSampler?.renewDemand()
+    }
+
+    private func releaseSpeedSampler() {
+        guard let sampler = speedSampler else { return }
+        sampler.stop()
+        speedSampler = nil
     }
 
     /// The browser's visible-viewer timer owns the cadence; push the fresh snapshot, not
@@ -254,18 +358,23 @@ final class LargeReadoutOverlay: @unchecked Sendable {
                     let gravity = (model?.gravity?.position).map { target in
                         GravityDialMotion(from: prior?.gravityMotion?.position(at: time) ?? target, target: target, start: time)
                     }
+                    let useResponsive = self.highSensitivitySpeed && model?.speedGauge != nil
                     var motion: SpeedDisplayMotion?
-                    if onFresh == nil, let model, let gauge = model.speedGauge, self.speedMode != .direct {
+                    if !useResponsive, onFresh == nil, let model, let gauge = model.speedGauge, self.speedMode != .direct {
                         let previous = prior?.epoch == epoch && prior?.model?.speedGauge == gauge ? prior?.speedMotion : nil
                         motion = SpeedDisplayMotion(target: model.readout.speed, at: time, mode: self.speedMode, previous: previous)
                     }
                     let sample = Snapshot(epoch: epoch, time: time, model: model, presentation: presentation,
-                                          gravityMotion: gravity, speedMotion: motion, speedMode: self.speedMode)
+                                          gravityMotion: gravity, speedMotion: motion, speedMode: self.speedMode,
+                                          usesResponsiveSpeed: useResponsive)
                     self.latest = sample
                     if model == nil { self.bitmap = nil; self.speedPatch = nil }
                     return sample
                 }
-                if let sample { onFresh?(sample) }
+                if let sample {
+                    self.renewSpeedDemand(for: sample, browser: onFresh != nil)
+                    onFresh?(sample)
+                }
             }
         }
         return result.0
@@ -328,8 +437,15 @@ final class LargeReadoutOverlay: @unchecked Sendable {
         }
         let graphic = model.flatMap { model in
             guard let overlay, let sample else { return nil as CIImage? }
-            let intermediate = sample.speedMotion?.intermediate(at: ProcessInfo.processInfo.systemUptime)
-            return overlay.graphic(for: model, bounds: bounds, mapPicture: map?.picture, epoch: sample.epoch, speedKPH: intermediate)
+            let speed: DashboardSpeedArtwork?
+            if sample.usesResponsiveSpeed {
+                speed = overlay.responsiveArtwork(epoch: sample.epoch)
+            } else if let kph = sample.speedMotion?.intermediate(at: ProcessInfo.processInfo.systemUptime) {
+                speed = .measured(kph)
+            } else {
+                speed = nil
+            }
+            return overlay.graphic(for: model, bounds: bounds, mapPicture: map?.picture, epoch: sample.epoch, displaySpeed: speed)
         }
         let visibleMap = graphic == nil ? nil : map
         let region = visibleMap?.source ?? source.extent
@@ -365,7 +481,8 @@ final class LargeReadoutOverlay: @unchecked Sendable {
 
     private static let gravityMarker = TelemetryPanelRenderer.gravityMarkerImage.map { CIImage(cgImage: $0) }
 
-    private func graphic(for model: LargeReadout, bounds: CGRect, mapPicture: CGRect?, epoch: UInt64, speedKPH: Double?) -> CIImage? {
+    private func graphic(for model: LargeReadout, bounds: CGRect, mapPicture: CGRect?, epoch: UInt64,
+                         displaySpeed: DashboardSpeedArtwork?) -> CIImage? {
         // One base bitmap, capped at 2M pixels, and at most one cropped animation frame.
         let scale = min(1, sqrt(2_000_000 / (bounds.width * bounds.height)))
         let size = CGSize(width: max(8, (bounds.width * scale).rounded(.down)),
@@ -378,7 +495,7 @@ final class LargeReadoutOverlay: @unchecked Sendable {
                           width: picture.width * x, height: picture.height * y)
         }
         let key = BitmapKey(size: size, mapPicture: mapInBitmap, signature: model.signature)
-        func render(_ region: CGRect, speed: Double?) -> CIImage? {
+        func render(_ region: CGRect, speed: DashboardSpeedArtwork?) -> CIImage? {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             format.preferredRange = .standard
@@ -398,7 +515,7 @@ final class LargeReadoutOverlay: @unchecked Sendable {
                         guard config.visible else { continue }
                         TelemetryPanelRenderer.draw(panel: panel, config: config, readout: model.readout,
                                                     in: panel.rect(for: config.frame, in: bounds.size),
-                                                    context: context, gravity: model.gravity, displaySpeedKPH: speed)
+                                                    context: context, gravity: model.gravity, displaySpeed: speed)
                     }
                 }
             }
@@ -419,8 +536,8 @@ final class LargeReadoutOverlay: @unchecked Sendable {
         }
 
         let image: CIImage
-        if let speedKPH, isEpochActive(epoch) {
-            let patchKey = SpeedPatchKey(base: key, kph: speedKPH)
+        if let displaySpeed, isEpochActive(epoch) {
+            let patchKey = SpeedPatchKey(base: key, speed: displaySpeed)
             if let cached = lock.withLock({ speedPatch?.key == patchKey ? speedPatch?.image : nil }) {
                 image = cached
             } else {
@@ -430,7 +547,7 @@ final class LargeReadoutOverlay: @unchecked Sendable {
                 case .panels: speedRegion = TelemetryPanel.speed.rect(for: model.layout.config(.speed).frame, in: size)
                 }
                 let patch = speedRegion.integral.intersection(canvas)
-                if !patch.isEmpty, let tile = render(patch, speed: speedKPH) {
+                if !patch.isEmpty, let tile = render(patch, speed: displaySpeed) {
                     // Replace, rather than layer over, the old digits and fill; panel backgrounds
                     // and a map feather can be translucent. Rectangles are aligned to bitmap pixels.
                     let placed = tile.transformed(by: CGAffineTransform(translationX: patch.minX, y: canvas.maxY - patch.maxY))
@@ -448,7 +565,7 @@ final class LargeReadoutOverlay: @unchecked Sendable {
                 }
             }
         } else {
-            if speedKPH == nil { lock.withLock { speedPatch = nil } }
+            if displaySpeed == nil { lock.withLock { speedPatch = nil } }
             image = base
         }
         return image.transformed(by: CGAffineTransform(scaleX: bounds.width / size.width, y: bounds.height / size.height))

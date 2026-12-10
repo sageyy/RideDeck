@@ -84,9 +84,9 @@ final class CarPlayService {
         pathMonitor.start(queue: DispatchQueue(label: "RideDeck.CarPlay.wifi"))
         NotificationCenter.default.addObserver(forName: .rideDeckDashboardPresentationChanged, object: nil, queue: .main) { [weak self] note in
             guard let self, let overlay = self.readoutOverlay, note.object as? UUID == overlay.vehicleID else { return }
-            let (presentation, speedMode) = self.outputSettings.liveDashboardConfiguration()
-            guard overlay.select(presentation, speedMode: speedMode) else { return }
-            self.log("仪表显示切换：\(presentation.logTitle) / \(speedMode.rawValue)（不重连）")
+            let (presentation, speedMode, highSensitivity) = self.outputSettings.liveDashboardConfiguration()
+            guard overlay.select(presentation, speedMode: speedMode, highSensitivitySpeed: highSensitivity) else { return }
+            self.log("仪表显示切换：\(presentation.logTitle) / \(speedMode.rawValue)；车速模式=\(highSensitivity ? "高灵敏" : "低功耗")（不重连）")
             if self.mode == .browser { self.receiver?.refreshBrowserReadout() }
         }
         NotificationCenter.default.addObserver(forName: .rideDeckSettingsChanged, object: nil, queue: .main) { [weak self] note in
@@ -318,10 +318,11 @@ final class CarPlayService {
             return
         }
         if outputSettings.supportsLargeReadout {
-            let (presentation, speedMode) = outputSettings.liveDashboardConfiguration()
+            let (presentation, speedMode, highSensitivity) = outputSettings.liveDashboardConfiguration()
             readoutOverlay = LargeReadoutOverlay(vehicleID: outputSettings.vehicleID, presentation: presentation,
-                                                 sidebarOnRight: config.rightHandDrive, speedMode: speedMode)
-            log("仪表初始显示：\(presentation.logTitle)")
+                                                 sidebarOnRight: config.rightHandDrive, speedMode: speedMode,
+                                                 highSensitivitySpeed: highSensitivity)
+            log("仪表初始显示：\(presentation.logTitle)；车速模式=\(highSensitivity ? "高灵敏" : "低功耗")")
         }
         let receiver = NativeReceiver()
         self.receiver = receiver
