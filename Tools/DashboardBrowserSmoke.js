@@ -358,6 +358,7 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     window.innerWidth = 480; window.innerHeight = 720;
     context.fmt = {width: 480, height: 720}; view.width = 480; view.height = 720;
     assert.match(html, /id="gravityDial" hidden><svg viewBox="0 0 248 248"/);
+    assert.match(html, /#gravityDial \.g-number\{[^}]*fill:#ff646c;[^}]*paint-order:stroke fill;[^}]*font:800 20px/);
     assert.match(html, /#gravityMarker\{transition:transform 100ms linear\}/);
     assert.match(html, /prefers-reduced-motion:reduce\)\{#gravityMarker\{transition:none/);
     assert.doesNotMatch(html, /gbar|latRatio|lonRatio/);

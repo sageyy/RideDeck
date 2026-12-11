@@ -1,8 +1,13 @@
 import UIKit
 
-enum AppTheme: String {
-    case light
-    case dark
+private extension AppTheme {
+    var interfaceStyle: UIUserInterfaceStyle {
+        switch self {
+        case .automatic: return .unspecified
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
 }
 
 extension Notification.Name {
@@ -17,47 +22,74 @@ extension Notification.Name {
 /// Existing theme preference and notifications; palette values live in GlassDesign.
 final class Theme {
     static let shared = Theme()
-    private let storageKey = "ridedeck.theme"
+    private static let storageKey = "ridedeck.theme"
+    private weak var window: UIWindow?
+    private var systemIsDark = false
 
     private init() {
-        current = AppTheme(rawValue: UserDefaults.standard.string(forKey: storageKey) ?? "") ?? .light
+        current = AppTheme(storedValue: UserDefaults.standard.string(forKey: Self.storageKey))
     }
 
     var current: AppTheme {
         didSet {
-            UserDefaults.standard.set(current.rawValue, forKey: storageKey)
-            apply(nil)
-            NotificationCenter.default.post(name: .rideDeckThemeChanged, object: current)
+            guard current != oldValue else { return }
+            let wasDark = oldValue.usesDarkPalette(systemIsDark: systemIsDark)
+            UserDefaults.standard.set(current.rawValue, forKey: Self.storageKey)
+            window?.overrideUserInterfaceStyle = current.interfaceStyle
+            notifyIfAppearanceChanged(from: wasDark)
         }
     }
 
-    var isDark: Bool { current == .dark }
+    var isDark: Bool { current.usesDarkPalette(systemIsDark: systemIsDark) }
 
-    func toggle() { current = isDark ? .light : .dark }
+    func apply(to window: UIWindow) {
+        self.window = window
+        window.overrideUserInterfaceStyle = current.interfaceStyle
+        if let scene = window.windowScene {
+            updateSystemAppearance(scene.traitCollection.userInterfaceStyle)
+        }
+    }
 
-    func apply(_ window: UIWindow?) {
-        let windows = window.map { [$0] } ?? UIApplication.shared.windows
-        windows.forEach { $0.overrideUserInterfaceStyle = isDark ? .dark : .light }
+    /// Read style from the scene, not from a window that may have a manual override.
+    func updateSystemAppearance(_ style: UIUserInterfaceStyle) {
+        guard style == .light || style == .dark else { return }
+        let dark = style == .dark
+        guard systemIsDark != dark else { return }
+        let wasDark = isDark
+        systemIsDark = dark
+        notifyIfAppearanceChanged(from: wasDark)
+    }
+
+    private func notifyIfAppearanceChanged(from wasDark: Bool) {
+        guard wasDark != isDark else { return }
+        NotificationCenter.default.post(name: .rideDeckThemeChanged, object: current)
+    }
+
+    /// Resolve colors for generated bitmaps, including during a window trait transition.
+    var appearanceTraits: UITraitCollection {
+        let style: UIUserInterfaceStyle = isDark ? .dark : .light
+        if let traits = window?.traitCollection, traits.userInterfaceStyle == style { return traits }
+        return UITraitCollection(userInterfaceStyle: style)
     }
 
     // MARK: 配色
 
-    private var palette: GlassDesign.Palette { GlassDesign.palette(dark: isDark) }
-
-    var background: UIColor { Self.color(palette.canvas) }
-    var card: UIColor { Self.color(palette.surface) }
-    var inset: UIColor { Self.color(palette.insetSurface) }
-    var text: UIColor { Self.color(palette.text) }
-    var secondaryText: UIColor { Self.color(palette.secondary) }
-    var lightText: UIColor { Self.color(palette.muted) }
-    var border: UIColor { Self.color(palette.separator) }
-    var offStatus: UIColor { isDark ? Self.color(0x69798A) : Self.color(0x99A6B5) }
-    var green: UIColor { Self.color(palette.speed) }
-    var orange: UIColor { Self.color(GlassDesign.action) }
-    var lean: UIColor { Self.color(palette.lean) }
-    var blue: UIColor { Self.color(palette.altitude) }
+    let background = Theme.dynamicColor(\.canvas)
+    let card = Theme.dynamicColor(\.surface)
+    let inset = Theme.dynamicColor(\.insetSurface)
+    let text = Theme.dynamicColor(\.text)
+    let secondaryText = Theme.dynamicColor(\.secondary)
+    let lightText = Theme.dynamicColor(\.muted)
+    let border = Theme.dynamicColor(\.separator)
+    let offStatus = UIColor { traits in
+        Theme.color(traits.userInterfaceStyle == .dark ? 0x69798A : 0x99A6B5)
+    }
+    let green = Theme.dynamicColor(\.speed)
+    let orange = Theme.color(GlassDesign.action)
+    let lean = Theme.dynamicColor(\.lean)
+    let blue = Theme.dynamicColor(\.altitude)
     var chartBlue: UIColor { blue }
-    var destructive: UIColor { Self.color(palette.destructive) }
+    let destructive = Theme.dynamicColor(\.destructive)
 
     static let largeRadius = GlassDesign.cardRadius
     static let mediumRadius = GlassDesign.insetRadius

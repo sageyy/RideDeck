@@ -31,7 +31,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         let vehicleID = VehicleStore.shared.selectedVehicle.id
         TelemetryService.shared.applyLeanMount(LeanMountPreferences().mount(for: vehicleID))
         VehicleStore.shared.applyBindingForSelectedVehicle()
-        Theme.shared.apply(nil)
         UIApplication.shared.isIdleTimerDisabled = false
         return true
     }
@@ -58,14 +57,33 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                options connectionOptions: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: scene)
+        Theme.shared.apply(to: window)
+        if #available(iOS 17.0, *) {
+            scene.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (scene: UIWindowScene, _: UITraitCollection) in
+                guard scene.activationState != .background else { return }
+                Theme.shared.updateSystemAppearance(scene.traitCollection.userInterfaceStyle)
+            }
+        }
         window.rootViewController = MainTabBarController()
-        Theme.shared.apply(window)
         window.makeKeyAndVisible()
         self.window = window
     }
 
+    // iOS 16 trait observation fallback; on newer iOS only observe the appearance trait.
+    func windowScene(_ windowScene: UIWindowScene, didUpdate previousCoordinateSpace: UICoordinateSpace,
+                     interfaceOrientation previousInterfaceOrientation: UIInterfaceOrientation,
+                     traitCollection previousTraitCollection: UITraitCollection) {
+        if #available(iOS 17.0, *) { return }
+        let style = windowScene.traitCollection.userInterfaceStyle
+        guard windowScene.activationState != .background, style != previousTraitCollection.userInterfaceStyle else { return }
+        Theme.shared.updateSystemAppearance(style)
+    }
+
     func sceneWillEnterForeground(_ scene: UIScene) {
         RenderState.setBackground(false)
+        if let scene = scene as? UIWindowScene {
+            Theme.shared.updateSystemAppearance(scene.traitCollection.userInterfaceStyle)
+        }
         DiagnosticLogStore.shared.markForeground()
         DiagnosticLogStore.shared.flush()
     }

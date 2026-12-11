@@ -176,6 +176,36 @@ class UIAuditSmoke(unittest.TestCase):
         self.assertIn("menuControl.rd_applyCardStyle(radius: GlassDesign.Focus.menuSize / 2, role: paused ? .focusInset : .action)", hud)
         self.assertIn("dockViewport.bottomAnchor.constraint(equalTo: menuControl.topAnchor", hud)
 
+    def test_app_theme_menu_follows_the_scene_or_keeps_the_saved_override(self):
+        settings = read("RideDeck/ViewControllers/SettingsViewController.swift")
+        theme = read("RideDeck/Theme/Theme.swift")
+        scene = read("RideDeck/AppDelegate.swift")
+        self.assertIn(r"ChoiceMenu(items: AppTheme.allCases.map(\.title))", settings)
+        self.assertIn('.control("主题样式", icon:', settings)
+        self.assertIn("Theme.shared.current = themes[sender.selectedSegmentIndex]", settings)
+        self.assertIn("firstIndex(of: Theme.shared.current)", settings)
+        self.assertIn('storageKey = "ridedeck.theme"', theme)
+        self.assertIn("case .automatic: return .unspecified", theme)
+        self.assertIn("window?.overrideUserInterfaceStyle = current.interfaceStyle", theme)
+        self.assertIn("guard wasDark != isDark else { return }", theme)
+        self.assertIn("scene.registerForTraitChanges([UITraitUserInterfaceStyle.self])", scene)
+        self.assertIn("style != previousTraitCollection.userInterfaceStyle", scene)
+        self.assertRegex(scene, r"func sceneWillEnterForeground.*\{\s*RenderState.setBackground\(false\)\s*"
+                                r"if let scene = scene as\? UIWindowScene \{\s*Theme.shared.updateSystemAppearance")
+        self.assertIn('.control("主页显示天气", icon: ("cloud.sun.fill", theme.blue), homeWeatherSwitch)', settings)
+        self.assertIn("SettingsStore.shared.homeWeatherEnabled = sender.isOn", settings)
+
+    def test_native_gravity_directions_share_the_red_heavy_number_style(self):
+        telemetry = read("RideDeck/Services/TelemetryLayout.swift")
+        draw = telemetry.split("private static func drawGravity(", 1)[1].split("static let gravityMarkerImage", 1)[0]
+        self.assertIn("gravityNumberColor = UIColor(red: 1, green: 100.0 / 255, blue: 108.0 / 255, alpha: 1)", telemetry)
+        self.assertIn("monospacedSystemFont(ofSize: 20 * u, weight: .heavy)", draw)
+        self.assertIn(".foregroundColor: gravityNumberColor", draw)
+        self.assertIn(".strokeColor: gravityNumberOutline", draw)
+        for direction in ("top", "bottom", "left", "right"):
+            self.assertIn(f"number(dial.{direction},", draw)
+        self.assertIn("let color = dial.isWarning ? TelemetryAccent.danger.color : TelemetryAccent.normal.color", draw)
+
     def test_home_carplay_action_precedes_a_connected_only_preview(self):
         home = read("RideDeck/ViewControllers/HomeViewController.swift")
         build = home.split("private func buildCastCard()", 1)[1].split("private func buildRecentCard()", 1)[0]

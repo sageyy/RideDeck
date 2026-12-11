@@ -1,6 +1,27 @@
 import CoreGraphics
 import Foundation
 
+/// Persisted choices; keep the legacy light/dark raw values when adding automatic.
+enum AppTheme: String, CaseIterable {
+    case automatic, light, dark
+
+    init(storedValue: String?) {
+        self = Self(rawValue: storedValue ?? "") ?? .automatic
+    }
+
+    var title: String {
+        switch self {
+        case .automatic: return "自动"
+        case .light: return "浅色"
+        case .dark: return "深色"
+        }
+    }
+
+    func usesDarkPalette(systemIsDark: Bool) -> Bool {
+        self == .dark || (self == .automatic && systemIsDark)
+    }
+}
+
 /// Shared UI tokens and policies, kept free of UIKit for CI regression tests.
 enum GlassDesign {
     static let tight: CGFloat = 4

@@ -355,12 +355,13 @@ final class LeanCalibrationView: UIView {
         showCalibrationContent()
         stopAnimations()
         renderedPhase = nil
-        ringFill.strokeColor = Theme.shared.destructive.cgColor
+        let danger = Theme.shared.destructive
+        ringFill.strokeColor = danger.resolvedColor(with: traitCollection).cgColor
         hintLabel.text = "无法校准"
         detailLabel.text = message
         actionButton.isHidden = true
         phone.image = UIImage(systemName: "exclamationmark.circle")
-        phone.tintColor = Theme.shared.destructive
+        phone.tintColor = danger
         arrow.isHidden = true
     }
 

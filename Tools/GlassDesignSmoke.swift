@@ -4,6 +4,7 @@ import Foundation
 @main
 struct GlassDesignSmoke {
     static func main() {
+        checkThemeChoices()
         for liquid in [false, true] {
             for transparency in [false, true] {
                 for motion in [false, true] {
@@ -74,6 +75,22 @@ struct GlassDesignSmoke {
         }
         precondition(contrast(0xFFFFFF, GlassDesign.action) >= 4.5)
         print("RideDeck UI material, palette contrast, adaptive grid, dock highlight and bottom-safe-area regression passed")
+    }
+
+    private static func checkThemeChoices() {
+        precondition(AppTheme.allCases.map(\.title) == ["自动", "浅色", "深色"])
+        precondition(AppTheme(storedValue: nil) == .automatic)
+        precondition(AppTheme(storedValue: "unknown") == .automatic)
+        precondition(AppTheme(storedValue: "light") == .light)
+        precondition(AppTheme(storedValue: "dark") == .dark)
+        for style in AppTheme.allCases {
+            precondition(AppTheme(storedValue: style.rawValue) == style)
+        }
+        for systemIsDark in [false, true] {
+            precondition(AppTheme.automatic.usesDarkPalette(systemIsDark: systemIsDark) == systemIsDark)
+            precondition(!AppTheme.light.usesDarkPalette(systemIsDark: systemIsDark))
+            precondition(AppTheme.dark.usesDarkPalette(systemIsDark: systemIsDark))
+        }
     }
 
     private static func checkSelectionLayout() {

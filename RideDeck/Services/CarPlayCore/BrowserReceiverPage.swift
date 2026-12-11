@@ -91,7 +91,7 @@ main{position:relative;width:100%;height:100%}video,canvas{position:absolute;ins
 #gravityDial .g-rim{stroke:var(--g-rim);stroke-width:1.55;filter:drop-shadow(0 0 5px var(--g-glow))}
 #gravityDial .g-grid{stroke:var(--g-grid)}
 #gravityDial .g-axis{stroke:var(--g-axis)}
-#gravityDial .g-number{fill:#22d3ee;font:700 20px ui-monospace,Menlo,monospace;text-shadow:0 0 8px rgba(34,211,238,.4)}
+#gravityDial .g-number{fill:#ff646c;stroke:rgba(0,0,0,.85);stroke-width:1.4px;paint-order:stroke fill;font:800 20px ui-monospace,Menlo,monospace}
 #gravityMarker{transition:transform 100ms linear}
 @media (prefers-reduced-motion:reduce){#gravityMarker{transition:none}}
 .tpanel .batt{display:inline-block;width:calc(var(--u) * .34);height:calc(var(--u) * .16);border:2px solid var(--accent);border-radius:calc(var(--u) * .04);position:relative;vertical-align:middle;margin-right:calc(var(--u) * .04);align-self:center}

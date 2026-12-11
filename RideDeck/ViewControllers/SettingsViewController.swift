@@ -75,7 +75,7 @@ class RDSettingsPageHost: UIViewController {
 /// `GlassNavigationController(rootViewController: SettingsViewController())`。
 final class SettingsViewController: RDSettingsPageHost {
 
-    private let themeSwitch = UISwitch()
+    private let themeMenu = ChoiceMenu(items: AppTheme.allCases.map(\.title))
     private let homeWeatherSwitch = UISwitch()
     private let liveTrackSwitch = UISwitch()
     private let autoJoinWiFiSwitch = UISwitch()
@@ -94,7 +94,7 @@ final class SettingsViewController: RDSettingsPageHost {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        themeSwitch.addTarget(self, action: #selector(themeSwitchChanged(_:)), for: .valueChanged)
+        themeMenu.addTarget(self, action: #selector(themeStyleChanged(_:)), for: .valueChanged)
         homeWeatherSwitch.addTarget(self, action: #selector(homeWeatherSwitchChanged(_:)), for: .valueChanged)
         liveTrackSwitch.addTarget(self, action: #selector(liveTrackChanged(_:)), for: .valueChanged)
         autoJoinWiFiSwitch.addTarget(self, action: #selector(autoJoinWiFiChanged(_:)), for: .valueChanged)
@@ -180,10 +180,8 @@ final class SettingsViewController: RDSettingsPageHost {
                 .info("当前阈值", detail: { SettingsStore.leanThresholdTitle(SettingsStore.shared.leanRecordThreshold) })
             ]),
             SettingsSection("外观", [
-                .control("深色主题",
-                         icon: (theme.isDark ? "sun.max.fill" : "moon.fill", .systemIndigo),
-                         themeSwitch),
-                .control("显示爱车天气", icon: ("cloud.sun.fill", theme.blue), homeWeatherSwitch)
+                .control("主题样式", icon: ("circle.lefthalf.filled", .systemIndigo), themeMenu),
+                .control("主页显示天气", icon: ("cloud.sun.fill", theme.blue), homeWeatherSwitch)
             ]),
             SettingsSection("单位与隐私", footer: "单位只改变显示与分享图片；存档、GPX 坐标和海拔仍按公制/WGS84 保存。分享图隐藏起终点时使用图标标记，不再用文字描述。", [
                 .control("距离单位", icon: ("ruler.fill", theme.orange), unitMenu),
@@ -210,7 +208,8 @@ final class SettingsViewController: RDSettingsPageHost {
     override func applyTheme() {
         super.applyTheme()
         let settings = SettingsStore.shared
-        themeSwitch.setOn(Theme.shared.isDark, animated: false)
+        let themeIndex = AppTheme.allCases.firstIndex(of: Theme.shared.current) ?? 0
+        if themeMenu.selectedSegmentIndex != themeIndex { themeMenu.selectedSegmentIndex = themeIndex }
         homeWeatherSwitch.setOn(settings.homeWeatherEnabled, animated: false)
         liveTrackSwitch.setOn(settings.liveTrackEnabled, animated: false)
         autoJoinWiFiSwitch.setOn(settings.autoJoinDashboardWiFi, animated: false)
@@ -224,9 +223,10 @@ final class SettingsViewController: RDSettingsPageHost {
         leanThresholdMenu.selectedSegmentIndex = SettingsStore.leanThresholdOptions.firstIndex(of: settings.leanRecordThreshold) ?? 0
     }
 
-    @objc private func themeSwitchChanged(_ sender: UISwitch) {
-        guard sender.isOn != Theme.shared.isDark else { return }
-        Theme.shared.toggle()
+    @objc private func themeStyleChanged(_ sender: ChoiceMenu) {
+        let themes = AppTheme.allCases
+        guard themes.indices.contains(sender.selectedSegmentIndex) else { return }
+        Theme.shared.current = themes[sender.selectedSegmentIndex]
     }
 
     @objc private func homeWeatherSwitchChanged(_ sender: UISwitch) {

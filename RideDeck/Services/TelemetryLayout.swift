@@ -200,6 +200,9 @@ final class TelemetryLayoutStore {
 enum TelemetryPanelRenderer {
     private static let muted = UIColor.white.withAlphaComponent(0.72)
     private static let panelTitle = UIColor(red: 0.56, green: 0.70, blue: 0.75, alpha: 1)
+    // #FF646C in both the native and browser dial. The dark edge keeps it legible over map tiles.
+    private static let gravityNumberColor = UIColor(red: 1, green: 100.0 / 255, blue: 108.0 / 255, alpha: 1)
+    private static let gravityNumberOutline = UIColor.black.withAlphaComponent(0.85)
 
     static func accent(for panel: TelemetryPanel, readout: TelemetryReadout) -> TelemetryAccent {
         switch panel {
@@ -413,8 +416,7 @@ enum TelemetryPanelRenderer {
     private static func drawGravity(in rect: CGRect, dial: GravityDialReading, fillOpacity: CGFloat, context: CGContext) {
         let u = min(rect.width, rect.height) / GravityDialReading.logicalSize
         let center = CGPoint(x: rect.midX, y: rect.midY)
-        let digits = TelemetryAccent.normal.color
-        let color = dial.isWarning ? TelemetryAccent.danger.color : digits
+        let color = dial.isWarning ? TelemetryAccent.danger.color : TelemetryAccent.normal.color
         let ghost = dial.isWarning ? color : UIColor(red: 160/255, green: 210/255, blue: 225/255, alpha: 1)
         let r = GravityDialReading.rim * u
         func ring(_ radius: CGFloat) -> CGRect {
@@ -446,14 +448,11 @@ enum TelemetryPanelRenderer {
         let tick = 6 * u
         context.setStrokeColor(color.withAlphaComponent(dial.isWarning ? 0.46 : 0.16).cgColor)
         cross(r + tick)
-        let shadow = NSShadow()
-        shadow.shadowColor = digits.withAlphaComponent(0.40)
-        shadow.shadowBlurRadius = 8 * u
         let gap = 3 * u
         let labelEdge = r + tick + gap
         func number(_ text: String?, at point: CGPoint, edge: CGFloat, alignment: NSTextAlignment = .center) {
             guard let text else { return }
-            let font = UIFont.monospacedSystemFont(ofSize: 20 * u, weight: .bold)
+            let font = UIFont.monospacedSystemFont(ofSize: 20 * u, weight: .heavy)
             let measured = (text as NSString).size(withAttributes: [.font: font]).width
             let fitted = measured > edge ? font.withSize(font.pointSize * edge / measured) : font
             let left: CGFloat
@@ -466,7 +465,8 @@ enum TelemetryPanelRenderer {
             paragraph.alignment = alignment
             (text as NSString).draw(in: CGRect(x: left, y: point.y - fitted.lineHeight / 2,
                                                width: edge, height: fitted.lineHeight), withAttributes: [
-                .font: fitted, .foregroundColor: digits, .shadow: shadow, .paragraphStyle: paragraph,
+                .font: fitted, .foregroundColor: gravityNumberColor, .paragraphStyle: paragraph,
+                .strokeColor: gravityNumberOutline, .strokeWidth: -7,
             ])
         }
         number(dial.top, at: CGPoint(x: center.x, y: center.y - labelEdge - 10 * u), edge: 95 * u)

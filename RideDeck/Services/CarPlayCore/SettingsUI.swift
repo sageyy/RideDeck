@@ -88,11 +88,12 @@ final class StatusLabel: UILabel {
 enum SettingsIcon {
     private static var cache: [String: UIImage] = [:]
     static func image(_ symbol: String, _ color: UIColor) -> UIImage {
-        let key = "\(symbol)|\(color.description)"
+        let fill = color.resolvedColor(with: Theme.shared.appearanceTraits)
+        let key = "\(symbol)|\(fill.description)"
         if let cached = cache[key] { return cached }
         let size = CGSize(width: GlassDesign.settingsIcon, height: GlassDesign.settingsIcon)
         let image = UIGraphicsImageRenderer(size: size).image { _ in
-            color.setFill()
+            fill.setFill()
             UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: GlassDesign.badgeRadius).fill()
             let configuration = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
             let source = symbol == "bluetooth" ? BluetoothGlyph.image : UIImage(systemName: symbol, withConfiguration: configuration)
