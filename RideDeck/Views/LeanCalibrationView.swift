@@ -26,6 +26,7 @@ final class LeanCalibrationView: UIView {
     private let phone = UIImageView(image: UIImage(systemName: "iphone"))
     private let arrow = UIImageView(image: UIImage(systemName: "arrow.left"))
     private var renderedStatus: LeanCalibrationStatus?
+    private var statusAnimationsEnabled = true
 
     private let stepRow = UIStackView()
     private var stepChips: [UIView] = []
@@ -324,8 +325,15 @@ final class LeanCalibrationView: UIView {
         }
     }
 
+    func setStatusAnimationsEnabled(_ enabled: Bool) {
+        guard statusAnimationsEnabled != enabled else { return }
+        statusAnimationsEnabled = enabled
+        if enabled, let phase = renderedStatus?.phase { updateAnimation(for: phase) }
+        else { stopAnimations() }
+    }
+
     private func updateAnimation(for phase: LeanCalibrationPhase) {
-        guard window != nil else { stopAnimations(); return }
+        guard statusAnimationsEnabled, window != nil else { stopAnimations(); return }
         switch phase {
         case .upright, .left:
             let direction: CGFloat = phase == .left ? -1 : 0

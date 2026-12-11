@@ -93,6 +93,67 @@ struct RidePreferencesSmoke {
         precondition(RideLeanRecordingPolicy.includes(magnitude: 20, threshold: 20))
         precondition(!RideLeanPeaks.isMoving(speed: 10, accuracy: -1, age: 0))
 
+        func xAxis(_ magnitude: Double) -> LeanVector { LeanVector(x: magnitude, y: 0, z: 0) }
+
+        // Signed-axis filtering should ignore reciprocating motor vibration even
+        // when every few samples exceed the old instantaneous motion limits.
+        var idling = LeanCalibrationCapture()
+        var idlingReference: LeanReference?
+        for frame in 0...225 {
+            let time = Double(frame) / 30
+            let vibration = 2 * Double.pi * 10.5 * time
+            let left = min(1, max(0, (time - 2.7) / 0.8))
+            let gestureSpin = (0 < left && left < 1) ? 0.26 : 0
+            let spin = LeanVector(x: 1.35 * sin(vibration), y: 0.95 * cos(vibration) + gestureSpin, z: 0.4 * sin(vibration))
+            let acceleration = LeanVector(x: 0.53 * cos(vibration), y: -0.35 * sin(vibration), z: 0.22 * cos(vibration))
+            let angle = -12 * left + 3.1 * sin(vibration)
+            let update = idling.sample(gravity(angle), spin: spin, acceleration: acceleration, at: time)
+            if frame == 77 { precondition(idling.phase == .left, "Idling must not block the upright countdown") }
+            if time < 4.75 { precondition(update?.reference == nil, "Do not finish before a stable left hold") }
+            if let reference = update?.reference { idlingReference = reference }
+        }
+        let steadyIdleReference = try require(idlingReference)
+        let idleZero = try require(steadyIdleReference.signedAngle(to: upright))
+        let idleRight = try require(steadyIdleReference.signedAngle(to: gravity(20)))
+        precondition(abs(idleZero) < 0.5 && abs(idleRight - 20) < 0.5)
+
+        // A real sustained shove/turn must still reset the hold, even on top
+        // of vibration and even if CoreMotion's gravity vector hasn't changed yet.
+        for (meanSpin, meanAcceleration) in [(0.53, 0.0), (0.0, 0.42)] {
+            var moving = LeanCalibrationCapture()
+            var resetWhileMoving = false
+            for frame in 0...180 {
+                let movingNow = (33...66).contains(frame)
+                let alternating = frame.isMultiple(of: 2) ? 1.0 : -1.0
+                let spin = LeanVector(x: 0.9 * alternating, y: movingNow ? meanSpin : 0, z: 0)
+                let acceleration = LeanVector(x: 0.35 * alternating, y: movingNow ? meanAcceleration : 0, z: 0)
+                let update = moving.sample(upright, spin: spin, acceleration: acceleration, at: Double(frame) / 30)
+                if movingNow, update?.status.phase == .shaking { resetWhileMoving = true }
+                if frame < 126 { precondition(moving.phase != .left, "Movement invalidates the entire upright hold") }
+            }
+            precondition(resetWhileMoving && moving.phase == .left, "Resume only after the bike stabilizes")
+        }
+
+        var rocking = LeanCalibrationCapture()
+        for frame in 0...150 {
+            let time = Double(frame) / 30
+            let angle = 7 * sin(2 * Double.pi * 1.2 * time)
+            _ = rocking.sample(gravity(angle), spin: .zero, acceleration: .zero, at: time)
+            precondition(rocking.phase != .left, "The gravity drift check still rejects body rocking")
+        }
+
+        for isOpen in [false, true] {
+            for phoneActive in [false, true] {
+                for projected in [false, true] {
+                    let destination = LeanCalibrationPresentation(isOpen: isOpen, phoneActive: phoneActive,
+                                                                  projectionAvailable: projected)
+                    let expected: LeanCalibrationPresentation = !isOpen ? .unavailable
+                        : phoneActive ? .phone : projected ? .projection : .unavailable
+                    precondition(destination == expected, "Only an open calibration and readable display can auto-start")
+                }
+            }
+        }
+
         let arbitraryMounts = [(0.0, 0.0, 0.0), (Double.pi, 0.0, 0.0), (-Double.pi / 2, 0.4, 1.0),
                                (Double.pi / 2, 0.3, -0.7), (1.16, 1.37, 2.72), (0, Double.pi / 2, 0),
                                (0, 0, Double.pi)]  // includes a flat and a rider-backwards screen
@@ -103,16 +164,16 @@ struct RidePreferencesSmoke {
                                   z: -v.x * sin(yaw) + v.z * cos(yaw))
             }
             var capture = LeanCalibrationCapture()
-            precondition(capture.sample(mounted(0), spin: 0, acceleration: 0, at: 0)?.status == LeanCalibrationCapture.initialStatus)
+            precondition(capture.sample(mounted(0), spin: .zero, acceleration: .zero, at: 0)?.status == LeanCalibrationCapture.initialStatus)
             for i in 1...36 {
                 let noise = i.isMultiple(of: 2) ? 0.3 : -0.3
-                let sample = capture.sample(mounted(noise), spin: 0.04, acceleration: 0.02, at: Double(i) / 30)
+                let sample = capture.sample(mounted(noise), spin: xAxis(0.04), acceleration: xAxis(0.02), at: Double(i) / 30)
                 precondition(sample?.status.phase == .upright && sample?.reference == nil)
             }
-            let shake = capture.sample(mounted(0), spin: 0.5, acceleration: 0.3, at: 37.0 / 30)
+            let shake = capture.sample(mounted(0), spin: xAxis(3.2), acceleration: .zero, at: 37.0 / 30)
             precondition(shake?.status.phase == .shaking && shake?.status.progress == 0)
             for i in 38...116 {
-                let result = capture.sample(mounted(0), spin: 0, acceleration: 0, at: Double(i) / 30)
+                let result = capture.sample(mounted(0), spin: .zero, acceleration: .zero, at: Double(i) / 30)
                 if i < 110 { precondition(result?.status.phase != .left, "Shaking must reset the complete countdown") }
             }
             precondition(capture.phase == .left)
@@ -120,14 +181,14 @@ struct RidePreferencesSmoke {
                 let tooFar = i > 150
                 let still = i > 135
                 let invalidAngle = tooFar ? -38.0 : still ? -2.0 : -12.0
-                let invalid = capture.sample(mounted(invalidAngle), spin: still ? 0 : 0.6, acceleration: 0, at: Double(i) / 30)
-                precondition(invalid?.status.progress == 0 && invalid?.reference == nil,
-                             "Shaking, too little lean, or unsafe lean cannot satisfy a hold")
+                let invalid = capture.sample(mounted(invalidAngle), spin: still ? .zero : xAxis(0.6), acceleration: .zero, at: Double(i) / 30)
+                precondition(invalid?.reference == nil, "Motion or an out-of-range angle cannot complete the hold")
+                if still { precondition(invalid?.status.progress == 0) }
             }
             var finished: LeanReference?
             for i in 167...232 {
                 let noisyAngle = -12 + (i.isMultiple(of: 2) ? 0.3 : -0.3)
-                let update = capture.sample(mounted(noisyAngle), spin: 0.04, acceleration: 0.02, at: Double(i) / 30)
+                let update = capture.sample(mounted(noisyAngle), spin: xAxis(0.04), acceleration: xAxis(0.02), at: Double(i) / 30)
                 if i < 209 { precondition(update?.reference == nil, "Left capture still requires a full stable hold") }
                 if let reference = update?.reference {
                     precondition(update?.status.phase == .finished && update?.status.progress == 1)
@@ -142,7 +203,7 @@ struct RidePreferencesSmoke {
             let pitchedReading = try require(leftOnly.signedAngle(to: tiltedAndPitched))
             precondition(abs(leftReading + 20) < 0.3 && abs(rightReading - 26) < 0.3 && abs(zeroReading) < 0.3)
             precondition(abs(pitchedReading - rightReading) < 0.01, "Relative roll ignores pitch for every mounting pose")
-            precondition(capture.sample(mounted(40), spin: 0, acceleration: 0, at: 9) == nil,
+            precondition(capture.sample(mounted(40), spin: .zero, acceleration: .zero, at: 9) == nil,
                          "A completed attempt never trains again during the ride")
             var peaks = RideLeanPeaks()
             [leftReading, rightReading].forEach { peaks.observe(RideLeanReading(magnitude: abs($0), signed: $0), moving: true) }
@@ -150,21 +211,21 @@ struct RidePreferencesSmoke {
         }
 
         var interrupted = LeanCalibrationCapture()
-        for i in 0...32 { _ = interrupted.sample(upright, spin: 0, acceleration: 0, at: Double(i) / 30) }
-        let dropout = interrupted.sample(upright, spin: 0, acceleration: 0, at: 1.5)
+        for i in 0...32 { _ = interrupted.sample(upright, spin: .zero, acceleration: .zero, at: Double(i) / 30) }
+        let dropout = interrupted.sample(upright, spin: .zero, acceleration: .zero, at: 1.5)
         precondition(dropout?.status.phase == .shaking && dropout?.status.progress == 0)
         var timedOut = LeanCalibrationCapture()
         var failedAt: Double?
         for i in 0...750 {
             let time = Double(i) / 30
-            let update = timedOut.sample(upright, spin: 0, acceleration: 0, at: time)
+            let update = timedOut.sample(upright, spin: .zero, acceleration: .zero, at: time)
             precondition(update?.reference == nil)
             if update?.status.phase == .failed { failedAt = time }
         }
         let timeout = LeanCalibrationCapture.uprightHold + LeanCalibrationCapture.leftAttemptDuration * Double(LeanCalibrationCapture.maxLeftAttempts)
         let failureTime = try require(failedAt)
         precondition(abs(failureTime - timeout) < 0.2, "Only fail after giving all left attempts time")
-        precondition(timedOut.sample(left, spin: 0, acceleration: 0, at: 26) == nil)
+        precondition(timedOut.sample(left, spin: .zero, acceleration: .zero, at: 26) == nil)
 
         var pose = StableLeanPose(duration: 2)
         for i in 0..<40 {

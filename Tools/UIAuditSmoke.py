@@ -159,11 +159,14 @@ class UIAuditSmoke(unittest.TestCase):
         hud = read("RideDeck/ViewControllers/RideHUDViewController.swift")
         self.assertIn("overlay.window != nil", hud)
         self.assertIn("remember: fromSmart ? nil : preset", hud)
-        self.assertIn("UIApplication.willResignActiveNotification:\n            abandonSmartCalibration(returnToMounts: true)", hud)
+        resign = hud.split("case UIApplication.willResignActiveNotification:", 1)[1].split("case UIApplication.didEnterBackgroundNotification:", 1)[0]
+        self.assertIn("setStatusAnimationsEnabled(false)", resign)
+        self.assertIn("if smartCalibrationID != nil, !CarPlayService.shared.canGuideLeanCalibration {\n"
+                      "                abandonSmartCalibration(returnToMounts: true)", resign)
         disappear = hud.split("override func viewWillDisappear", 1)[1].split("deinit", 1)[0]
         self.assertIn("abandonSmartCalibration(returnToMounts: true)", disappear)
         self.assertIn("pendingLeanReference = nil", hud)
-        self.assertIn("using: .smart(reference)", hud)
+        self.assertIn("using: .smart(pendingLeanReference.reference)", hud)
         self.assertIn("smartCalibrationID == id", hud)
         self.assertNotIn("save(nil,", hud)
 
@@ -191,6 +194,29 @@ class UIAuditSmoke(unittest.TestCase):
         self.assertIn("cachedCard", instrument)
         self.assertNotIn("Timer", instrument)
         self.assertNotIn("CVPixelBufferCreate", instrument)
+
+    def test_locked_calibration_requires_a_readable_projection(self):
+        hud = read("RideDeck/ViewControllers/RideHUDViewController.swift")
+        self.assertIn("case .smart: guard presentation != .unavailable, smartCalibrationID != nil", hud)
+        self.assertIn("if self.calibrationPresentation(for: overlay) == .phone { overlay.render(update.status) }", hud)
+        self.assertIn("case .leanCalibrationDisplayChanged:\n            reconcileBackgroundCalibration()", hud)
+        background = hud.split("private func reconcileBackgroundCalibration()", 1)[1].split("private func resumePhoneCalibration()", 1)[0]
+        self.assertIn("!inForeground, smartCalibrationID != nil", background)
+        self.assertIn("CarPlayService.shared.canGuideLeanCalibration", background)
+        self.assertIn("abandonSmartCalibration(returnToMounts: true)", background)
+        resume = hud.split("private func resumePhoneCalibration()", 1)[1].split("private func startSmartCalibration", 1)[0]
+        self.assertIn("TelemetryService.shared.calibrationStatus", resume)
+        self.assertIn("startPendingCalibratedRide()", resume)
+
+        service = read("RideDeck/Services/CarPlayService.swift")
+        self.assertIn("isRunning && isConnected && receiver != nil && calibrationDisplayConnected && canRun", service)
+        self.assertIn("setCalibrationDisplayConnected(false)", service)
+        self.assertIn("transport != .kove800XEY", service)
+        self.assertNotIn("beginBackgroundTask", service)
+        browser = read("RideDeck/Services/CarPlayCore/VideoOutputServer.swift")
+        visibility = browser.split('case "readoutVisibility":', 1)[1].split('case "audio":', 1)[0]
+        self.assertIn("updateRemoteCalibrationViewer()", visibility)
+        self.assertIn('!peer.hasPrefix("127.") && !localViewerAddresses.contains(peer)', browser)
 
     def test_key_controls_use_shared_style(self):
         expected = {

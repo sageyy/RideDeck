@@ -6,6 +6,7 @@ import UIKit
 extension Notification.Name {
     static let rideDeckCarUIRequested = Notification.Name("RideDeckCarUIRequested")
     static let carPlayDidFail = Notification.Name("RideDeckCarPlayDidFail")
+    static let leanCalibrationDisplayChanged = Notification.Name("RideDeckLeanCalibrationDisplayChanged")
 }
 
 /// Session intent (including waiting/retrying) is separate from a listener and from Wi-Fi/BLE.
@@ -47,6 +48,7 @@ final class CarPlayService {
     private var adaptationCount = 0
     private var skippedLocalVideo = false
     private var browserLightMode = false
+    private var calibrationDisplayConnected = false
     private(set) var isRunning = false
     private(set) var isConnected = false
     private(set) var statusMessage = "未连接"
@@ -117,12 +119,28 @@ final class CarPlayService {
         }
     }
 
+    /// Lock-screen calibration needs a display that can actually show the card,
+    /// and uses the existing background projection policy (no new keep-alive).
+    var canGuideLeanCalibration: Bool {
+        isRunning && isConnected && receiver != nil && calibrationDisplayConnected && canRun
+    }
+
+    private var instrumentShowsCalibration: Bool {
+        mode.instrument && (mode != .motorcycle || outputSettings.projectionModel?.motorcycle?.transport != .kove800XEY)
+    }
+
+    private func setCalibrationDisplayConnected(_ connected: Bool) {
+        guard calibrationDisplayConnected != connected else { return }
+        calibrationDisplayConnected = connected
+        NotificationCenter.default.post(name: .leanCalibrationDisplayChanged, object: nil)
+    }
+
     private func refreshLeanCalibrationProjection() {
         guard let receiver else { return }
         let status = TelemetryService.shared.calibrationStatus
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
         receiver.setLeanCalibrationStatus(status, reduceMotion: reduceMotion)
-        if mode.instrument {
+        if instrumentShowsCalibration {
             LeanCalibrationInstrumentOverlay.shared.update(status, reduceMotion: reduceMotion)
         }
     }
@@ -400,17 +418,24 @@ final class CarPlayService {
     }
 
     private func bind(_ receiver: NativeReceiver, token: UUID) {
+        if mode == .browser {
+            receiver.onRemoteCalibrationViewer = { [weak self] available in
+                guard let self, self.attempt == token else { return }
+                self.setCalibrationDisplayConnected(available)
+            }
+        }
         receiver.onLog = { [weak self] message in
             guard let self, self.attempt == token else { return }
             self.lastReceiverLog = message
             DiagnosticLogStore.shared.append(message)
         }
-        if connectionMode == 0 && mode.instrument {
+        if mode.instrument {
             receiver.onInstrumentLink = { [weak self] connected in
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.attempt == token,
                           self.outputSettings.vehicleID == self.settings.vehicleOutput.vehicleID else { return }
-                    self.wifi.setInstrumentNetwork(connected ? self.liveNetwork : nil)
+                    if self.instrumentShowsCalibration { self.setCalibrationDisplayConnected(connected) }
+                    if self.connectionMode == 0 { self.wifi.setInstrumentNetwork(connected ? self.liveNetwork : nil) }
                 }
             }
         }
@@ -525,6 +550,7 @@ final class CarPlayService {
         readoutOverlay?.select(.off); readoutOverlay = nil
         LeanCalibrationInstrumentOverlay.shared.update(nil, reduceMotion: false)
         receiver?.stop(); receiver = nil
+        setCalibrationDisplayConnected(false)
         airPlayItem = nil; airPlayRoute = nil; airPlayPlayer?.pause(); airPlayPlayer = nil
         pictureInPicture?.stop(); surface?.reset()
         liveNetwork = nil; candidate = nil; networkLostAt = nil

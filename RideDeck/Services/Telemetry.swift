@@ -73,7 +73,7 @@ final class TelemetryService {
                 let g = self.rideG.sample(acceleration: acceleration, gravity: gravity, rotationRate: spin, at: time)
                 let spinMagnitude = spin.length
                 let accelerationMagnitude = acceleration.length
-                self.handleCalibration(gravity, spin: spinMagnitude, acceleration: accelerationMagnitude, at: time)
+                self.handleCalibration(gravity, spin: spin, acceleration: acceleration, at: time)
                 guard time.isFinite, (0.5...1.5).contains(gravity.length) else {
                     DispatchQueue.main.async { self.onMotionUpdate?(time, nil, nil) }
                     return
@@ -199,7 +199,7 @@ final class TelemetryService {
         return (horizontal.dot(right.normalized()), horizontal.dot(forward))
     }
 
-    private func handleCalibration(_ gravity: LeanVector, spin: Double, acceleration: Double, at time: TimeInterval) {
+    private func handleCalibration(_ gravity: LeanVector, spin: LeanVector, acceleration: LeanVector, at time: TimeInterval) {
         guard let id = capture?.id,
               let update = capture?.engine.sample(gravity, spin: spin, acceleration: acceleration, at: time),
               update.status != capture?.lastStatus else { return }

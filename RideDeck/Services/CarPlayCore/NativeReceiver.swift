@@ -88,6 +88,8 @@ final class NativeReceiver {
     var onCarLinkState: ((String) -> Void)?
     /// Main thread: the primary browser's screen changed.
     var onBrowserDisplay: ((BrowserDisplay?, UUID?) -> Void)?
+    /// Main thread: a visible browser on a separate device can display calibration.
+    var onRemoteCalibrationViewer: ((Bool) -> Void)?
     /// Main thread: a browser keeps hitching.
     var onBrowserStruggling: ((String, String) -> Void)?
     /// Main thread: the CarPlay car button was tapped (requestUI).
@@ -146,6 +148,9 @@ final class NativeReceiver {
             self.videoOutput.onControl = { [weak self] in self?.press($0) }
             self.videoOutput.onDisplay = { [weak self] display, viewerID in
                 DispatchQueue.main.async { self?.onBrowserDisplay?(display, viewerID) }
+            }
+            self.videoOutput.onRemoteCalibrationViewer = { [weak self] available in
+                DispatchQueue.main.async { self?.onRemoteCalibrationViewer?(available) }
             }
             self.videoOutput.onStruggling = { [weak self] peer, reason in DispatchQueue.main.async { self?.onBrowserStruggling?(peer, reason) } }
             let instrumentLink = self.onInstrumentLink ?? { _ in }

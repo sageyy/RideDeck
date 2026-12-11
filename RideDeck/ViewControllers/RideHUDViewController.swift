@@ -72,7 +72,8 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private var placedMapCamera = false
     private var calibrationView: LeanCalibrationView?
     private var smartCalibrationID: UUID?
-    private var pendingLeanReference: LeanReference?
+    private var calibrationPhoneActive = false
+    private var pendingLeanReference: (reference: LeanReference, vehicleID: UUID)?
     private var calibrationCompletion: DispatchWorkItem?
 
     override var prefersStatusBarHidden: Bool { true }
@@ -139,8 +140,15 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         isHUDVisible = true
+        calibrationPhoneActive = UIApplication.shared.applicationState == .active
+        calibrationView?.setStatusAnimationsEnabled(calibrationPhoneActive)
         updateStatusMotion()
         inForeground = UIApplication.shared.applicationState != .background
+        if inForeground {
+            refreshState()
+            refreshLayerButton()
+            refreshCarPlayLayer()
+        }
         updateMapPresentation()
         refresh(with: RideRecorder.shared.snapshot)
     }
@@ -148,6 +156,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isHUDVisible = false
+        calibrationPhoneActive = false
         abandonSmartCalibration(returnToMounts: true)
         updateMapPresentation()
     }
@@ -185,7 +194,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             self.finishCalibration(overlay, vehicleID: vehicleID, using: .preset(preset), remember: preset)
         }
         overlay.onSmartCalibration = { [weak self, weak overlay] in
-            guard let self, let overlay, self.canCalibrate(overlay),
+            guard let self, let overlay, self.calibrationPresentation(for: overlay) == .phone,
                   !RideRecorder.shared.snapshot.isRecording, self.smartCalibrationID == nil else { return }
             self.startSmartCalibration(overlay, vehicleID: vehicleID)
         }
@@ -193,29 +202,57 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         overlay.showMounts(selected: LeanMountPreferences().mount(for: vehicleID))
     }
 
-    private func canCalibrate(_ overlay: LeanCalibrationView) -> Bool {
-        calibrationView === overlay && isHUDVisible && overlay.window != nil &&
-            UIApplication.shared.applicationState == .active
+    private func calibrationPresentation(for overlay: LeanCalibrationView) -> LeanCalibrationPresentation {
+        let open = calibrationView === overlay && isHUDVisible
+        let phoneActive = calibrationPhoneActive && overlay.window != nil && UIApplication.shared.applicationState == .active
+        return LeanCalibrationPresentation(isOpen: open, phoneActive: phoneActive,
+                                           projectionAvailable: open && !phoneActive && CarPlayService.shared.canGuideLeanCalibration)
+    }
+
+    private func reconcileBackgroundCalibration() {
+        guard !inForeground, smartCalibrationID != nil else { return }
+        if CarPlayService.shared.canGuideLeanCalibration {
+            startPendingCalibratedRide()
+        } else {
+            abandonSmartCalibration(returnToMounts: true)
+        }
+    }
+
+    private func resumePhoneCalibration() {
+        guard let overlay = calibrationView else { return }
+        if smartCalibrationID != nil, let status = TelemetryService.shared.calibrationStatus {
+            overlay.render(status)
+        }
+        overlay.setStatusAnimationsEnabled(true)
+        startPendingCalibratedRide()
     }
 
     private func startSmartCalibration(_ overlay: LeanCalibrationView, vehicleID: UUID) {
         let id = UUID()
         smartCalibrationID = id
         TelemetryService.shared.beginLeanCalibration(id: id) { [weak self, weak overlay] update in
-            guard let self, let overlay, self.smartCalibrationID == id, self.canCalibrate(overlay) else { return }
-            overlay.render(update.status)
+            guard let self, let overlay, self.smartCalibrationID == id,
+                  self.calibrationView === overlay, self.isHUDVisible else { return }
+            // The receiver listens to the same status directly; don't redraw a
+            // hidden phone or drop the completed transform just because it locks.
+            if self.calibrationPresentation(for: overlay) == .phone { overlay.render(update.status) }
             guard let reference = update.reference else { return }
-            self.pendingLeanReference = reference
-            // Keep the completion visible to both screens before starting. Back,
-            // Skip, dismissal and lock-screen transitions can still revoke it.
-            let work = DispatchWorkItem { [weak self, weak overlay] in
-                guard let self, let overlay, self.smartCalibrationID == id, self.canCalibrate(overlay),
-                      let reference = self.pendingLeanReference else { return }
-                self.finishCalibration(overlay, vehicleID: vehicleID, using: .smart(reference))
+            self.pendingLeanReference = (reference, vehicleID)
+            // Leave time for the instrument's straighten-up prompt. Back, Skip,
+            // dismissal or loss of the only display can still revoke auto-start.
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.smartCalibrationID == id else { return }
+                self.calibrationCompletion = nil
+                self.startPendingCalibratedRide()
             }
             self.calibrationCompletion = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)
         }
+    }
+
+    private func startPendingCalibratedRide() {
+        guard calibrationCompletion == nil, let pendingLeanReference, let overlay = calibrationView else { return }
+        finishCalibration(overlay, vehicleID: pendingLeanReference.vehicleID, using: .smart(pendingLeanReference.reference))
     }
 
     private func abandonSmartCalibration(returnToMounts: Bool = false) {
@@ -230,7 +267,11 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
 
     private func finishCalibration(_ overlay: LeanCalibrationView, vehicleID: UUID, using choice: RideLeanChoice,
                                    remember preset: LeanMountPreset? = nil) {
-        guard canCalibrate(overlay) else { return }
+        let presentation = calibrationPresentation(for: overlay)
+        switch choice {
+        case .preset: guard presentation == .phone else { return }
+        case .smart: guard presentation != .unavailable, smartCalibrationID != nil else { return }
+        }
         let vehicle = VehicleStore.shared.selectedVehicle
         let recorder = RideRecorder.shared
         guard vehicle.id == vehicleID else { abandonSmartCalibration(returnToMounts: true); return }
@@ -244,6 +285,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             }
             if let preset { LeanMountPreferences().save(preset, for: vehicleID) }
         }
+        guard presentation == .phone else { overlay.removeFromSuperview(); return }
         loadExistingTrack()
         refresh(with: recorder.snapshot)
         refreshState()
@@ -500,6 +542,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
          .rideLocationChanged,
          .rideMarkerAdded,
          .carPlayStatusChanged,
+         .leanCalibrationDisplayChanged,
          .rideDeckSettingsChanged,
          .rideDeckThemeChanged,
          UIApplication.willResignActiveNotification,
@@ -516,7 +559,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             guard isHUDVisible, inForeground else { return }
             refresh(with: (notification.object as? RideSnapshot) ?? RideRecorder.shared.snapshot)
         case .rideStateChanged:
-            refreshState()
+            if isHUDVisible, calibrationPhoneActive { refreshState() }
         case .rideTrackPointAdded:
             if let point = notification.object as? TrackPoint { append(trackPoint: point) }
         case .rideLocationChanged:
@@ -524,8 +567,13 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         case .rideMarkerAdded:
             showMarkerFeedback(success: notification.object as? Bool == true)
         case .carPlayStatusChanged:
-            refreshLayerButton()
-            refreshCarPlayLayer()
+            reconcileBackgroundCalibration()
+            if isHUDVisible, inForeground {
+                refreshLayerButton()
+                refreshCarPlayLayer()
+            }
+        case .leanCalibrationDisplayChanged:
+            reconcileBackgroundCalibration()
         case .rideDeckSettingsChanged:
             switch notification.object as? String {
             case SettingsStore.liveTrackKey: loadExistingTrack()
@@ -535,14 +583,26 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         case .rideDeckThemeChanged:
             applyTheme()
         case UIApplication.willResignActiveNotification:
-            abandonSmartCalibration(returnToMounts: true)
+            calibrationPhoneActive = false
+            calibrationView?.setStatusAnimationsEnabled(false)
+            if smartCalibrationID != nil, !CarPlayService.shared.canGuideLeanCalibration {
+                abandonSmartCalibration(returnToMounts: true)
+            }
         case UIApplication.didEnterBackgroundNotification:
             inForeground = false
+            reconcileBackgroundCalibration()
             updateMapPresentation()
         case UIApplication.didBecomeActiveNotification:
             inForeground = true
+            calibrationPhoneActive = true
+            if isHUDVisible {
+                resumePhoneCalibration()
+                refreshLayerButton()
+                refreshCarPlayLayer()
+                refreshState()
+                refresh(with: RideRecorder.shared.snapshot)
+            }
             updateMapPresentation()
-            if isHUDVisible { refresh(with: RideRecorder.shared.snapshot) }
         default:
             break
         }

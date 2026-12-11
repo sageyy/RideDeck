@@ -1,6 +1,8 @@
 import Foundation
 
 struct LeanVector: Sendable {
+    static let zero = Self(x: 0, y: 0, z: 0)
+
     let x: Double
     let y: Double
     let z: Double
@@ -230,10 +232,33 @@ struct LeanCalibrationStatus: Equatable, Sendable {
         switch phase {
         case .upright: english ? "Hold upright · \(secondsRemaining)s" : "保持直立 · \(secondsRemaining) 秒"
         case .shaking: english ? "Motion detected · Hold still" : "车辆晃动 · 请保持静止"
-        case .left: english ? "Gently lean left" : "轻微左倾"
-        case .finished: english ? "Calibration complete" : "智能校准完成"
+        case .left: english ? "Lean left · Hold still" : "轻微左倾 · 短暂停稳"
+        case .finished: english ? "Calibrated · Straighten up" : "校准完成 · 请扶正车身"
         case .failed: english ? "Choose a preset on iPhone" : "校准失败 · 请在手机上选预设"
         }
+    }
+}
+
+/// Gate on sustained motion, not the magnitude of individual engine vibration samples.
+/// Two inexpensive low-pass stages keep the signs of each axis until after filtering.
+private struct LeanCalibrationMotionFilter {
+    private var first = LeanVector.zero
+    private var second = LeanVector.zero
+
+    mutating func sample(_ input: LeanVector, weight: Double) -> Double {
+        first = first + (input - first) * weight
+        second = second + (first - second) * weight
+        return second.length
+    }
+}
+
+enum LeanCalibrationPresentation: Equatable {
+    case phone, projection, unavailable
+
+    init(isOpen: Bool, phoneActive: Bool, projectionAvailable: Bool) {
+        if !isOpen { self = .unavailable }
+        else if phoneActive { self = .phone }
+        else { self = projectionAvailable ? .projection : .unavailable }
     }
 }
 
@@ -245,6 +270,7 @@ struct LeanCalibrationCapture {
     static let deadline: TimeInterval = 45
     static let initialStatus = LeanCalibrationStatus(phase: .upright, secondsRemaining: Int(uprightHold))
     private static let gentleLean: ClosedRange<Double> = 6...30
+    private static let rawLeanLimits: ClosedRange<Double> = 3...34
 
     struct Update: Sendable {
         let status: LeanCalibrationStatus
@@ -254,16 +280,18 @@ struct LeanCalibrationCapture {
     private(set) var phase: LeanCalibrationPhase = .upright
     private var upright: LeanVector?
     private var pose = StableLeanPose(duration: LeanCalibrationCapture.uprightHold)
-    private var filtered: LeanVector?
+    private var filteredGravity: LeanVector?
+    private var spinFilter = LeanCalibrationMotionFilter()
+    private var accelerationFilter = LeanCalibrationMotionFilter()
     private var previousAt: TimeInterval?
     private var holdProgress = 0.0
     private var settleUntil: TimeInterval = -.infinity
     private var leftAttemptStartedAt: TimeInterval = 0
     private var leftFailures = 0
 
-    mutating func sample(_ gravity: LeanVector, spin: Double, acceleration: Double, at time: TimeInterval) -> Update? {
+    mutating func sample(_ gravity: LeanVector, spin: LeanVector, acceleration: LeanVector, at time: TimeInterval) -> Update? {
         guard !phase.isTerminal else { return nil }
-        guard time.isFinite else { return interrupt(at: previousAt ?? 0) }
+        guard time.isFinite else { return resetMotion(at: previousAt ?? 0) }
         let interval = previousAt.map { time - $0 }
         previousAt = time
         let isLeft = phase == .left
@@ -278,24 +306,25 @@ struct LeanCalibrationCapture {
             holdProgress = 0
         }
 
-        // Reset on gaps and invalid samples. Evaluate gyro/acceleration and raw
-        // deviations before the low-pass can smooth away a real shake or movement.
-        guard (0.5...1.5).contains(gravity.length), (0...1.5).contains(acceleration),
-              spin.isFinite, spin >= 0,
-              interval.map({ $0 > 0 && $0 <= 0.25 }) ?? true else {
-            filtered = nil
-            return interrupt(at: time)
-        }
+        // Dropouts, invalid values and hard jolts still invalidate the whole hold.
+        guard (0.5...1.5).contains(gravity.length), spin.length <= 3, acceleration.length <= 1.15,
+              interval.map({ $0 > 0 && $0 <= 0.25 }) ?? true else { return resetMotion(at: time) }
         let raw = gravity.normalized()
-        let weight = 1 - exp(-(interval ?? 0) / 0.10)
-        let value = filtered.map { ($0 * (1 - weight) + raw * weight).normalized() } ?? raw
-        filtered = value
-        guard spin <= (isLeft ? 0.25 : 0.18), acceleration < (isLeft ? 0.20 : 0.15),
-              raw.angle(to: value) <= 2.4 else { return interrupt(at: time) }
+        let step = interval ?? 1.0 / 30.0
+        let gravityWeight = 1 - exp(-step / 0.16)
+        let value = filteredGravity.map { ($0 + (raw - $0) * gravityWeight).normalized() } ?? raw
+        filteredGravity = value
+        let motionWeight = 1 - exp(-step / 0.12)
+        let sustainedSpin = spinFilter.sample(spin, weight: motionWeight)
+        let sustainedAcceleration = accelerationFilter.sample(acceleration, weight: motionWeight)
+        guard sustainedSpin <= (isLeft ? 0.25 : 0.18), sustainedAcceleration < (isLeft ? 0.20 : 0.15),
+              raw.angle(to: value) <= 8 else { return interrupt(at: time) }
 
         if isLeft {
+            // The filtered pose must still be in the gentle-lean range; the raw
+            // safety limit leaves room for oscillation around that pose.
             guard let upright, Self.gentleLean.contains(upright.angle(to: value)),
-                  Self.gentleLean.contains(upright.angle(to: raw)) else { return interrupt(at: time) }
+                  Self.rawLeanLimits.contains(upright.angle(to: raw)) else { return interrupt(at: time) }
         } else if time < settleUntil {
             return Update(status: .init(phase: .shaking))
         }
@@ -322,6 +351,13 @@ struct LeanCalibrationCapture {
         phase = .upright
         return Update(status: .init(phase: .upright, progress: reading.progress,
                                    secondsRemaining: max(1, Int(ceil(Self.uprightHold * (1 - reading.progress))))))
+    }
+
+    private mutating func resetMotion(at time: TimeInterval) -> Update {
+        filteredGravity = nil
+        spinFilter = LeanCalibrationMotionFilter()
+        accelerationFilter = LeanCalibrationMotionFilter()
+        return interrupt(at: time)
     }
 
     private mutating func interrupt(at time: TimeInterval) -> Update {

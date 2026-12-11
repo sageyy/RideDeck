@@ -110,6 +110,9 @@ final class VideoOutputServer {
     var onKeyframeRequest: ((String) -> Void)?
     /// The primary page's screen changed or the primary page disconnected.
     var onDisplay: ((BrowserDisplay?, UUID?) -> Void)?
+    var onRemoteCalibrationViewer: ((Bool) -> Void)?
+    private var localViewerAddresses: Set<String> = []
+    private var hasRemoteCalibrationViewer = false
     /// A page keeps hitching (skips, stalls) despite its performance mode. Called on the server queue.
     var onStruggling: ((String, String) -> Void)?
     private var performance: BrowserPerformance = .auto
@@ -212,6 +215,10 @@ final class VideoOutputServer {
         stopOnQueue()
         self.browserAudio = browserAudio
         self.readoutOverlay = readoutOverlay
+        if airPlayStreamID == nil {
+            localViewerAddresses = Set(ReceiverConfiguration.localIPv4Addresses())
+            if let airPlayAddress { localViewerAddresses.insert(airPlayAddress) }
+        }
         if let airPlayStreamID, let airPlayAddress {
             hls = CarPlayHLS(id: airPlayStreamID, origin: "http://\(airPlayAddress):\(port)")
             // A static CarPlay screen may stop emitting frames. Requests must not depend
@@ -472,6 +479,7 @@ final class VideoOutputServer {
             updateLargeReadoutTimer()
             sendReadout(to: client)
             if client.readoutVisible, leanCalibrationStatus != nil { sendLeanCalibration(to: client) }
+            updateRemoteCalibrationViewer()
             replayGOP(to: client)
         case "readoutVisibility":
             guard client.browserReady, let visible = object["visible"] as? Bool else { return }
@@ -481,6 +489,7 @@ final class VideoOutputServer {
                 sendReadout(to: client)
                 sendLeanCalibration(to: client)
             }
+            updateRemoteCalibrationViewer()
         case "audio":
             client.wantsAudio = client.usesAudioClock && object["enabled"] as? Bool == true
         case "keyframe":
@@ -804,6 +813,7 @@ final class VideoOutputServer {
         if client.mode == .webSocket {
             updatePrimaryDisplay()
             updateLargeReadoutTimer()
+            updateRemoteCalibrationViewer()
         }
         if client.touching { onTouches?(client.id.uuidString, []); client.touching = false }
         if let reason { report(reason) }
@@ -836,6 +846,8 @@ final class VideoOutputServer {
             client.connection.cancel()
         }
         clients.removeAll()
+        localViewerAddresses.removeAll()
+        updateRemoteCalibrationViewer()
         primaryBrowser = nil; returningViewer = nil; nextBrowserOrder = 0
         parameters = VideoParameterSets(codec: .h264); format = nil; decoderRecord = nil; gop.removeAll(); gopBytes = 0
     }
@@ -881,6 +893,19 @@ final class VideoOutputServer {
             message["reduceMotion"] = reduceCalibrationMotion
         }
         sendJSON(message, to: client)
+    }
+
+    /// Check only on view/link events, not frames. A same-phone browser cannot
+    /// provide prompts after the phone locks. Our configured projection uses IPv4.
+    private func updateRemoteCalibrationViewer() {
+        let available = clients.values.contains { client in
+            guard client.mode == .webSocket, client.browserReady, client.readoutVisible else { return false }
+            let peer = client.peer.lowercased().replacingOccurrences(of: "::ffff:", with: "", options: .anchored)
+            return IPv4Address(peer) != nil && !peer.hasPrefix("127.") && !localViewerAddresses.contains(peer)
+        }
+        guard available != hasRemoteCalibrationViewer else { return }
+        hasRemoteCalibrationViewer = available
+        onRemoteCalibrationViewer?(available)
     }
 
     private var visibleReadoutViewers: [Client] {
