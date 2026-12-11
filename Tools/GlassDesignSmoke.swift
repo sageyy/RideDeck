@@ -57,12 +57,14 @@ struct GlassDesignSmoke {
             let p = GlassDesign.palette(dark: dark)
             precondition(contrast(p.lean, p.selection) >= 4.5)
             let solidSelection = dock.selectionFill(dark: dark, solid: true)
-            precondition(solidSelection.rgb == p.selection && solidSelection.alpha == 1)
+            let selectedText: UInt32 = dark ? 0xFFFFFF : 0x000000
+            precondition(isNeutral(solidSelection.rgb) && solidSelection.alpha == 1)
+            precondition(contrast(selectedText, solidSelection.rgb) >= 4.5)
             let translucentSelection = dock.selectionFill(dark: dark, solid: false)
-            precondition(translucentSelection.alpha >= 0.15 && translucentSelection.alpha <= 0.40)
+            precondition(isNeutral(translucentSelection.rgb) && (0.05...0.15).contains(translucentSelection.alpha))
             for background in [p.surface, p.canvas, p.insetSurface] {
                 let mixed = composite(translucentSelection.rgb, over: background, alpha: translucentSelection.alpha)
-                precondition(contrast(p.lean, mixed) >= 4.5)
+                precondition(contrast(selectedText, mixed) >= 4.5)
             }
             precondition(contrast(p.speed, p.positive) >= 4.5)
             precondition(contrast(p.destructive, p.insetSurface) >= 4.5)
@@ -74,6 +76,8 @@ struct GlassDesignSmoke {
             }
         }
         precondition(contrast(0xFFFFFF, GlassDesign.action) >= 4.5)
+        // The lightest point behind the ride glyph can see the tail of the top highlight.
+        precondition(contrast(0xFFFFFF, composite(0xFFFFFF, over: GlassDesign.action, alpha: 0.05)) >= 4.5)
         print("RideDeck UI material, palette contrast, adaptive grid, dock highlight and bottom-safe-area regression passed")
     }
 
@@ -100,25 +104,50 @@ struct GlassDesignSmoke {
         let dock = GlassDesign.FloatingDock.self
         let padding = GlassDesign.tight
         let totalPadding: CGFloat = 2 * padding
-        let widthRange: ClosedRange<CGFloat> = 0.85...0.90
+        precondition((0.35...0.45).contains(dock.springResponse))
+        precondition((0.75...0.85).contains(dock.springDamping))
+        precondition(dock.stretchRise > 0 && dock.stretchRelease > dock.stretchRise)
+        precondition(dock.stretchRise + dock.stretchRelease < dock.springResponse)
         for size in sizes {
+            let bounds = CGRect(origin: .zero, size: size)
             let slotWidth: CGFloat = (size.width - totalPadding) / 5
             let slotHeight: CGFloat = size.height - totalPadding
+            precondition(slotWidth >= GlassDesign.minimumTarget && slotHeight >= GlassDesign.minimumTarget)
             for index in [0, 1, 3, 4] {
                 let x: CGFloat = padding + CGFloat(index) * slotWidth
                 let slot = CGRect(x: x, y: padding, width: slotWidth, height: slotHeight)
-                let highlight = dock.selectionFrame(in: slot)
-                let widthRatio: CGFloat = highlight.width / slotWidth
-                let heightRatio: CGFloat = highlight.height / slotHeight
+                let highlight = dock.selectionFrame(in: slot, dockBounds: bounds)
                 precondition(slot.contains(highlight))
-                precondition(widthRange.contains(widthRatio))
-                precondition(abs(heightRatio - 0.75) < 0.001)
+                precondition(abs(highlight.width - (slotWidth - 4)) < 0.001)
                 precondition(abs(highlight.midX - slot.midX) < 0.001)
                 precondition(abs(highlight.midY - slot.midY) < 0.001)
-                let expectedRadius: CGFloat = min(highlight.width, highlight.height) / 2
-                precondition(dock.cornerRadius(for: highlight.size) == expectedRadius)
+                if index == 0 { precondition(abs(highlight.minX - 6) < 0.001) }
+                if index == 4 { precondition(abs(bounds.maxX - highlight.maxX - 6) < 0.001) }
+                if size.height == 110 && (index == 0 || index == 4) {
+                    // A narrow, very tall pill can shorten at the curved ends, but not become an icon chip.
+                    precondition(highlight.height >= slotHeight * 0.80)
+                } else {
+                    precondition(abs(highlight.minY - slot.minY - 1) < 0.001)
+                    precondition(highlight.height >= slotHeight * 0.96)
+                }
+
+                // Check rounded shape containment, not just its bounding box.
+                let radius = dock.cornerRadius(for: highlight.size)
+                let shelfRadius = dock.cornerRadius(for: size)
+                let halfRun = highlight.width / 2 - radius
+                let endX = max(0, shelfRadius - (highlight.midX - halfRun),
+                               highlight.midX + halfRun - (bounds.maxX - shelfRadius))
+                let endY = highlight.height / 2 - radius
+                precondition(hypot(endX, endY) + radius <= shelfRadius + 0.001)
+                let stretch = dock.stretchWidth(for: highlight.width)
+                precondition(stretch > 0 && stretch <= 6 && stretch <= highlight.width * 0.08)
             }
         }
+    }
+
+    private static func isNeutral(_ rgb: UInt32) -> Bool {
+        let channel = rgb & 255
+        return rgb == channel * 0x010101
     }
 
     private static func composite(_ foreground: UInt32, over background: UInt32, alpha: CGFloat) -> UInt32 {

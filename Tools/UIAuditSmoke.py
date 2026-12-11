@@ -13,18 +13,22 @@ def read(path):
 class UIAuditSmoke(unittest.TestCase):
     def test_material_api_is_local_and_guarded(self):
         allowed = {
-            "RideDeck/Theme/GlassCard.swift": r"else if #available\(iOS 26(?:\.0)?, \*\) \{\s*card\.glassEffect\(",
-            "RideDeck/Theme/GlassSurface.swift": r"if #available\(iOS 26(?:\.0)?, \*\) \{\s*let glass = UIGlassEffect\(",
+            "RideDeck/Theme/GlassCard.swift": (r"else if #available\(iOS 26(?:\.0)?, \*\) \{\s*card\.glassEffect\(", 1),
+            "RideDeck/Theme/GlassSurface.swift": (r"if #available\(iOS 26(?:\.0)?, \*\) \{\s*let glass = UIGlassEffect\(", 1),
+            "RideDeck/Views/RideDockSelection.swift": (
+                r"@available\(iOS 26\.0, \*\)\s*private struct DockLiquidSelection: View \{[\s\S]*?GlassEffectContainer\(", 4
+            ),
         }
-        direct = re.compile(r"\.glassEffect\s*\(|\bUIGlass(?:Effect|ContainerEffect)\s*\(|\bGlassEffectContainer\s*[({]")
+        direct = re.compile(r"\.glassEffect(?:ID|Transition)?\s*\(|\bUIGlass(?:Effect|ContainerEffect)\s*\(|\bGlassEffectContainer\s*[({]")
         observed = set()
         for path in (ROOT / "RideDeck").rglob("*.swift"):
             name = path.relative_to(ROOT).as_posix()
             src = read(name)
             if direct.search(src):
                 self.assertIn(name, allowed)
-                self.assertRegex(src, allowed[name])
-                self.assertEqual(len(direct.findall(src)), 1, name)
+                guard, count = allowed[name]
+                self.assertRegex(src, guard)
+                self.assertEqual(len(direct.findall(src)), count, name)
                 observed.add(name)
             if "UIVisualEffectView" in src:
                 self.assertEqual(name, "RideDeck/Theme/GlassSurface.swift")
@@ -90,32 +94,58 @@ class UIAuditSmoke(unittest.TestCase):
         self.assertRegex(surface, r"if role\.hasShadow \|\| castsLegacyDockShadow \{\s*layer\.shadowPath = UIBezierPath\(roundedRect: bounds,")
         self.assertRegex(surface, r"if #available\(iOS 26\.0, \*\), floatingDock \{\s*backing\.cornerConfiguration = \.capsule\(\)")
 
-    def test_dock_selection_is_one_interruptible_indicator_excluding_ride(self):
+        self.assertIn("updateDockGlint(visible: floatingDock && newMode == .legacyBlur", surface)
+
+    def test_dock_selection_is_decorative_and_ride_stays_above_it(self):
+        tab = read("RideDeck/ViewControllers/MainTabBarController.swift")
+        self.assertIn("viewControllers = [home, records, ridePlaceholder, settings, mine]", tab)
+        for label in ("爱车", "记录", "骑行", "设置", "我的"):
+            self.assertIn(f'UITabBarItem(title: "{label}"', tab)
+        self.assertRegex(tab, r"if viewController === ridePlaceholder \{\s*openRideHUD\(\)\s*return false")
         dock = read("RideDeck/Views/RideTabDock.swift")
-        self.assertEqual(dock.count("let selectionIndicator = UIView()"), 1)
-        self.assertLess(dock.index("rd_applyCardStyle("), dock.index("addSubview(selectionIndicator)"))
-        self.assertLess(dock.index("addSubview(selectionIndicator)"), dock.index("rd_fill(with: row"))
-        self.assertIn("selectionIndicator.isUserInteractionEnabled = false", dock)
-        self.assertIn("selectionIndicator.accessibilityElementsHidden = true", dock)
+        self.assertEqual(dock.count("let selectionTrack = RideDockSelectionView()"), 1)
+        self.assertLess(dock.index("rd_applyCardStyle("), dock.index("addSubview(selectionTrack)"))
+        self.assertLess(dock.index("addSubview(selectionTrack)"), dock.index("rd_fill(with: row"))
         self.assertIn("index != rideIndex, index != selectionIndex else { return }", dock)
         self.assertIn("row.alignment = .fill", dock)
         self.assertIn("let slot = button.convert(button.bounds, to: self)", dock)
-        self.assertIn("DockLayout.selectionFrame(in: slot)", dock)
-        self.assertIn("guard target != indicatorTarget else { return }", dock)
+        self.assertIn("DockLayout.selectionFrame(in: slot, dockBounds: bounds)", dock)
         self.assertRegex(dock, r"row\.layoutIfNeeded\(\)\s*placeSelectionIndicator\(animated: false\)")
-        self.assertIn("usingSpringWithDamping: DockLayout.springDamping", dock)
-        self.assertIn("[.beginFromCurrentState, .allowUserInteraction]", dock)
-        self.assertIn("&& !UIAccessibility.isReduceMotionEnabled", dock)
-        self.assertIn("if reduceMotion || window == nil { selectionIndicator.layer.removeAllAnimations() }", dock)
-        self.assertIn("let solid = UIAccessibility.isReduceTransparencyEnabled || reduceMotion", dock)
         button = dock.split("private final class RideTabButton", maxsplit=1)[1]
-        self.assertNotIn("\.selection", button)
+        self.assertNotIn(".glassEffect", button)
         self.assertRegex(button, r"if isRide \{\s*let rideBadge = RideDockBadge\(\)")
         self.assertIn("rideBadge.heightAnchor.constraint(equalTo: rideBadge.widthAnchor)", button)
         self.assertIn("rideBadge.backgroundColor = Theme.color(GlassDesign.action)", button)
         self.assertIn("stack.centerYAnchor.constraint(equalTo: centerYAnchor)", button)
-        self.assertIn("caption.textColor = isRide || isSelected ? accent : secondary", button)
-        self.assertIn("glyph.tintColor = isRide ? .white : (isSelected ? accent : secondary)", button)
+        self.assertIn("stack.spacing = DockLayout.labelGap", button)
+        self.assertIn("isSelected ? .label : Theme.dynamicColor", button)
+        self.assertIn("glyph.tintColor = isRide ? .white : foreground", button)
+
+    def test_dock_morph_uses_native_geometry_or_one_interruptible_legacy_lens(self):
+        selection = read("RideDeck/Views/RideDockSelection.swift")
+        self.assertIn("isUserInteractionEnabled = false", selection)
+        self.assertIn("accessibilityElementsHidden = true", selection)
+        self.assertIn("clipsToBounds = true", selection)
+        self.assertIn("guard next != target else { return }", selection)
+        self.assertRegex(selection, r"if #available\(iOS 26\.0, \*\), next == \.liquidGlass \{\s*let state = DockLiquidSelectionState")
+        native = selection.split("private struct DockLiquidSelection: View", 1)[1].split("private final class DockLegacySelection", 1)[0]
+        self.assertIn("GlassEffectContainer(spacing: geometry.size.width)", native)
+        self.assertIn("if let target = presentation.target", native)
+        self.assertIn(".glassEffect(.regular, in: Capsule(style: .continuous))", native)
+        self.assertNotIn(".tint(", native)
+        self.assertIn('.glassEffectID("dock-selection", in: namespace)', native)
+        self.assertIn(".glassEffectTransition(.matchedGeometry)", native)
+        self.assertRegex(native, r"\.id\(target\.index\)\s*\.transition\(\.identity\)")
+        self.assertIn(".keyframeAnimator(", native)
+        self.assertIn("window != nil && !UIAccessibility.isReduceMotionEnabled", selection)
+        self.assertIn("UIAccessibility.reduceTransparencyStatusDidChangeNotification", selection)
+        self.assertIn("legacy?.move(to: target.frame, animated: false)", selection)
+        self.assertIn("transaction.disablesAnimations = true", selection)
+        self.assertIn("let visible = layer.presentation() ?? layer", selection)
+        self.assertIn('CASpringAnimation(keyPath: keyPath)', selection)
+        self.assertIn('CAKeyframeAnimation(keyPath: "transform.scale.x")', selection)
+        for per_frame_driver in ("CADisplayLink", "Timer.scheduledTimer"):
+            self.assertNotIn(per_frame_driver, selection)
 
     def test_key_controls_use_shared_style(self):
         expected = {

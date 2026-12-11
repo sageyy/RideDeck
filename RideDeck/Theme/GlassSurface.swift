@@ -34,6 +34,7 @@ enum GlassSurfaceRole: Equatable {
 final class GlassSurfaceView: UIView {
     private var role: GlassSurfaceRole
     private var effectView: UIVisualEffectView?
+    private var dockGlint: CAGradientLayer?
     private var mode: GlassDesign.Material?
     private var darkAppearance: Bool?
 
@@ -92,6 +93,12 @@ final class GlassSurfaceView: UIView {
             let radius = GlassDesign.FloatingDock.cornerRadius(for: bounds.size)
             layer.cornerRadius = radius
             if mode == .legacyBlur { effectView?.layer.cornerRadius = radius }
+            if let dockGlint {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                dockGlint.frame = bounds
+                CATransaction.commit()
+            }
         }
         if role.hasShadow || castsLegacyDockShadow {
             layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
@@ -152,6 +159,7 @@ final class GlassSurfaceView: UIView {
                 effectView?.removeFromSuperview()
                 effectView = nil
             }
+            updateDockGlint(visible: floatingDock && newMode == .legacyBlur, dark: dark)
             backgroundColor = effect == nil ? surface : .clear
             let selected = role == .selection || role == .focusSelection
             let showsBorder = role != .backdrop && role != .row && role != .action && role != .media
@@ -183,6 +191,25 @@ final class GlassSurfaceView: UIView {
                 layer.shadowOpacity = castsShadow ? (dark ? 0.18 : 0.07) : 0
             }
         }
+    }
+
+    /// The native shelf already has its own rim lighting. On older systems use one
+    /// static glint over the shelf's shared, system-saturated blur, not another blur layer.
+    private func updateDockGlint(visible: Bool, dark: Bool) {
+        guard visible, let effectView else {
+            dockGlint?.removeFromSuperlayer()
+            dockGlint = nil
+            return
+        }
+        let glint = dockGlint ?? CAGradientLayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        glint.colors = [UIColor.white.withAlphaComponent(dark ? 0.19 : 0.51).cgColor,
+                        UIColor.white.withAlphaComponent(0).cgColor]
+        glint.locations = [0, 0.30]
+        if glint.superlayer == nil { effectView.contentView.layer.addSublayer(glint) }
+        CATransaction.commit()
+        dockGlint = glint
     }
 
     static func resolvedMaterial(prefersSolid: Bool = false) -> GlassDesign.Material {

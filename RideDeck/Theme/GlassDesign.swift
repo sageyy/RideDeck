@@ -58,10 +58,12 @@ enum GlassDesign {
         static let tabGlyphSize: CGFloat = 22
         static let rideGlyphSize: CGFloat = 20
         static let labelGap: CGFloat = 2
-        static let selectionWidthFraction: CGFloat = 0.88
-        static let selectionHeightFraction: CGFloat = 0.75
-        static let springDuration: TimeInterval = 0.42
-        static let springDamping: CGFloat = 0.86
+        static let selectionSideInset: CGFloat = 2
+        static let selectionVerticalInset: CGFloat = 1
+        static let springResponse: TimeInterval = 0.40
+        static let springDamping: CGFloat = 0.82
+        static let stretchRise: TimeInterval = 0.09
+        static let stretchRelease: TimeInterval = 0.23
         static let legacyLightTint: CGFloat = 0.22
         static let legacyDarkTint: CGFloat = 0.26
         static let legacyLightStroke: CGFloat = 0.14
@@ -75,16 +77,30 @@ enum GlassDesign {
             max(0, min(size.width, size.height) / 2)
         }
 
-        /// Each slot fills the dock's inner row height. Keep the highlight centered on that slot.
-        static func selectionFrame(in slot: CGRect) -> CGRect {
-            let dx: CGFloat = slot.width * (1 - selectionWidthFraction) / 2
-            let dy: CGFloat = slot.height * (1 - selectionHeightFraction) / 2
-            return slot.insetBy(dx: dx, dy: dy)
+        /// Almost the full row height, and centered on the actual button, not on its glyph.
+        static func selectionFrame(in slot: CGRect, dockBounds: CGRect) -> CGRect {
+            let frame = slot.insetBy(dx: selectionSideInset, dy: selectionVerticalInset)
+            guard frame.height > frame.width else { return frame }
+
+            // A narrow dock with very large text can have tall end caps. Shorten only
+            // those pills that would intersect the rounded shelf, keeping their centers.
+            let dockRadius = cornerRadius(for: dockBounds.size)
+            let capDistance = max(0, dockBounds.minX + dockRadius - frame.midX,
+                                  frame.midX - (dockBounds.maxX - dockRadius))
+            let pillRadius = frame.width / 2
+            let clearance = max(0, dockRadius - pillRadius - selectionVerticalInset)
+            let verticalReach = sqrt(max(0, clearance * clearance - capDistance * capDistance))
+            let halfHeight = min(frame.height / 2, pillRadius + verticalReach)
+            return frame.insetBy(dx: 0, dy: frame.height / 2 - halfHeight)
+        }
+
+        static func stretchWidth(for width: CGFloat) -> CGFloat {
+            min(width * 0.075, 6)
         }
 
         static func selectionFill(dark: Bool, solid: Bool) -> (rgb: UInt32, alpha: CGFloat) {
-            if solid { return (GlassDesign.palette(dark: dark).selection, 1) }
-            return dark ? (0xFF924D, 0.22) : (0xFFB27D, 0.32)
+            if solid { return (dark ? 0x3A3A3A : 0xE1E1E1, 1) }
+            return dark ? (0xFFFFFF, 0.13) : (0x000000, 0.075)
         }
     }
 

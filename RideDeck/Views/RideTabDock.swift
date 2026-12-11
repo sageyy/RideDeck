@@ -8,9 +8,8 @@ final class RideTabDock: UIView {
     private let buttons: [RideTabButton]
     private let row: UIStackView
     private let rideIndex: Int
-    private let selectionIndicator = UIView()
+    private let selectionTrack = RideDockSelectionView()
     private var selectionIndex: Int?
-    private var indicatorTarget: CGRect?
 
     init(items: [UITabBarItem], rideIndex: Int) {
         let buttons = items.enumerated().map { index, item in
@@ -24,13 +23,10 @@ final class RideTabDock: UIView {
         rd_applyCardStyle(radius: 0, role: .floatingDock)
         heightAnchor.constraint(greaterThanOrEqualToConstant: DockLayout.minimumHeight).isActive = true
 
-        // A single highlight above the material, below all the controls (including Ride).
-        selectionIndicator.isOpaque = false
-        selectionIndicator.isHidden = true
-        selectionIndicator.isUserInteractionEnabled = false
-        selectionIndicator.accessibilityElementsHidden = true
-        selectionIndicator.layer.cornerCurve = .continuous
-        addSubview(selectionIndicator)
+        // Keep the moving glass behind the controls, including the fixed Ride badge.
+        selectionTrack.frame = bounds
+        selectionTrack.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(selectionTrack)
 
         row.axis = .horizontal
         row.distribution = .fillEqually
@@ -43,19 +39,6 @@ final class RideTabDock: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        let center = NotificationCenter.default
-        for name in [UIAccessibility.reduceTransparencyStatusDidChangeNotification,
-                     UIAccessibility.reduceMotionStatusDidChangeNotification] {
-            center.removeObserver(self, name: name, object: nil)
-            if window != nil {
-                center.addObserver(self, selector: #selector(accessibilityChanged), name: name, object: nil)
-            }
-        }
-        accessibilityChanged()
-    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -83,36 +66,8 @@ final class RideTabDock: UIView {
         let button = buttons[selectionIndex]
         let slot = button.convert(button.bounds, to: self)
         guard slot.width > 0, slot.height > 0 else { return }
-        let target = DockLayout.selectionFrame(in: slot)
-        // A subsequent layout pass must not snap an in-flight spring to the same target.
-        guard target != indicatorTarget else { return }
-        let canAnimate = animated && indicatorTarget != nil && window != nil && !UIAccessibility.isReduceMotionEnabled
-        indicatorTarget = target
-        let place = {
-            self.selectionIndicator.frame = target
-            self.selectionIndicator.layer.cornerRadius = DockLayout.cornerRadius(for: target.size)
-        }
-        if canAnimate {
-            UIView.animate(withDuration: DockLayout.springDuration, delay: 0,
-                           usingSpringWithDamping: DockLayout.springDamping, initialSpringVelocity: 0,
-                           options: [.beginFromCurrentState, .allowUserInteraction], animations: place)
-        } else {
-            UIView.performWithoutAnimation {
-                selectionIndicator.layer.removeAllAnimations()
-                place()
-                selectionIndicator.isHidden = false
-            }
-        }
-    }
-
-    @objc private func accessibilityChanged() {
-        let reduceMotion = UIAccessibility.isReduceMotionEnabled
-        if reduceMotion || window == nil { selectionIndicator.layer.removeAllAnimations() }
-        let solid = UIAccessibility.isReduceTransparencyEnabled || reduceMotion
-        selectionIndicator.backgroundColor = UIColor { traits in
-            let fill = DockLayout.selectionFill(dark: traits.userInterfaceStyle == .dark, solid: solid)
-            return Theme.color(fill.rgb, alpha: fill.alpha)
-        }
+        let frame = DockLayout.selectionFrame(in: slot, dockBounds: bounds)
+        selectionTrack.place(index: selectionIndex, frame: frame, animated: animated)
     }
 }
 
@@ -190,19 +145,46 @@ private final class RideTabButton: UIButton {
     override var isHighlighted: Bool { didSet { glyph.alpha = isHighlighted ? 0.66 : 1 } }
 
     private func updateStyle() {
-        let accent = Theme.dynamicColor(\.lean)
-        let secondary = Theme.dynamicColor(\.secondary)
-        caption.textColor = isRide || isSelected ? accent : secondary
+        let foreground: UIColor = isSelected ? .label : Theme.dynamicColor(\.secondary)
+        caption.textColor = isRide ? Theme.dynamicColor(\.lean) : foreground
         glyph.image = (isSelected ? item.selectedImage ?? item.image : item.image)?.withRenderingMode(.alwaysTemplate)
-        glyph.tintColor = isRide ? .white : (isSelected ? accent : secondary)
+        glyph.tintColor = isRide ? .white : foreground
         accessibilityTraits = isSelected ? [.button, .selected] : .button
     }
 }
 
-/// Rounds itself after its own Auto Layout pass, even when a compact width shrinks it.
+/// The red shortcut has its own opaque face and depth, outside the glass morph group.
 private final class RideDockBadge: UIView {
+    private let gloss = CAGradientLayer()
+
+    init() {
+        super.init(frame: .zero)
+        layer.cornerCurve = .continuous
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.24
+        layer.shadowRadius = 4
+        layer.shadowOffset = CGSize(width: 0, height: 2)
+        gloss.colors = [UIColor.white.withAlphaComponent(0.20).cgColor, UIColor.clear.cgColor,
+                        UIColor.black.withAlphaComponent(0.16).cgColor]
+        gloss.locations = [0, 0.40, 1]
+        gloss.borderColor = UIColor.white.withAlphaComponent(0.22).cgColor
+        gloss.cornerCurve = .continuous
+        gloss.masksToBounds = true
+        layer.addSublayer(gloss)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        layer.cornerRadius = DockLayout.cornerRadius(for: bounds.size)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let radius = DockLayout.cornerRadius(for: bounds.size)
+        layer.cornerRadius = radius
+        layer.shadowPath = UIBezierPath(ovalIn: bounds).cgPath
+        gloss.frame = bounds
+        gloss.cornerRadius = radius
+        gloss.borderWidth = 1 / max(traitCollection.displayScale, 1)
+        CATransaction.commit()
     }
 }
