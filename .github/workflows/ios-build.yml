@@ -337,10 +337,35 @@ jobs:
           mv RideDeck-unsigned.ipa "RideDeck-${GITHUB_REF_NAME#v}-unsigned.ipa"
           sha256sum "RideDeck-${GITHUB_REF_NAME#v}-unsigned.ipa" > SHA256SUMS.txt
 
-      - name: 发布未签名 IPA 与校验值
+      - name: 生成 App 检查更新所需的元数据
+        working-directory: release-build
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+          notes = Path('../docs/releases/' + os.environ['GITHUB_REF_NAME'] + '.md').read_text(encoding='utf-8')
+          lines = []
+          skip = False
+          for line in notes.splitlines():
+              if line.startswith('### '):
+                  skip = line.strip() == '### 下载与安装'
+                  continue
+              if not skip and line.startswith('- '):
+                  lines.append(line[2:].strip())
+          summary = '\n'.join(lines).strip()
+          if not summary:
+              raise SystemExit('发布说明缺少可用于更新的要点')
+          Path('update-notes.txt').write_text(summary, encoding='utf-8')
+          PYTHON
+          python3 ../Tools/make_ios_update.py \
+            "RideDeck-${GITHUB_REF_NAME#v}-unsigned.ipa" \
+            --notes update-notes.txt --output ios-update.json
+
+      - name: 发布未签名 IPA、校验值与更新元数据
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
             "release-build/RideDeck-${GITHUB_REF_NAME#v}-unsigned.ipa" "release-build/SHA256SUMS.txt" \
+            "release-build/ios-update.json" \
             --verify-tag --title "RideDeck $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"

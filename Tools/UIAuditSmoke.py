@@ -375,6 +375,17 @@ class UIAuditSmoke(unittest.TestCase):
         hud = read("RideDeck/ViewControllers/RideHUDViewController.swift")
         self.assertRegex(hud, r"if service.isConnected \{\s*if isShowingCarPlay \{ refreshCarPlayLayer\(\) \} else \{ switchToCarPlay\(\) \}\s*view\.layoutIfNeeded\(\)\s*\}\s*service\.startPictureInPicture")
 
+    def test_check_update_falls_back_without_manifest_and_release_uploads_it(self):
+        about = read("RideDeck/ViewControllers/AboutViewController.swift")
+        self.assertIn("let service = AppReleaseService()", about)
+        self.assertIn("release = try await service.latest()", about)
+        self.assertIn("} catch ReleaseError.missingMetadata {", about)
+        self.assertIn("release = try await service.publishedRelease()", about)
+        self.assertIn("ReleaseDetailView(release: release", about)
+        workflow = read(".github/workflows/ios-build.yml")
+        self.assertIn("python3 ../Tools/make_ios_update.py", workflow)
+        self.assertIn('"release-build/ios-update.json"', workflow)
+
     def test_deployment_and_workflow(self):
         workflow = read(".github/workflows/ios-build.yml")
         self.assertRegex(workflow, r"DEVELOPER_DIR: /Applications/Xcode_26\.[0-9]+\.app/Contents/Developer")

@@ -105,7 +105,14 @@ final class AboutViewController: RDSettingsPageHost {
         checking = true
         Task { [weak self] in
             do {
-                let release = try await AppReleaseService().latest()
+                let service = AppReleaseService()
+                let release: AppRelease
+                do {
+                    release = try await service.latest()
+                } catch ReleaseError.missingMetadata {
+                    // 公开版本可能尚未附带 ios-update.json；仍展示发布记录，不把缺失元数据当作检查失败。
+                    release = try await service.publishedRelease()
+                }
                 guard let self else { return }
                 self.checking = false
                 guard self.viewIfLoaded?.window != nil else { return }
