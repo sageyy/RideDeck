@@ -188,7 +188,6 @@ private final class DockLegacySelection: UIView {
         layer.shadowOffset = CGSize(width: 0, height: 1.5)
         finish.cornerCurve = .continuous
         finish.masksToBounds = true
-        finish.locations = [0, 0.42, 1]
         layer.addSublayer(finish)
     }
 
@@ -211,15 +210,35 @@ private final class DockLegacySelection: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         backgroundColor = Theme.color(fill.rgb, alpha: fill.alpha)
-        finish.colors = solid ? nil : [UIColor.white.withAlphaComponent(dark ? 0.23 : 0.58).cgColor,
-                                       UIColor.white.withAlphaComponent(dark ? 0.02 : 0.11).cgColor,
-                                       UIColor.black.withAlphaComponent(dark ? 0.13 : 0.06).cgColor]
-        let edge = solid ? UIColor.label.resolvedColor(with: traitCollection).withAlphaComponent(0.28)
-            : UIColor.white.withAlphaComponent(dark ? 0.25 : 0.76)
+        let edge: UIColor
+        finish.locations = nil
+        if solid {
+            finish.colors = nil
+            edge = UIColor.label.resolvedColor(with: traitCollection).withAlphaComponent(0.28)
+        } else if dark {
+            finish.colors = [UIColor.white.withAlphaComponent(0.23).cgColor,
+                             UIColor.white.withAlphaComponent(0.02).cgColor,
+                             UIColor.black.withAlphaComponent(0.13).cgColor]
+            finish.locations = [0, 0.42, 1]
+            edge = UIColor.white.withAlphaComponent(0.25)
+        } else {
+            // Let the shelf show through the face; shade only the lower bevel.
+            let clearWhite = UIColor.white.withAlphaComponent(0).cgColor
+            let bevel = UIColor.black.withAlphaComponent(DockStyle.legacyLightSelectionBevelOpacity).cgColor
+            finish.colors = [UIColor.white.withAlphaComponent(0.56).cgColor, clearWhite, clearWhite, bevel]
+            finish.locations = [0, 0.38, NSNumber(value: Double(DockStyle.legacyLightSelectionBevelStart)), 1]
+            edge = UIColor.black.withAlphaComponent(0.10)
+        }
         finish.borderColor = edge.cgColor
         finish.borderWidth = 1 / max(traitCollection.displayScale, 1)
-        layer.shadowOpacity = solid ? 0 : (dark ? 0.24 : 0.13)
+        layer.shadowOpacity = DockStyle.selectionShadowOpacity(dark: dark, solid: solid)
+        updateShadowPath()
         CATransaction.commit()
+    }
+
+    private func updateShadowPath() {
+        layer.shadowPath = layer.shadowOpacity > 0 && !bounds.isEmpty
+            ? UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath : nil
     }
 
     func move(to frame: CGRect, animated: Bool) {
@@ -235,7 +254,7 @@ private final class DockLegacySelection: UIView {
         self.frame = frame
         let radius = DockStyle.cornerRadius(for: bounds.size)
         layer.cornerRadius = radius
-        if !solid { layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: radius).cgPath }
+        updateShadowPath()
         finish.frame = bounds
         finish.cornerRadius = radius
         isHidden = false

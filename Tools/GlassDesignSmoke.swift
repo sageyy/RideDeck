@@ -60,11 +60,22 @@ struct GlassDesignSmoke {
             let selectedText: UInt32 = dark ? 0xFFFFFF : 0x000000
             precondition(isNeutral(solidSelection.rgb) && solidSelection.alpha == 1)
             precondition(contrast(selectedText, solidSelection.rgb) >= 4.5)
+            precondition(dock.selectionShadowOpacity(dark: dark, solid: true) == 0)
             let translucentSelection = dock.selectionFill(dark: dark, solid: false)
             precondition(isNeutral(translucentSelection.rgb) && (0.05...0.15).contains(translucentSelection.alpha))
+            if !dark {
+                precondition(dock.selectionShadowOpacity(dark: false, solid: false) == 0)
+                precondition((0.8..<1).contains(dock.legacyLightSelectionBevelStart))
+            }
             for background in [p.surface, p.canvas, p.insetSurface] {
                 let mixed = composite(translucentSelection.rgb, over: background, alpha: translucentSelection.alpha)
                 precondition(contrast(selectedText, mixed) >= 4.5)
+                if !dark {
+                    // The face must not darken the shelf. Only its narrow bottom edge may shade it slightly.
+                    precondition(luminance(mixed) >= luminance(background))
+                    let bevel = composite(0x000000, over: mixed, alpha: dock.legacyLightSelectionBevelOpacity)
+                    precondition(contrast(bevel, background) <= 1.12)
+                }
             }
             precondition(contrast(p.speed, p.positive) >= 4.5)
             precondition(contrast(p.destructive, p.insetSurface) >= 4.5)

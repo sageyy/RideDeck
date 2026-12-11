@@ -72,6 +72,8 @@ enum GlassDesign {
         static let legacyShadowOffsetY: CGFloat = 2
         static let legacyLightShadow: Float = 0.10
         static let legacyDarkShadow: Float = 0.24
+        static let legacyLightSelectionBevelStart: CGFloat = 0.82
+        static let legacyLightSelectionBevelOpacity: CGFloat = 0.04
 
         static func cornerRadius(for size: CGSize) -> CGFloat {
             max(0, min(size.width, size.height) / 2)
@@ -100,7 +102,13 @@ enum GlassDesign {
 
         static func selectionFill(dark: Bool, solid: Bool) -> (rgb: UInt32, alpha: CGFloat) {
             if solid { return (dark ? 0x3A3A3A : 0xE1E1E1, 1) }
-            return dark ? (0xFFFFFF, 0.13) : (0x000000, 0.075)
+            return (0xFFFFFF, dark ? 0.13 : 0.14)
+        }
+
+        static func selectionShadowOpacity(dark: Bool, solid: Bool) -> Float {
+            // A filled shadow path shows through a translucent face. Keep it out
+            // of the light lens, where it can read as a dark fill.
+            dark && !solid ? 0.24 : 0
         }
     }
 
