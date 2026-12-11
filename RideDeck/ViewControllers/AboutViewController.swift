@@ -29,9 +29,6 @@ final class AboutViewController: RDSettingsPageHost {
                     GlassTabHostingController(rootView: NavigationStack {
                         ReleaseHistoryView(installed: Self.installedVersion, canDownload: { !CarPlayService.shared.isRunning })
                     })
-                },
-                .externalLink("GitHub 在线构建", icon: ("hammer", .systemGray), detail: "Actions") {
-                    UIApplication.shared.open(URL(string: "https://github.com/sageyy/RideDeck/actions")!)
                 }
             ]),
             SettingsSection("开源与鸣谢", [
