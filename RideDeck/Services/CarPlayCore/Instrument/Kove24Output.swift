@@ -248,7 +248,8 @@ final class KoveOutput {
         private func fittedImage(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
             let width = profile.width, height = profile.height
             let sample = readoutOverlay?.snapshot()
-            if sample?.model == nil, profile.topPadding == 0, profile.bottomPadding == 0,
+            let calibration = LeanCalibrationInstrumentOverlay.shared.snapshot()
+            if calibration == nil, sample?.model == nil, profile.topPadding == 0, profile.bottomPadding == 0,
                CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
             var buffer: CVPixelBuffer?
             let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
@@ -259,8 +260,9 @@ final class KoveOutput {
             let bounds = CGRect(x: 0, y: 0, width: width, height: height)
             let videoBounds = CGRect(x: 0, y: profile.bottomPadding, width: width,
                                      height: height - profile.topPadding - profile.bottomPadding)
-            let canvas = LargeReadoutOverlay.compose(CIImage(cvPixelBuffer: image), in: bounds,
+            let fitted = LargeReadoutOverlay.compose(CIImage(cvPixelBuffer: image), in: bounds,
                                                      videoBounds: videoBounds, overlay: readoutOverlay, sample: sample).image
+            let canvas = calibration?.composited(over: fitted, in: videoBounds) ?? fitted
             compositor.render(canvas, to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
             return buffer
         }

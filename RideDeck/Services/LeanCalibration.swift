@@ -1,6 +1,6 @@
 import Foundation
 
-struct LeanVector {
+struct LeanVector: Sendable {
     let x: Double
     let y: Double
     let z: Double
@@ -70,29 +70,38 @@ struct StableLeanPose {
     }
 }
 
-/// A known upright pose and a single left roll determine both the longitudinal axis and sign.
-struct LeanReference {
+/// The two taught poses define an orthonormal attitude transform from phone to bike.
+/// The left pose establishes the sign; no phone-axis or screen-facing assumption is made.
+struct LeanReference: Sendable {
     static let leftRange: ClosedRange<Double> = 6...55
     let upright: LeanVector
     let axis: LeanVector
+    private let right: LeanVector
 
     init?(upright: LeanVector, left: LeanVector) {
-        guard Self.leftRange.contains(upright.angle(to: left)) else { return nil }
-        self.upright = upright.normalized()
-        axis = left.cross(upright).normalized() // positive rotation = right
-        guard axis.length > 0.5 else { return nil }
+        guard (0.5...1.5).contains(upright.length), (0.5...1.5).contains(left.length),
+              Self.leftRange.contains(upright.angle(to: left)) else { return nil }
+        let vertical = upright.normalized()
+        let longitudinal = left.cross(vertical).normalized()
+        guard longitudinal.length > 0.5 else { return nil }
+        self.upright = vertical
+        axis = longitudinal
+        right = longitudinal.cross(vertical).normalized()
     }
 
     func signedAngle(to gravity: LeanVector) -> Double? {
-        let projected = gravity - axis * gravity.dot(axis)
-        guard projected.length > 0.1 else { return nil }
-        return atan2(upright.cross(projected).dot(axis), upright.dot(projected)) * 180 / .pi
+        // Rows of the relative attitude matrix. Ignore the longitudinal component
+        // so pitch or a pitched/flat mount is not added to the roll reading.
+        let lateral = right.dot(gravity)
+        let vertical = upright.dot(gravity)
+        guard hypot(lateral, vertical) > 0.1 else { return nil }
+        return atan2(lateral, vertical) * 180 / .pi
     }
 }
 
 /// Quarter turns as seen by the rider, with the screen facing the rider. CoreMotion's axes do
 /// not rotate with the app UI: +X points right on the phone and +Y towards the phone's top.
-enum LeanMountPreset: String, CaseIterable {
+enum LeanMountPreset: String, CaseIterable, Sendable {
     case upright, inverted, topLeft, topRight
 
     var title: String {
@@ -154,56 +163,175 @@ struct LeanMountPreferences {
     }
 }
 
-enum LeanCalibrationPhase: Equatable {
-    case mountSelection, position, upright, left, finished
+/// A live ride can override the saved mount without altering the idle preference.
+/// Neither this choice nor its learned transform is part of a RideRecord or draft.
+enum RideLeanChoice: Sendable {
+    case preset(LeanMountPreset?)
+    case smart(LeanReference)
+}
+
+struct RideLeanReferenceState {
+    private var savedPreset: LeanMountPreset?
+    private var ride: RideLeanChoice?
+
+    mutating func updatePreset(_ preset: LeanMountPreset?) { savedPreset = preset }
+    mutating func beginRide(using choice: RideLeanChoice) { ride = choice }
+    mutating func endRide(restoring preset: LeanMountPreset?) {
+        ride = nil
+        savedPreset = preset
+    }
+
+    private var active: RideLeanChoice { ride ?? .preset(savedPreset) }
+
+    var forwardAxis: LeanVector? {
+        switch active {
+        case .preset(let preset): preset?.forwardAxis
+        case .smart(let reference): reference.axis
+        }
+    }
+
+    func signedAngle(to gravity: LeanVector) -> Double? {
+        switch active {
+        case .preset(let preset): preset?.signedAngle(to: gravity)
+        case .smart(let reference): reference.signedAngle(to: gravity)
+        }
+    }
+}
+
+enum LeanCalibrationPhase: String, Sendable {
+    case upright, shaking, left, finished, failed
+
+    var isTerminal: Bool { self == .finished || self == .failed }
+}
+
+/// Small, quantized presentation value shared by both screens, not a sensor reading.
+struct LeanCalibrationStatus: Equatable, Sendable {
+    let phase: LeanCalibrationPhase
+    let progress: Double
+    let secondsRemaining: Int
+
+    init(phase: LeanCalibrationPhase, progress: Double = 0, secondsRemaining: Int = 0) {
+        self.phase = phase
+        self.progress = floor(min(1, max(0, progress)) * 10) / 10
+        self.secondsRemaining = secondsRemaining
+    }
+
+    var phoneText: String {
+        switch phase {
+        case .upright: "请保持车身水平静止，倒计时 \(secondsRemaining) 秒"
+        case .shaking: "车辆晃动，请摆正车身保持不动"
+        case .left: "轻微向左倾斜车身"
+        case .finished: "智能校准完成"
+        case .failed: "智能校准失败，请返回选择预设方向"
+        }
+    }
+
+    func projectionText(english: Bool) -> String {
+        switch phase {
+        case .upright: english ? "Hold upright · \(secondsRemaining)s" : "保持直立 · \(secondsRemaining) 秒"
+        case .shaking: english ? "Motion detected · Hold still" : "车辆晃动 · 请保持静止"
+        case .left: english ? "Gently lean left" : "轻微左倾"
+        case .finished: english ? "Calibration complete" : "智能校准完成"
+        case .failed: english ? "Choose a preset on iPhone" : "校准失败 · 请在手机上选预设"
+        }
+    }
 }
 
 struct LeanCalibrationCapture {
-    struct Update {
-        let phase: LeanCalibrationPhase
-        let progress: Double
-        var leanFromUpright: Double? = nil
+    static let uprightHold: TimeInterval = 2
+    static let leftHold: TimeInterval = 1.4
+    static let leftAttemptDuration: TimeInterval = 7
+    static let maxLeftAttempts = 3
+    static let deadline: TimeInterval = 45
+    static let initialStatus = LeanCalibrationStatus(phase: .upright, secondsRemaining: Int(uprightHold))
+    private static let gentleLean: ClosedRange<Double> = 6...30
+
+    struct Update: Sendable {
+        let status: LeanCalibrationStatus
         var reference: LeanReference? = nil
     }
 
-    private(set) var phase = LeanCalibrationPhase.position
+    private(set) var phase: LeanCalibrationPhase = .upright
     private var upright: LeanVector?
-    private var capture = StableLeanPose(duration: 2)
-
-    mutating func confirmUpright() -> Bool {
-        guard phase == .position else { return false }
-        phase = .upright
-        return true
-    }
+    private var pose = StableLeanPose(duration: LeanCalibrationCapture.uprightHold)
+    private var filtered: LeanVector?
+    private var previousAt: TimeInterval?
+    private var holdProgress = 0.0
+    private var settleUntil: TimeInterval = -.infinity
+    private var leftAttemptStartedAt: TimeInterval = 0
+    private var leftFailures = 0
 
     mutating func sample(_ gravity: LeanVector, spin: Double, acceleration: Double, at time: TimeInterval) -> Update? {
-        guard phase == .upright || phase == .left else { return nil }
-        let valid = (0.5...1.5).contains(gravity.length) && time.isFinite
-        // Measure the change between two gravity vectors, not the phone's portrait/landscape axis.
-        let leftAngle = valid ? upright.map { $0.angle(to: gravity) } : nil
-        let eligible: Bool
-        if phase == .left {
-            eligible = valid && spin <= 0.28 && acceleration < 0.22 &&
-                (leftAngle.map(LeanReference.leftRange.contains) ?? false)
-        } else {
-            eligible = valid && spin <= 0.18 && acceleration < 0.15
+        guard !phase.isTerminal else { return nil }
+        guard time.isFinite else { return interrupt(at: previousAt ?? 0) }
+        let interval = previousAt.map { time - $0 }
+        previousAt = time
+        let isLeft = phase == .left
+        if isLeft, time - leftAttemptStartedAt >= Self.leftAttemptDuration {
+            leftFailures += 1
+            if leftFailures >= Self.maxLeftAttempts {
+                phase = .failed
+                return Update(status: .init(phase: .failed))
+            }
+            leftAttemptStartedAt = time
+            pose.reset()
+            holdProgress = 0
         }
-        let measurement = capture.sample(gravity, still: eligible, at: time)
-        guard let pose = measurement.pose else {
-            return Update(phase: phase, progress: measurement.progress, leanFromUpright: leftAngle)
+
+        // Reset on gaps and invalid samples. Evaluate gyro/acceleration and raw
+        // deviations before the low-pass can smooth away a real shake or movement.
+        guard (0.5...1.5).contains(gravity.length), (0...1.5).contains(acceleration),
+              spin.isFinite, spin >= 0,
+              interval.map({ $0 > 0 && $0 <= 0.25 }) ?? true else {
+            filtered = nil
+            return interrupt(at: time)
         }
-        if phase == .upright {
-            upright = pose
+        let raw = gravity.normalized()
+        let weight = 1 - exp(-(interval ?? 0) / 0.10)
+        let value = filtered.map { ($0 * (1 - weight) + raw * weight).normalized() } ?? raw
+        filtered = value
+        guard spin <= (isLeft ? 0.25 : 0.18), acceleration < (isLeft ? 0.20 : 0.15),
+              raw.angle(to: value) <= 2.4 else { return interrupt(at: time) }
+
+        if isLeft {
+            guard let upright, Self.gentleLean.contains(upright.angle(to: value)),
+                  Self.gentleLean.contains(upright.angle(to: raw)) else { return interrupt(at: time) }
+        } else if time < settleUntil {
+            return Update(status: .init(phase: .shaking))
+        }
+
+        let reading = pose.sample(value, still: true, at: time)
+        if let recordedPose = reading.pose {
+            holdProgress = 0
+            if isLeft {
+                guard let upright, let reference = LeanReference(upright: upright, left: recordedPose) else {
+                    return interrupt(at: time)
+                }
+                phase = .finished
+                return Update(status: .init(phase: .finished, progress: 1), reference: reference)
+            }
+            upright = recordedPose
             phase = .left
-            capture = StableLeanPose(duration: 2.5, driftTolerance: 3)
-            return Update(phase: .left, progress: 0, leanFromUpright: 0)
+            pose = StableLeanPose(duration: Self.leftHold, driftTolerance: 2.5)
+            leftAttemptStartedAt = time
+            return Update(status: .init(phase: .left))
         }
-        // By instruction the sampled side is left. The phone may point any way on the mount.
-        guard let upright, let reference = LeanReference(upright: upright, left: pose) else {
-            return Update(phase: .left, progress: 0, leanFromUpright: leftAngle)
+        if holdProgress > 0, reading.progress == 0 { return interrupt(at: time) }
+        holdProgress = reading.progress
+        if isLeft { return Update(status: .init(phase: .left, progress: reading.progress)) }
+        phase = .upright
+        return Update(status: .init(phase: .upright, progress: reading.progress,
+                                   secondsRemaining: max(1, Int(ceil(Self.uprightHold * (1 - reading.progress))))))
+    }
+
+    private mutating func interrupt(at time: TimeInterval) -> Update {
+        pose.reset()
+        holdProgress = 0
+        if phase != .left {
+            phase = .shaking
+            settleUntil = time + 0.45
         }
-        phase = .finished
-        return Update(phase: .finished, progress: 1, reference: reference)
+        return Update(status: .init(phase: phase))
     }
 }
 

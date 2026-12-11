@@ -371,7 +371,8 @@ final class CfmotoOutput {
             let source = CGSize(width: sourceWidth, height: sourceHeight)
             let bounds = CGRect(x: 0, y: 0, width: width, height: height)
             let sample = readoutOverlay?.snapshot()
-            if sample?.model == nil, sourceWidth == width, sourceHeight == height {
+            let calibration = LeanCalibrationInstrumentOverlay.shared.snapshot()
+            if calibration == nil, sample?.model == nil, sourceWidth == width, sourceHeight == height {
                 return (image, FrameLayout(presentation: .off, source: source, picture: bounds))
             }
             var buffer: CVPixelBuffer?
@@ -381,7 +382,8 @@ final class CfmotoOutput {
                 throw ConfigurationError("无法分配\(profile.label)缩放画面（\(status)）")
             }
             let scene = LargeReadoutOverlay.compose(CIImage(cvPixelBuffer: image), in: bounds, overlay: readoutOverlay, sample: sample)
-            compositor.context.render(scene.image, to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
+            let canvas = calibration?.composited(over: scene.image, in: bounds) ?? scene.image
+            compositor.context.render(canvas, to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
             return (buffer, FrameLayout(presentation: scene.presentation, source: source, picture: scene.picture))
         }
 

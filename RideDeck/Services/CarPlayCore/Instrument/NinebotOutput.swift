@@ -89,6 +89,7 @@ final class NinebotOutput {
         private let packetizer = NinebotH264Packetizer()
         private lazy var jpegPacketizer = NinebotJPEGPacketizer()
         private var lastJPEG: Data?
+        private var lastJPEGCalibration: LeanCalibrationInstrumentOverlay.Presentation?
         private var jpegTimestamp: UInt32 = 0
         private var jpegFramesSent = 0
         private var jpegFramesDropped = 0
@@ -318,15 +319,22 @@ final class NinebotOutput {
 
         private func sendJPEGFrame(to video: NinebotUDPSocket, at now: Double) throws {
             let format = NinebotOutput.fourThreeFormat
-            guard let latest, now >= nextVideoFrame, fresh || now - lastFrame >= 0.5 else { return }
+            guard let latest, now >= nextVideoFrame else { return }
+            let calibration = LeanCalibrationInstrumentOverlay.shared.snapshot()
+            let changed = calibration?.presentation != lastJPEGCalibration
+            // Some sources pause on a static frame. Update/remove the card using
+            // that frame instead of replaying a stale JPEG until video changes.
+            let sweep = calibration?.presentation.showsSweep == true && now - lastFrame >= 0.125
+            guard fresh || changed || sweep || now - lastFrame >= 0.5 else { return }
             let interval = 1 / Double(format.fps)
             nextVideoFrame = max(nextVideoFrame, now - interval / 2) + interval
             lastFrame = now
-            if fresh || lastJPEG == nil {
+            if fresh || lastJPEG == nil || changed || sweep {
                 fresh = false
+                lastJPEGCalibration = calibration?.presentation
                 let bounds = CGRect(x: 0, y: 0, width: format.width, height: format.height)
                 lastJPEG = compositor.context.jpegRepresentation(
-                    of: fittedCanvas(latest, in: bounds, sample: readoutOverlay?.snapshot()),
+                    of: fittedCanvas(latest, in: bounds, sample: readoutOverlay?.snapshot(), calibration: calibration),
                     colorSpace: CGColorSpaceCreateDeviceRGB(),
                     options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.8])
                 if lastJPEG == nil {
@@ -390,20 +398,24 @@ final class NinebotOutput {
             let width = sevenInch ? NinebotOutput.sevenInchFormat.width : NinebotOutput.width
             let height = sevenInch ? NinebotOutput.sevenInchFormat.height : NinebotOutput.height
             let sample = readoutOverlay?.snapshot()
-            if bmsOverlay == nil, sample?.model == nil,
+            let calibration = LeanCalibrationInstrumentOverlay.shared.snapshot()
+            if calibration == nil, bmsOverlay == nil, sample?.model == nil,
                CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
             var buffer: CVPixelBuffer?
             let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
                                              [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
             guard status == kCVReturnSuccess, let buffer else { throw ConfigurationError(CWL("无法分配九号缩放画面（{1}）", [String(describing: status)])) }
             let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-            compositor.context.render(fittedCanvas(image, in: bounds, sample: sample), to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
+            let canvas = fittedCanvas(image, in: bounds, sample: sample, calibration: calibration)
+            compositor.context.render(canvas, to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
             return buffer
         }
 
-        private func fittedCanvas(_ image: CVPixelBuffer, in bounds: CGRect, sample: LargeReadoutOverlay.Snapshot?) -> CIImage {
+        private func fittedCanvas(_ image: CVPixelBuffer, in bounds: CGRect, sample: LargeReadoutOverlay.Snapshot?,
+                                  calibration: LeanCalibrationInstrumentOverlay.Snapshot?) -> CIImage {
             let scene = LargeReadoutOverlay.compose(CIImage(cvPixelBuffer: image), in: bounds, overlay: readoutOverlay, sample: sample)
             let canvas = scene.image
+            if let calibration { return calibration.composited(over: canvas, in: bounds) }
             // In navigation mode avoid a floating BMS card over turn instructions. Charge remains a selectable readout.
             guard !scene.hasMapWindow, let bmsOverlay else { return canvas }
             let overlayWidth = bounds.width * CGFloat(bmsConfiguration.size.widthFraction)
@@ -457,6 +469,7 @@ final class NinebotOutput {
             encoder = nil
             latest = nil
             lastJPEG = nil
+            lastJPEGCalibration = nil
         }
     }
 }

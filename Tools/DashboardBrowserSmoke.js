@@ -44,6 +44,8 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     for (const script of scripts) new vm.Script(script, {filename: path});
     const controls = new Map(), events = new Map(), messages = [];
     const telemetry = {style: {}, hidden: true};
+    assert.match(html, /id="leanCalibration" role="status"[^>]*hidden/);
+    const projection = {};
     let bodyHTML = '', bodyUpdates = 0;
     let now = 0, nextTimer = 0;
     const timers = new Map();
@@ -57,8 +59,13 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
         }
         now = end;
     };
+    const style = () => ({setProperty(name, value) { this[name] = value; }});
     const makeNode = () => ({style: style(), textContent: '', innerHTML: '', attributes: {},
         getAttribute(name) { return this.attributes[name]; }, setAttribute(name, value) { this.attributes[name] = value; }});
+    const calibration = makeNode(); calibration.hidden = true;
+    projection['#leanCalibration'] = calibration;
+    projection['#leanCalibrationText'] = makeNode();
+    projection['#leanCalibrationProgress'] = makeNode();
     let nodes = new Map();
     const body = {
         get innerHTML() { return bodyHTML; },
@@ -77,7 +84,6 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     const dial = {style: {}, hidden: true, classList: {toggle(name, on) { on ? classes.add(name) : classes.delete(name); }}};
     const marker = {style: {}}, fill = {style: {}};
     const labels = Object.fromEntries(['gTop', 'gBottom', 'gLeft', 'gRight'].map(key => [key, {style: {}, textContent: ''}]));
-    const style = () => ({setProperty(name, value) { this[name] = value; }});
     const viewport = {style: style(), removeAttribute(name) { assert.equal(name, 'style'); this.style = style(); }};
     const sidebar = {hidden: true, dataset: {hide: 'Hide', show: 'Show'}};
     const view = {width: 800, height: 386, getBoundingClientRect() {
@@ -92,7 +98,7 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
     const fakeSend = message => messages.push(JSON.parse(JSON.stringify(message)));
     const context = vm.createContext({
         $: name => ({'#telemetry': telemetry, '#telemetryBody': body, '#picture': viewport, '#mapSidebar': sidebar,
-                     '#gravityDial': dial, '#gravityMarker': marker, '#gravityFill': fill})[name] || labels[name.slice(1)],
+                     '#gravityDial': dial, '#gravityMarker': marker, '#gravityFill': fill})[name] || projection[name] || labels[name.slice(1)],
         window, document, largeReadout: true, fmt: {width: 800, height: 386}, shown: true,
         useWebCodecs: true, decoder: null, showTouches: false, view, touchLayer,
         wake() {}, clearAudio() {}, ensureAudioPlayback() {}, send: fakeSend,
@@ -105,6 +111,34 @@ for (const path of ['RideDeck/Services/CarPlayCore/BrowserReceiverPage.swift', '
         + part(script, 'const fingers=new Map()', "$('#full').onclick="), context, {filename: path});
     const call = code => vm.runInContext(code, context);
     const approx = (x, y) => assert.ok(Math.abs(x - y) < 0.001, `${x} ≠ ${y}`);
+    const updateCalibration = state => { context.newCalibration = state; call('onText(newCalibration)'); };
+    const tapCalibration = (pointerId = 1) => controls.get('pointerdown')({pointerId, clientX: 400, clientY: 160, preventDefault() {}});
+    tapCalibration();
+    assert.equal(messages.at(-1).points.length, 1);
+    updateCalibration({type: 'leanCalibration', active: true, phase: 'upright', text: 'Hold upright', progress: .3});
+    assert.equal(calibration.hidden, false);
+    assert.equal(messages.at(-1).points.length, 0, 'release held touches when opening the passive calibration');
+    assert.equal(projection['#leanCalibrationText'].textContent, 'Hold upright');
+    assert.equal(projection['#leanCalibrationProgress'].style.transform, 'scaleX(0.3)');
+    const afterRelease = messages.length;
+    tapCalibration();
+    assert.equal(messages.length, afterRelease, 'calibration cannot forward a tap');
+    updateCalibration({type: 'leanCalibration', active: true, phase: 'left', text: 'Lean left', progress: 0, reduceMotion: true});
+    assert.equal(calibration.getAttribute('data-waiting'), '1');
+    assert.equal(calibration.getAttribute('data-reduce-motion'), '1');
+    document.hidden = true; events.get('visibilitychange')();
+    assert.equal(calibration.hidden, true);
+    updateCalibration({type: 'leanCalibration', active: true, phase: 'finished', text: 'Complete', progress: 1});
+    assert.equal(calibration.hidden, true, 'do not animate a hidden viewer');
+    document.hidden = false; events.get('visibilitychange')();
+    assert.deepEqual(messages.at(-1), {type: 'readoutVisibility', visible: true});
+    updateCalibration({type: 'leanCalibration', active: true, phase: 'finished', text: 'Complete', progress: 1});
+    assert.equal(calibration.hidden, false);
+    updateCalibration({type: 'leanCalibration', active: false});
+    assert.equal(calibration.hidden, true);
+    tapCalibration();
+    assert.equal(messages.at(-1).points.length, 1, 'leave normal CarPlay input intact after calibration');
+    call('clearFingers()'); messages.length = 0;
     const transmit = message => { context.newReadout = message; call('receiveReadout(newReadout)'); };
     const motion = (kph, overrides = {}) => ({kph, maximumKPH: 100, unitFactor: 1, stepMS: 1000 / 12,
         durationMS: 200, dropDurationMS: 120, quickDrop: 4, stop: 1, minChange: .5, staleMS: 750, ...overrides});

@@ -71,6 +71,9 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     private let trackSegmentLimit = 64
     private var placedMapCamera = false
     private var calibrationView: LeanCalibrationView?
+    private var smartCalibrationID: UUID?
+    private var pendingLeanReference: LeanReference?
+    private var calibrationCompletion: DispatchWorkItem?
 
     override var prefersStatusBarHidden: Bool { true }
 
@@ -122,11 +125,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(updateStatusMotion),
                                                name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
 
-        if RideRecorder.shared.snapshot.isRecording {
-            startRecordingIfNeeded()
-        } else {
-            beginLeanCalibration()
-        }
+        if !RideRecorder.shared.snapshot.isRecording { showMountSelection() }
     }
 
     override func viewDidLayoutSubviews() {
@@ -149,21 +148,19 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isHUDVisible = false
+        abandonSmartCalibration(returnToMounts: true)
         updateMapPresentation()
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
-        guard calibrationView != nil else { return }
-        TelemetryService.shared.onCalibrationPhase = nil
-        TelemetryService.shared.onCalibrationFailure = nil
-        TelemetryService.shared.cancelLeanCalibration()
+        calibrationCompletion?.cancel()
+        if let smartCalibrationID { TelemetryService.shared.cancelLeanCalibration(id: smartCalibrationID) }
     }
 
     // MARK: - 起骑校准
 
-    /// 起骑向导：可直接使用固定方向；其他支架仍可采样直立和左倾。
-    private func beginLeanCalibration() {
+    private func showMountSelection() {
         let overlay = LeanCalibrationView()
         view.addSubview(overlay)
         overlay.translatesAutoresizingMaskIntoConstraints = false
@@ -176,58 +173,83 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         overlay.alpha = 0
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.25) { overlay.alpha = 1 }
         let vehicleID = VehicleStore.shared.selectedVehicle.id
-        let preferences = LeanMountPreferences()
-        let telemetry = TelemetryService.shared
         calibrationView = overlay
 
-        overlay.onSkip = { [weak self, weak overlay] preset in
-            guard let self, let overlay, self.calibrationView === overlay else { return }
-            if let preset { preferences.save(preset, for: vehicleID) }
-            telemetry.applyLeanMount(preset, resetPassiveReference: false)
-            self.finishCalibration(overlay)
+        overlay.onSkip = { [weak self, weak overlay] preset, fromSmart in
+            guard let self, let overlay else { return }
+            self.finishCalibration(overlay, vehicleID: vehicleID, using: .preset(preset),
+                                   remember: fromSmart ? nil : preset)
         }
         overlay.onUsePreset = { [weak self, weak overlay] preset in
-            guard let self, let overlay, self.calibrationView === overlay else { return }
-            preferences.save(preset, for: vehicleID)
-            telemetry.applyLeanMount(preset, resetPassiveReference: false)
-            self.finishCalibration(overlay)
+            guard let self, let overlay else { return }
+            self.finishCalibration(overlay, vehicleID: vehicleID, using: .preset(preset), remember: preset)
         }
-        overlay.onCustomCalibration = { telemetry.beginLeanCalibration() }
-        overlay.onBackToMounts = { telemetry.cancelLeanCalibration() }
-        overlay.onConfirmUpright = { telemetry.confirmUpright() }
-        overlay.onStartRide = { [weak self, weak overlay] in
-            guard let self, let overlay, self.calibrationView === overlay else { return }
-            preferences.save(nil, for: vehicleID)
-            self.finishCalibration(overlay)
+        overlay.onSmartCalibration = { [weak self, weak overlay] in
+            guard let self, let overlay, self.canCalibrate(overlay),
+                  !RideRecorder.shared.snapshot.isRecording, self.smartCalibrationID == nil else { return }
+            self.startSmartCalibration(overlay, vehicleID: vehicleID)
         }
-        telemetry.onCalibrationPhase = { [weak self, weak overlay] update in
-            guard let overlay, self?.calibrationView === overlay else { return }
-            overlay.render(phase: update.phase, progress: update.progress, leanFromUpright: update.leanFromUpright)
-        }
-        telemetry.onCalibrationFailure = { [weak self, weak overlay] message in
-            guard let overlay, self?.calibrationView === overlay else { return }
-            overlay.render(failure: message)
-        }
-        overlay.showMounts(selected: preferences.mount(for: vehicleID))
+        overlay.onBackToMounts = { [weak self] in self?.abandonSmartCalibration() }
+        overlay.showMounts(selected: LeanMountPreferences().mount(for: vehicleID))
     }
 
-    private func finishCalibration(_ overlay: LeanCalibrationView) {
-        let telemetry = TelemetryService.shared
-        telemetry.onCalibrationPhase = nil
-        telemetry.onCalibrationFailure = nil
-        telemetry.cancelLeanCalibration()
+    private func canCalibrate(_ overlay: LeanCalibrationView) -> Bool {
+        calibrationView === overlay && isHUDVisible && overlay.window != nil &&
+            UIApplication.shared.applicationState == .active
+    }
+
+    private func startSmartCalibration(_ overlay: LeanCalibrationView, vehicleID: UUID) {
+        let id = UUID()
+        smartCalibrationID = id
+        TelemetryService.shared.beginLeanCalibration(id: id) { [weak self, weak overlay] update in
+            guard let self, let overlay, self.smartCalibrationID == id, self.canCalibrate(overlay) else { return }
+            overlay.render(update.status)
+            guard let reference = update.reference else { return }
+            self.pendingLeanReference = reference
+            // Keep the completion visible to both screens before starting. Back,
+            // Skip, dismissal and lock-screen transitions can still revoke it.
+            let work = DispatchWorkItem { [weak self, weak overlay] in
+                guard let self, let overlay, self.smartCalibrationID == id, self.canCalibrate(overlay),
+                      let reference = self.pendingLeanReference else { return }
+                self.finishCalibration(overlay, vehicleID: vehicleID, using: .smart(reference))
+            }
+            self.calibrationCompletion = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)
+        }
+    }
+
+    private func abandonSmartCalibration(returnToMounts: Bool = false) {
+        guard let id = smartCalibrationID else { return }
+        smartCalibrationID = nil
+        calibrationCompletion?.cancel()
+        calibrationCompletion = nil
+        pendingLeanReference = nil
+        TelemetryService.shared.cancelLeanCalibration(id: id)
+        if returnToMounts { calibrationView?.returnToMounts() }
+    }
+
+    private func finishCalibration(_ overlay: LeanCalibrationView, vehicleID: UUID, using choice: RideLeanChoice,
+                                   remember preset: LeanMountPreset? = nil) {
+        guard canCalibrate(overlay) else { return }
+        let vehicle = VehicleStore.shared.selectedVehicle
+        let recorder = RideRecorder.shared
+        guard vehicle.id == vehicleID else { abandonSmartCalibration(returnToMounts: true); return }
+        abandonSmartCalibration()
         calibrationView = nil
-        startRecordingIfNeeded()
+        if !recorder.snapshot.isRecording {
+            guard recorder.start(vehicle: vehicle, leanChoice: choice) else {
+                calibrationView = overlay
+                overlay.returnToMounts()
+                return
+            }
+            if let preset { LeanMountPreferences().save(preset, for: vehicleID) }
+        }
+        loadExistingTrack()
+        refresh(with: recorder.snapshot)
+        refreshState()
+        overlay.isUserInteractionEnabled = false
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.22, animations: { overlay.alpha = 0 },
                        completion: { _ in overlay.removeFromSuperview() })
-    }
-
-    private func startRecordingIfNeeded() {
-        guard !RideRecorder.shared.snapshot.isRecording else { return }
-        RideRecorder.shared.start(vehicle: VehicleStore.shared.selectedVehicle)
-        loadExistingTrack()
-        refresh(with: RideRecorder.shared.snapshot)
-        refreshState()
     }
 
     // MARK: - 显示层搭建
@@ -480,6 +502,7 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
          .carPlayStatusChanged,
          .rideDeckSettingsChanged,
          .rideDeckThemeChanged,
+         UIApplication.willResignActiveNotification,
          UIApplication.didEnterBackgroundNotification,
          UIApplication.didBecomeActiveNotification].forEach {
             NotificationCenter.default.addObserver(self, selector: #selector(handle(_:)),
@@ -511,6 +534,8 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
             }
         case .rideDeckThemeChanged:
             applyTheme()
+        case UIApplication.willResignActiveNotification:
+            abandonSmartCalibration(returnToMounts: true)
         case UIApplication.didEnterBackgroundNotification:
             inForeground = false
             updateMapPresentation()
@@ -530,8 +555,6 @@ final class RideHUDViewController: UIViewController, MKMapViewDelegate {
         speedValueLabel.text = units.formattedSpeed(max(0, snapshot.speed), digits: 0)
         leanValueLabel.text = TelemetryService.shared.hasLeanReading ? "\(Int(snapshot.lean.rounded()))" : "—"
         leanValueLabel.accessibilityLabel = TelemetryService.shared.hasSignedLean ? "实时倾角" : "参考倾角"
-        let telemetry = TelemetryService.shared
-        calibrationView?.updateLeanCheck(signedDegrees: telemetry.hasSignedLean ? telemetry.signedLean : nil)
         gValueLabel.text = String(format: "%.2f", max(0, snapshot.gForce))
         altitudeValueLabel.text = "\(Int(snapshot.altitude.rounded()))"
 

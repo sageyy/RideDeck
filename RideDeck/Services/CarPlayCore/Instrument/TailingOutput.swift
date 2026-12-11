@@ -252,8 +252,10 @@ final class TailingOutputSession: @unchecked Sendable {
             autoreleasepool {
                 let source = CIImage(cvPixelBuffer: buffer)
                 let bounds = CGRect(origin: .zero, size: TailingOutput.canvasSize)
-                let image = LargeReadoutOverlay.compose(source, in: bounds, overlay: readoutOverlay,
-                                                        sample: readoutOverlay?.snapshot()).image
+                let canvas = LargeReadoutOverlay.compose(source, in: bounds, overlay: readoutOverlay,
+                                                         sample: readoutOverlay?.snapshot()).image
+                let calibration = LeanCalibrationInstrumentOverlay.shared.snapshot()
+                let image = calibration?.composited(over: canvas, in: bounds) ?? canvas
                 do {
                     let encoded = try TailingJPEGEncoder.encode(image, context: context, colorSpace: colorSpace)
                     reportedJPEGError = false

@@ -94,14 +94,16 @@ final class RideRecorder {
 
     // MARK: 生命周期
 
-    func start(vehicle: Vehicle) {
-        guard pendingDraft == nil, !snapshot.isRecording else { return }
+    @discardableResult
+    func start(vehicle: Vehicle, leanChoice: RideLeanChoice) -> Bool {
+        guard pendingDraft == nil, !snapshot.isRecording else { return false }
         reset()
         self.vehicle = vehicle
         rideID = UUID()
         startedAt = Date()
-        TelemetryService.shared.captureFallbackReference()
+        TelemetryService.shared.beginRide(using: leanChoice)
         beginRecording()
+        return true
     }
 
     private func beginRecording() {
@@ -141,6 +143,7 @@ final class RideRecorder {
         let record = buildRecord()
         guard RideStore.shared.save(record: record) else { checkpoint(); return nil }
         removeCommittedDraft()
+        endLeanSession()
         reset()
         publishState()
         return record
@@ -150,6 +153,7 @@ final class RideRecorder {
     func discard() -> Bool {
         do { try draftFile.remove() } catch { return false }
         pendingDraft = nil
+        if snapshot.isRecording { endLeanSession() }
         reset()
         publishState()
         return true
@@ -181,9 +185,17 @@ final class RideRecorder {
         leanPeaks = RideLeanPeaks(maximum: draft.maxLean, left: draft.maxLeftLean, right: draft.maxRightLean)
         gPeak = RideGPeak(maximum: draft.maxG)
         maxAltitude = draft.maxAltitude
+        // Learned transforms intentionally do not survive a process restart.
+        let preset = LeanMountPreferences().mount(for: draft.vehicleID)
+        TelemetryService.shared.beginRide(using: .preset(preset), useRecentFallback: false)
         pendingDraft = nil
         beginRecording()
         return true
+    }
+
+    private func endLeanSession() {
+        let preset = LeanMountPreferences().mount(for: VehicleStore.shared.selectedVehicle.id)
+        TelemetryService.shared.endRide(restoring: preset)
     }
 
     func saveDraft() -> Bool {

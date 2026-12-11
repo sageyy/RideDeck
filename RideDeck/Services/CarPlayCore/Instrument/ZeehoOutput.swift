@@ -369,7 +369,8 @@ final class ZeehoOutput {
 
         private func fittedImage(_ image: CVPixelBuffer, to size: InstrumentFrameSize) throws -> CVPixelBuffer {
             let width = size.width, height = size.height
-            if CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
+            let calibration = LeanCalibrationInstrumentOverlay.shared.snapshot()
+            if calibration == nil, CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
             var buffer: CVPixelBuffer?
             let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
                                              [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
@@ -382,7 +383,9 @@ final class ZeehoOutput {
                 translationX: destination.minX - scaled.extent.minX,
                 y: destination.minY - scaled.extent.minY))
             let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-            compositor.context.render(positioned.composited(over: CIImage(color: .black)).cropped(to: bounds),
+            let fitted = positioned.composited(over: CIImage(color: .black)).cropped(to: bounds)
+            let canvas = calibration?.composited(over: fitted, in: bounds) ?? fitted
+            compositor.context.render(canvas,
                                       to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
             return buffer
         }

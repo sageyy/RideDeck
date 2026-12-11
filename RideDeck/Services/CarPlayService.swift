@@ -85,6 +85,11 @@ final class CarPlayService {
             }
         }
         pathMonitor.start(queue: DispatchQueue(label: "RideDeck.CarPlay.wifi"))
+        for name in [Notification.Name.leanCalibrationStatusChanged, UIAccessibility.reduceMotionStatusDidChangeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.refreshLeanCalibrationProjection()
+            }
+        }
         NotificationCenter.default.addObserver(forName: .rideDeckDashboardPresentationChanged, object: nil, queue: .main) { [weak self] note in
             guard let self, let overlay = self.readoutOverlay, note.object as? UUID == overlay.vehicleID else { return }
             let (presentation, speedMode, highSensitivity) = self.outputSettings.liveDashboardConfiguration()
@@ -109,6 +114,16 @@ final class CarPlayService {
                 self.keepAlive.start()
             }
             if key == SettingsStore.keepAliveCarPlayKey { self.updatePictureInPictureConfiguration() }
+        }
+    }
+
+    private func refreshLeanCalibrationProjection() {
+        guard let receiver else { return }
+        let status = TelemetryService.shared.calibrationStatus
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        receiver.setLeanCalibrationStatus(status, reduceMotion: reduceMotion)
+        if mode.instrument {
+            LeanCalibrationInstrumentOverlay.shared.update(status, reduceMotion: reduceMotion)
         }
     }
 
@@ -357,6 +372,7 @@ final class CarPlayService {
         receiver.start(configuration: config, identity: identity, advertise: true,
                        waitForAirPlayPublication: sameDeviceBrowser, preferredViewer: primaryViewer,
                        readoutOverlay: readoutOverlay)
+        refreshLeanCalibrationProjection()
         if skippedLocalVideo && mode != .airPlay { receiver.reduceBackgroundLoad() }
         setNightMode(from: outputSettings.carPlayAppearance)
         attachBMS()
@@ -507,6 +523,7 @@ final class CarPlayService {
         adaptationWork?.cancel(); adaptationWork = nil
         probe.stop(); bluetooth.stop(); controlBrowser.stop()
         readoutOverlay?.select(.off); readoutOverlay = nil
+        LeanCalibrationInstrumentOverlay.shared.update(nil, reduceMotion: false)
         receiver?.stop(); receiver = nil
         airPlayItem = nil; airPlayRoute = nil; airPlayPlayer?.pause(); airPlayPlayer = nil
         pictureInPicture?.stop(); surface?.reset()

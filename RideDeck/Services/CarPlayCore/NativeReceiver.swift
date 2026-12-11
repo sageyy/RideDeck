@@ -124,6 +124,11 @@ final class NativeReceiver {
 
     func refreshBrowserReadout() { videoOutput.refreshReadout() }
 
+    func setLeanCalibrationStatus(_ status: LeanCalibrationStatus?, reduceMotion: Bool) {
+        // Order this after start/stop on the receiver queue, including on reconnect.
+        queue.async { [weak self] in self?.videoOutput.setLeanCalibrationStatus(status, reduceMotion: reduceMotion) }
+    }
+
     func start(configuration: ReceiverConfiguration, identity: AccessoryIdentity, advertise: Bool = true,
                waitForAirPlayPublication: Bool = false, preferredViewer: UUID? = nil, readoutOverlay: LargeReadoutOverlay? = nil) {
         let listening = onListening
@@ -226,7 +231,7 @@ final class NativeReceiver {
                         let output = KoveOutput(); self.koveTouringOutput = output
                         output.start(localAddress: configuration.address, dashboardAddress: target, device: device,
                             profile: .touring, onState: transportState, onLog: transportLog,
-                            onControl: { [weak self] in self?.press($0) }, requestKeyframe: keyframe,
+                            onControl: { [weak self] in self?.press($0, fromInstrument: true) }, requestKeyframe: keyframe,
                             onLink: onTransportLink, onFailure: onTransportFailure,
                             readoutOverlay: readoutOverlay)
                     }
@@ -423,8 +428,9 @@ final class NativeReceiver {
             self.activeMedia?.touch(contacts)
         }
     }
-    func press(_ control: CarPlayControl) {
+    func press(_ control: CarPlayControl, fromInstrument: Bool = false) {
         queue.async { [weak self] in
+            if fromInstrument, LeanCalibrationInstrumentOverlay.shared.isActive { return }
             guard let self, let media = self.activeMedia else { self?.log(CWL("CarPlay 尚未连接，无法发送「{1}」", [String(describing: control.title)])); return }
             let knobUp = CarPlayInfo.knobReport()
             switch control {

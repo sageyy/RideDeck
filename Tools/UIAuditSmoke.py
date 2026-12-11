@@ -147,6 +147,51 @@ class UIAuditSmoke(unittest.TestCase):
         for per_frame_driver in ("CADisplayLink", "Timer.scheduledTimer"):
             self.assertNotIn(per_frame_driver, selection)
 
+    def test_smart_lean_calibration_is_automatic_and_ride_scoped(self):
+        overlay = read("RideDeck/Views/LeanCalibrationView.swift")
+        for label in ("智能校准", "智能倾角校准", "开始骑行", "返回", "跳过", "1 直立取样", "2 左倾取样"):
+            self.assertIn(f'"{label}"', overlay)
+        self.assertNotIn("确认直立", overlay)
+        self.assertIn("LeanMountPreset.allCases.map", overlay)
+        self.assertIn("accessibilityViewIsModal = true", overlay)
+        self.assertIn("onSkip?(selectedPreset, renderedStatus != nil)", overlay)
+
+        hud = read("RideDeck/ViewControllers/RideHUDViewController.swift")
+        self.assertIn("overlay.window != nil", hud)
+        self.assertIn("remember: fromSmart ? nil : preset", hud)
+        self.assertIn("UIApplication.willResignActiveNotification:\n            abandonSmartCalibration(returnToMounts: true)", hud)
+        disappear = hud.split("override func viewWillDisappear", 1)[1].split("deinit", 1)[0]
+        self.assertIn("abandonSmartCalibration(returnToMounts: true)", disappear)
+        self.assertIn("pendingLeanReference = nil", hud)
+        self.assertIn("using: .smart(reference)", hud)
+        self.assertIn("smartCalibrationID == id", hud)
+        self.assertNotIn("save(nil,", hud)
+
+        telemetry = read("RideDeck/Services/Telemetry.swift")
+        self.assertIn("guard !RideRecorder.shared.snapshot.isRecording else { return }", telemetry)
+        self.assertIn("request.id == id else { return }", telemetry)
+        self.assertIn("motion.deviceMotionUpdateInterval = 1.0 / 30.0", telemetry)
+        sampling = telemetry.split("private func handleCalibration", 1)[1].split("private func failCapture", 1)[0]
+        self.assertNotIn("leanBasis", sampling, "sampling cannot install the taught transform")
+        recorder = read("RideDeck/Services/RideRecorder.swift")
+        finish = recorder.split("func finish()", 1)[1].split("func resumeDraft()", 1)[0]
+        self.assertEqual(finish.count("endLeanSession()"), 2)
+        self.assertIn("beginRide(using: .preset(preset), useRecentFallback: false)", recorder)
+
+    def test_calibration_projection_uses_existing_output_without_controls(self):
+        car_play = read("RideDeck/Services/CarPlayService.swift")
+        self.assertIn("TelemetryService.shared.calibrationStatus", car_play)
+        self.assertIn("LeanCalibrationInstrumentOverlay.shared.update(nil, reduceMotion: false)", car_play)
+        server = read("RideDeck/Services/CarPlayCore/VideoOutputServer.swift")
+        for command in ("touches", "control"):
+            self.assertIn(f'case "{command}":\n            guard leanCalibrationStatus == nil else {{ return }}', server)
+        self.assertIn("for client in self.visibleReadoutViewers { self.sendLeanCalibration(to: client) }", server)
+        instrument = read("RideDeck/Services/CarPlayCore/LeanCalibrationInstrumentOverlay.swift")
+        self.assertIn("guard let presentation else { return nil }", instrument)
+        self.assertIn("cachedCard", instrument)
+        self.assertNotIn("Timer", instrument)
+        self.assertNotIn("CVPixelBufferCreate", instrument)
+
     def test_key_controls_use_shared_style(self):
         expected = {
             "ViewControllers/HomeViewController.swift": ["RDAdaptiveGrid()", "switchButton.rd_style(.secondary", "castButton.rd_style(.primary", "castPreview.rd_applyCardStyle"],

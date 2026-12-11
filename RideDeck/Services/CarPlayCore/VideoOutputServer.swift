@@ -118,6 +118,8 @@ final class VideoOutputServer {
     private var hls: CarPlayHLS?
     private var hlsKeyframeTimer: DispatchSourceTimer?
     private var readoutOverlay: LargeReadoutOverlay?
+    private var leanCalibrationStatus: LeanCalibrationStatus?
+    private var reduceCalibrationMotion = false
     private var largeReadoutTimer: DispatchSourceTimer?
     private var largeReadoutInterval: TimeInterval?
     #if DEBUG
@@ -469,12 +471,16 @@ final class VideoOutputServer {
             sendSourceStatus(to: client)
             updateLargeReadoutTimer()
             sendReadout(to: client)
+            if client.readoutVisible, leanCalibrationStatus != nil { sendLeanCalibration(to: client) }
             replayGOP(to: client)
         case "readoutVisibility":
             guard client.browserReady, let visible = object["visible"] as? Bool else { return }
             client.readoutVisible = visible
             updateLargeReadoutTimer()
-            if visible { sendReadout(to: client) }
+            if visible {
+                sendReadout(to: client)
+                sendLeanCalibration(to: client)
+            }
         case "audio":
             client.wantsAudio = client.usesAudioClock && object["enabled"] as? Bool == true
         case "keyframe":
@@ -488,6 +494,7 @@ final class VideoOutputServer {
             client.reportedMessages += 1
             onLog?(CWL("浏览器 {1} {2}：{3}", [String(describing: client.peer), String(describing: type == "error" ? CWL("错误") : CWL("信息")), String(describing: text.prefix(300))]))
         case "touches":
+            guard leanCalibrationStatus == nil else { return }
             // Every finger this viewer currently holds; fingers missing from the list are released.
             guard let list = object["points"] as? [[String: Any]], list.count <= 10 else { throw WebSocketError.invalidTouch }
             let points = try list.map { item -> TouchPoint in
@@ -501,6 +508,7 @@ final class VideoOutputServer {
             client.touching = !points.isEmpty
             onTouches?(client.id.uuidString, points)
         case "control":
+            guard leanCalibrationStatus == nil else { return }
             guard let name = object["name"] as? String, let control = CarPlayControl(rawValue: name) else { break }
             onControl?(control)
         case "display":
@@ -815,6 +823,8 @@ final class VideoOutputServer {
         hlsKeyframeTimer?.cancel(); hlsKeyframeTimer = nil
         stopLargeReadoutTimer()
         readoutOverlay = nil
+        leanCalibrationStatus = nil
+        reduceCalibrationMotion = false
         generation = UUID(); listener?.cancel(); listener = nil
         secureListener?.cancel(); secureListener = nil; securePort = nil
         httpsRoot = nil; hls = nil; browserAudio = false; sourceState = .awaitingControl
@@ -844,6 +854,33 @@ final class VideoOutputServer {
                 }
             }
         }
+    }
+
+    /// One small snapshot per changed stage or progress tick; no new video or timer.
+    func setLeanCalibrationStatus(_ status: LeanCalibrationStatus?, reduceMotion: Bool) {
+        queue.async { [weak self] in
+            guard let self, self.leanCalibrationStatus != status || self.reduceCalibrationMotion != reduceMotion else { return }
+            self.leanCalibrationStatus = status
+            self.reduceCalibrationMotion = reduceMotion
+            if status != nil {
+                for client in self.clients.values where client.touching {
+                    client.touching = false
+                    self.onTouches?(client.id.uuidString, [])
+                }
+            }
+            for client in self.visibleReadoutViewers { self.sendLeanCalibration(to: client) }
+        }
+    }
+
+    private func sendLeanCalibration(to client: Client) {
+        var message: [String: Any] = ["type": "leanCalibration", "active": leanCalibrationStatus != nil]
+        if let status = leanCalibrationStatus {
+            message["phase"] = status.phase.rawValue
+            message["text"] = status.projectionText(english: CarWithinLanguage.isEnglish)
+            message["progress"] = status.progress
+            message["reduceMotion"] = reduceCalibrationMotion
+        }
+        sendJSON(message, to: client)
     }
 
     private var visibleReadoutViewers: [Client] {
