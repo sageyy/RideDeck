@@ -95,6 +95,9 @@ final class BackgroundKeepAlive {
 
     private func revive(reason: String) {
         guard isRunning else { return }
+        // An interruption-end or a route change can arrive right after the user starts music.
+        // Reactivating here would take focus back and pause the track that just started.
+        guard !AVAudioSession.sharedInstance().isOtherAudioPlaying else { return }
         restarts += 1
         let ok = play(reason: reason)
         // Log the first few and then every 10th so a flapping session cannot flood the log.

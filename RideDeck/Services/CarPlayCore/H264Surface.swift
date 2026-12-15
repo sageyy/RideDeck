@@ -7,6 +7,9 @@ final class H264Surface: UIView {
     private var display: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
     var pictureInPictureLayer: AVSampleBufferDisplayLayer { display }
     var onFirstFrameEnqueued: (() -> Void)?
+    /// While the system PiP window owns this layer, ready-for-display is not a reliable signal.
+    /// Treating it as a decoder failure flushes the live picture and leaves PiP on a frozen frame.
+    var pictureInPictureActive = false
     var isReadyForPictureInPicture: Bool {
         guard format != nil, !awaitingKeyframe, !rendererNeedsRecovery, window != nil, !isHidden, !bounds.isEmpty else { return false }
         if #available(iOS 17.4, *) { return display.isReadyForDisplay }
@@ -96,7 +99,7 @@ final class H264Surface: UIView {
         } else if awaitingKeyframe {
             onKeyframeNeeded?(CWL("回到前台等待关键帧"))
         }
-        if #available(iOS 17.4, *), !display.isReadyForDisplay {
+        if #available(iOS 17.4, *), !pictureInPictureActive, !display.isReadyForDisplay {
             checkingDisplaySince = ProcessInfo.processInfo.systemUptime
             onKeyframeNeeded?(CWL("回到前台等待显示"))
         }
@@ -166,7 +169,7 @@ final class H264Surface: UIView {
             guard !rendererNeedsRecovery else { return }
         } else if pending.count >= 15 || pendingBytes > 8 * 1024 * 1024 {
             recover(reason: CWL("显示积压 {1} 帧", [String(describing: pending.count)]))
-        } else if #available(iOS 17.4, *) {
+        } else if #available(iOS 17.4, *), !pictureInPictureActive {
             if display.isReadyForDisplay {
                 checkingDisplaySince = nil
             } else if hasEnqueuedFrame {

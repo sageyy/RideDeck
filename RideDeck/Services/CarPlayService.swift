@@ -383,8 +383,11 @@ final class CarPlayService {
             }
         }
         _ = screenView
-        skippedLocalVideo = UIApplication.shared.applicationState == .background
         updatePictureInPictureConfiguration()
+        // A session started in the background must keep feeding the layer when PiP owns it,
+        // otherwise the system window stays on the frame captured before the connection.
+        let keepsLocalVideo = pictureInPicture?.canKeepSessionInBackground == true
+        skippedLocalVideo = UIApplication.shared.applicationState == .background && !keepsLocalVideo
         if mode.instrument || mode == .carLife || mode == .carLink { setOutput("正在连接\(outputSettings.outputTitle(for: mode))…") }
         if mode == .airPlay { setOutput("正在准备 AirPlay 画面…") }
         receiver.start(configuration: config, identity: identity, advertise: true,

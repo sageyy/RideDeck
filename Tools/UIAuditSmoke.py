@@ -375,6 +375,35 @@ class UIAuditSmoke(unittest.TestCase):
         hud = read("RideDeck/ViewControllers/RideHUDViewController.swift")
         self.assertRegex(hud, r"if service.isConnected \{\s*if isShowingCarPlay \{ refreshCarPlayLayer\(\) \} else \{ switchToCarPlay\(\) \}\s*view\.layoutIfNeeded\(\)\s*\}\s*service\.startPictureInPicture")
 
+    def test_music_is_not_interrupted_by_handlebar_media_session(self):
+        capture = read("RideDeck/Services/CarPlayCore/HandlebarKeyStore.swift")
+        keep_alive = read("RideDeck/Services/CarPlayCore/BackgroundKeepAlive.swift")
+        hold = capture.split("private func holdAudioSession()", 1)[1].split("private func startMediaWatchdog()", 1)[0]
+        self.assertIn("guard !session.isOtherAudioPlaying else", hold)
+        self.assertIn("BackgroundKeepAlive.prefersMixWithOthers = true", hold)
+        watchdog = capture.split("private func startMediaWatchdog()", 1)[1].split("private func releaseAudioSession()", 1)[0]
+        self.assertIn("if AVAudioSession.sharedInstance().isOtherAudioPlaying", watchdog)
+        self.assertIn("self.yieldAudioSession()", watchdog)
+        self.assertIn("private func yieldAudioSession()", capture)
+        interruption = capture.split("@objc private func handleInterruption", 1)[1].split("private static func silentWave", 1)[0]
+        self.assertIn("if keepAlivePlayer != nil { yieldAudioSession() }", interruption)
+        now_playing = capture.split("func refreshNowPlaying()", 1)[1].split("private func clearNowPlaying()", 1)[0]
+        self.assertIn("guard !AVAudioSession.sharedInstance().isOtherAudioPlaying else { return }", now_playing)
+        revive = keep_alive.split("private func revive(reason: String)", 1)[1].split("private func play(reason: String?)", 1)[0]
+        self.assertIn("guard !AVAudioSession.sharedInstance().isOtherAudioPlaying else { return }", revive)
+
+    def test_picture_in_picture_keeps_receiving_frames_while_system_window_is_active(self):
+        surface = read("RideDeck/Services/CarPlayCore/H264Surface.swift")
+        pip = read("RideDeck/Services/CarPlayCore/CarPlayPictureInPicture.swift")
+        service = read("RideDeck/Services/CarPlayService.swift")
+        self.assertIn("var pictureInPictureActive = false", surface)
+        self.assertIn("} else if #available(iOS 17.4, *), !pictureInPictureActive {", surface)
+        self.assertIn("if #available(iOS 17.4, *), !pictureInPictureActive, !display.isReadyForDisplay", surface)
+        self.assertIn("acceptsStarts && (waitingForReadiness || isStarting || isActive || awaitingSystemStart)", pip)
+        self.assertIn("surface.pictureInPictureActive = true", pip)
+        self.assertIn("surface.pictureInPictureActive = false", pip)
+        self.assertIn("skippedLocalVideo = UIApplication.shared.applicationState == .background && !keepsLocalVideo", service)
+
     def test_check_update_falls_back_without_manifest_and_release_uploads_it(self):
         about = read("RideDeck/ViewControllers/AboutViewController.swift")
         self.assertIn("let service = AppReleaseService()", about)

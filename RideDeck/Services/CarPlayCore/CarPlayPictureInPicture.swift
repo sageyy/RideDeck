@@ -17,7 +17,7 @@ final class CarPlayPictureInPicture: NSObject {
     private var acceptsStarts = true
     private(set) var isStarting = false
     var isActive: Bool { controller?.isPictureInPictureActive == true }
-    var canKeepSessionInBackground: Bool { acceptsStarts && (isStarting || isActive || awaitingSystemStart) }
+    var canKeepSessionInBackground: Bool { acceptsStarts && (waitingForReadiness || isStarting || isActive || awaitingSystemStart) }
     var onLog: ((String) -> Void)?
     var onFailure: (() -> Void)?
     var onStopped: (() -> Void)?
@@ -169,6 +169,7 @@ extension CarPlayPictureInPicture: AVPictureInPictureControllerDelegate {
             pictureInPictureController.stopPictureInPicture()
             return
         }
+        surface.pictureInPictureActive = true
         onLog?(CWL("系统画中画已开启"))
     }
 
@@ -180,6 +181,7 @@ extension CarPlayPictureInPicture: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         clearStartState()
+        surface.pictureInPictureActive = false
         guard acceptsStarts else { return }
         onLog?(CWL("系统画中画已关闭"))
         onStopped?()

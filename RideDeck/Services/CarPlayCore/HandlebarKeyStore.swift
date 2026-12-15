@@ -477,9 +477,16 @@ final class HandlebarMediaCapture: NSObject {
             onLog?(CWL("跳过媒体会话接管：CarPlay 音频正在输出"))
             return
         }
+        let session = AVAudioSession.sharedInstance()
+        // Taking the category back while another app is playing is what stops music the
+        // moment the user presses play. Let that app keep focus until it stops by itself.
+        guard !session.isOtherAudioPlaying else {
+            BackgroundKeepAlive.prefersMixWithOthers = true
+            onLog?(CWL("跳过媒体会话接管：其它音频正在播放"))
+            return
+        }
         BackgroundKeepAlive.prefersMixWithOthers = false
         do {
-            let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default, options: [])
             try session.setActive(true)
             let player = try AVAudioPlayer(data: Self.silentWave())
@@ -504,6 +511,10 @@ final class HandlebarMediaCapture: NSObject {
         guard watchdog == nil else { return }
         let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
             guard let self, self.isRunning, self.needsMediaSession else { return }
+            if AVAudioSession.sharedInstance().isOtherAudioPlaying {
+                if self.keepAlivePlayer != nil { self.yieldAudioSession() }
+                return
+            }
             guard let player = self.keepAlivePlayer else {
                 if !CarPlayAudio.isStreamingAudio { self.refreshNowPlaying() }
                 return
@@ -539,11 +550,25 @@ final class HandlebarMediaCapture: NSObject {
         }
     }
 
+    /// Give focus back immediately when another app starts audio. The watchdog stays alive so the
+    /// key channel can take over again once that audio ends; neither silent loop fights the music.
+    private func yieldAudioSession() {
+        keepAlivePlayer?.stop()
+        keepAlivePlayer = nil
+        sessionHeld = false
+        BackgroundKeepAlive.prefersMixWithOthers = true
+        clearNowPlaying()
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        onLog?(CWL("其它音频正在播放，媒体按键通道让出音频焦点"))
+    }
+
     @objc private func handleInterruption(_ note: Notification) {
         guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
-        case .began: onLog?(CWL("媒体会话被打断：按键暂时交给其它播放器"))
+        case .began:
+            onLog?(CWL("媒体会话被打断：按键暂时交给其它播放器"))
+            if keepAlivePlayer != nil { yieldAudioSession() }
         case .ended: onLog?(CWL("媒体会话打断结束"))
         @unknown default: break
         }
@@ -575,7 +600,8 @@ final class HandlebarMediaCapture: NSObject {
         prepareVolumeControl()
         pinVolumeIfLocked()
         guard needsMediaSession else { return }
-        // The takeover is skipped while CarPlay audio streams, so retry it on every refresh.
+        guard !AVAudioSession.sharedInstance().isOtherAudioPlaying else { return }
+        // The takeover is skipped while CarPlay audio streams or music is playing, so retry on every refresh.
         if keepAlivePlayer == nil { holdAudioSession() }
         guard keepAlivePlayer != nil else { return }
         let session = AVAudioSession.sharedInstance()
