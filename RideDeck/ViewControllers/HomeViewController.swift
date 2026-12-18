@@ -946,8 +946,10 @@ final class VehicleSetupGuideViewController: UIViewController {
     private let steps = [
         Step(symbol: "plus.circle.fill", title: "添加你的车辆",
              detail: "先保存车辆名称和车型，RideDeck 才能为它保存独立的连接和投屏设置。"),
-        Step(symbol: "link.circle.fill", title: "连接仪表",
-             detail: "在车辆页绑定仪表的 Wi‑Fi 或蓝牙，回到主页就能看到连接状态。"),
+        Step(symbol: "wifi", title: "连接车辆仪表 Wi‑Fi",
+             detail: "在车辆页绑定车辆仪表的 Wi‑Fi 名称和密码，RideDeck 会按这辆车保存连接设置。"),
+        Step(symbol: "bluetooth", title: "连接车辆蓝牙",
+             detail: "在车辆页绑定车辆仪表的蓝牙设备，便于连接仪表和使用车辆按键。"),
         Step(symbol: "bolt.circle.fill", title: "一键启动",
              detail: "准备完成后，点主页的“一键启动”即可开始投屏和骑行记录。")
     ]

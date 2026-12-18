@@ -719,9 +719,7 @@ final class VehicleEditViewController: RDSettingsPageHost,
         return ssid
     }
 
-    private func saveVehicle(makeCurrent: Bool,
-                             allowWiFiRemoval: Bool = false,
-                             allowMissingConnections: Bool = false) {
+    private func saveVehicle(makeCurrent: Bool, allowWiFiRemoval: Bool = false) {
         view.endEditing(true)
         if let oldSSID = draft.boundWiFiSSID, enteredWiFiSSID == nil, !allowWiFiRemoval {
             let alert = UIAlertController(title: "解除 Wi-Fi 绑定？",
@@ -736,22 +734,13 @@ final class VehicleEditViewController: RDSettingsPageHost,
                 self.refreshPageDetails()
             })
             alert.addAction(UIAlertAction(title: "解除绑定并保存", style: .destructive) { [weak self] _ in
-                self?.saveVehicle(makeCurrent: makeCurrent,
-                                  allowWiFiRemoval: true,
-                                  allowMissingConnections: allowMissingConnections)
+                self?.saveVehicle(makeCurrent: makeCurrent, allowWiFiRemoval: true)
             })
             present(alert, animated: true)
             return
         }
         let original = draft
         guard syncDraftFromFields(allowWiFiRemoval: allowWiFiRemoval) else { return }
-        if isNew, !allowMissingConnections {
-            let missing = missingConnectionBindings()
-            if !missing.isEmpty {
-                presentMissingConnectionPrompt(missing, makeCurrent: makeCurrent)
-                return
-            }
-        }
         guard storePendingImage() else { draft = original; return }
         log("[车辆] 保存 \(draft.name)：Wi-Fi \(draft.wifiSSID ?? "无")，蓝牙 \(draft.bluetoothName ?? "无")，品牌 \(draft.brand?.displayName ?? "未选")")
         if isNew { VehicleStore.shared.add(draft) } else { VehicleStore.shared.update(draft) }
@@ -761,35 +750,6 @@ final class VehicleEditViewController: RDSettingsPageHost,
             removingPhotoFileName = nil
         }
         navigationController?.popViewController(animated: true)
-    }
-
-    private func missingConnectionBindings() -> [String] {
-        var missing: [String] = []
-        if draft.boundWiFiSSID == nil { missing.append("仪表 Wi-Fi") }
-        if draft.boundBluetoothDescription == nil { missing.append("车辆蓝牙") }
-        return missing
-    }
-
-    private func presentMissingConnectionPrompt(_ missing: [String], makeCurrent: Bool) {
-        let title = missing.count == 2 ? "还没有连接车辆设备" : "还没有连接\(missing[0])"
-        let message = "建议先连接\(missing.joined(separator: "和"))，保存后才能使用一键启动的自动连接。也可以先保存车辆，稍后在车辆编辑页补充。"
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-
-        if missing.contains("仪表 Wi-Fi") {
-            alert.addAction(UIAlertAction(title: "连接仪表 Wi-Fi", style: .default) { [weak self] _ in
-                self?.bindWiFiFromSystem()
-            })
-        }
-        if missing.contains("车辆蓝牙") {
-            alert.addAction(UIAlertAction(title: "连接车辆蓝牙", style: .default) { [weak self] _ in
-                self?.bindBluetoothFromSystem()
-            })
-        }
-        alert.addAction(UIAlertAction(title: "仍然保存", style: .default) { [weak self] _ in
-            self?.saveVehicle(makeCurrent: makeCurrent, allowMissingConnections: true)
-        })
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        present(alert, animated: true)
     }
 
     private func confirmDelete() {
