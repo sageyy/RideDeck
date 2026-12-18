@@ -658,11 +658,29 @@ final class HomeViewController: UIViewController {
             if !automatic { carPlay.disconnect() }
             return
         }
+        // VehicleStore 会提供一个仅用于展示的占位车辆；一键启动必须以真实档案为准。
+        // 自动启动不打断用户，手动点击时给出完整的添加车辆流程。
+        guard !VehicleStore.shared.vehicles.isEmpty else {
+            DiagnosticLogStore.shared.append("[启动] 没有已添加的车辆")
+            if !automatic { presentVehicleSetupGuide() }
+            return
+        }
         lastFailureMessage = nil
         let vehicle = VehicleStore.shared.selectedVehicle
         DiagnosticLogStore.shared.append("[启动] \(automatic ? "自动" : "手动")，车辆 \(vehicle.name)")
         VehicleStore.shared.applyBindingForSelectedVehicle()
         carPlay.connect(joinWiFi: !automatic)
+    }
+
+    private func presentVehicleSetupGuide() {
+        guard presentedViewController == nil else { return }
+        let guide = VehicleSetupGuideViewController()
+        guide.onAddVehicle = { [weak self] in
+            self?.navigationController?.pushViewController(VehicleEditViewController(vehicle: nil), animated: true)
+        }
+        guide.modalPresentationStyle = .overFullScreen
+        guide.modalTransitionStyle = .crossDissolve
+        present(guide, animated: true)
     }
 
     private func presentStartFailure(_ message: String) {
@@ -913,5 +931,212 @@ final class HomeViewController: UIViewController {
         refreshConnections()
         refreshCarPlay()
         silhouette.setNeedsDisplay()
+    }
+}
+
+/// 无车辆时的一键启动引导：用短动画说明完整流程，并允许用户随时跳过。
+final class VehicleSetupGuideViewController: UIViewController {
+
+    private struct Step {
+        let symbol: String
+        let title: String
+        let detail: String
+    }
+
+    private let steps = [
+        Step(symbol: "plus.circle.fill", title: "添加你的车辆",
+             detail: "先保存车辆名称和车型，RideDeck 才能为它保存独立的连接和投屏设置。"),
+        Step(symbol: "link.circle.fill", title: "连接仪表",
+             detail: "在车辆页绑定仪表的 Wi‑Fi 或蓝牙，回到主页就能看到连接状态。"),
+        Step(symbol: "bolt.circle.fill", title: "一键启动",
+             detail: "准备完成后，点主页的“一键启动”即可开始投屏和骑行记录。")
+    ]
+
+    var onAddVehicle: (() -> Void)?
+
+    private let scrim = UIView()
+    private let card = UIView.rd_card(radius: GlassDesign.cardRadius)
+    private let closeButton = UIButton(type: .system)
+    private let iconStage = UIView()
+    private let iconView = UIImageView()
+    private let stepLabel = UIView.rd_label(size: GlassDesign.caption, weight: .semibold)
+    private let titleLabel = UIView.rd_label(size: 24, weight: .bold, lines: 0)
+    private let detailLabel = UIView.rd_label(size: GlassDesign.body, color: Theme.dynamicColor(\.secondary), lines: 0)
+    private let progressStack = UIStackView()
+    private let primaryButton = UIButton(type: .custom)
+
+    private var stepIndex = 0
+    private var timer: Timer?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        modalPresentationStyle = .overFullScreen
+        view.backgroundColor = .clear
+        buildView()
+        updateStep(animated: false)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+            self?.advanceAutomatically()
+        }
+        startIconAnimation()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        timer?.invalidate()
+        timer = nil
+        iconView.layer.removeAllAnimations()
+    }
+
+    deinit {
+        timer?.invalidate()
+    }
+
+    private func buildView() {
+        scrim.backgroundColor = UIColor.black.withAlphaComponent(0.46)
+        view.addSubview(scrim)
+        view.addSubview(card)
+        scrim.translatesAutoresizingMaskIntoConstraints = false
+        card.translatesAutoresizingMaskIntoConstraints = false
+
+        NSLayoutConstraint.activate([
+            scrim.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrim.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrim.topAnchor.constraint(equalTo: view.topAnchor),
+            scrim.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            card.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: GlassDesign.inset),
+            card.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -GlassDesign.inset),
+            card.topAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor, constant: GlassDesign.inset),
+            card.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -GlassDesign.inset)
+        ])
+
+        closeButton.setTitle("跳过", for: .normal)
+        closeButton.rd_style(.quiet)
+        closeButton.accessibilityHint = "关闭添加车辆引导"
+        closeButton.addTarget(self, action: #selector(skip), for: .touchUpInside)
+
+        let header = UIStackView(arrangedSubviews: [stepLabel, closeButton])
+        header.axis = .horizontal
+        header.alignment = .center
+        header.distribution = .equalSpacing
+
+        iconStage.translatesAutoresizingMaskIntoConstraints = false
+        iconStage.rd_applyCardStyle(radius: 56, role: .inset)
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconView.contentMode = .scaleAspectFit
+        iconView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 54, weight: .semibold)
+        iconStage.addSubview(iconView)
+        NSLayoutConstraint.activate([
+            iconStage.heightAnchor.constraint(equalToConstant: 128),
+            iconView.centerXAnchor.constraint(equalTo: iconStage.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: iconStage.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 72),
+            iconView.heightAnchor.constraint(equalTo: iconView.widthAnchor)
+        ])
+
+        titleLabel.textAlignment = .center
+        detailLabel.textAlignment = .center
+
+        progressStack.axis = .horizontal
+        progressStack.alignment = .center
+        progressStack.distribution = .fillEqually
+        progressStack.spacing = GlassDesign.tight
+        progressStack.heightAnchor.constraint(equalToConstant: 6).isActive = true
+        for _ in steps {
+            let dot = UIView()
+            dot.layer.cornerRadius = 3
+            progressStack.addArrangedSubview(dot)
+        }
+
+        primaryButton.rd_style(.primary)
+        primaryButton.addTarget(self, action: #selector(advance), for: .touchUpInside)
+
+        let content = UIStackView(arrangedSubviews: [header, iconStage, titleLabel, detailLabel,
+                                                       progressStack, primaryButton])
+        content.axis = .vertical
+        content.alignment = .fill
+        content.spacing = GlassDesign.gap
+        content.setCustomSpacing(GlassDesign.cardInset, after: header)
+        content.setCustomSpacing(GlassDesign.small, after: iconStage)
+        content.setCustomSpacing(GlassDesign.small, after: titleLabel)
+        card.rd_fill(with: content, insets: UIEdgeInsets(top: GlassDesign.cardInset,
+                                                         left: GlassDesign.cardInset,
+                                                         bottom: GlassDesign.cardInset,
+                                                         right: GlassDesign.cardInset))
+    }
+
+    private func updateStep(animated: Bool) {
+        let step = steps[stepIndex]
+        let change = { [weak self] in
+            guard let self else { return }
+            self.iconView.image = UIImage(systemName: step.symbol)
+            self.stepLabel.text = "步骤 \(self.stepIndex + 1) / \(self.steps.count)"
+            self.titleLabel.text = step.title
+            self.detailLabel.text = step.detail
+            self.primaryButton.setTitle(self.stepIndex == self.steps.count - 1 ? "去添加车辆" : "下一步", for: .normal)
+            for (index, view) in self.progressStack.arrangedSubviews.enumerated() {
+                view.backgroundColor = index <= self.stepIndex ? Theme.shared.lean : Theme.shared.border
+            }
+            self.applyTheme()
+        }
+        let duration = UIAccessibility.isReduceMotionEnabled ? 0 : 0.28
+        if animated && duration > 0 {
+            UIView.transition(with: iconView, duration: duration, options: .transitionCrossDissolve, animations: change)
+        } else {
+            change()
+        }
+    }
+
+    private func startIconAnimation() {
+        iconView.layer.removeAllAnimations()
+        let pulse = CABasicAnimation(keyPath: "transform.scale")
+        pulse.fromValue = 0.94
+        pulse.toValue = 1.06
+        pulse.duration = 1.25
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        iconView.layer.add(pulse, forKey: "rideDeck.setupGuide.pulse")
+    }
+
+    private func advanceAutomatically() {
+        guard stepIndex < steps.count - 1 else {
+            timer?.invalidate()
+            timer = nil
+            return
+        }
+        stepIndex += 1
+        updateStep(animated: true)
+    }
+
+    @objc private func advance() {
+        guard stepIndex == steps.count - 1 else {
+            stepIndex += 1
+            updateStep(animated: true)
+            return
+        }
+        let action = onAddVehicle
+        dismiss(animated: true) {
+            action?()
+        }
+    }
+
+    @objc private func skip() {
+        dismiss(animated: true)
+    }
+
+    private func applyTheme() {
+        let theme = Theme.shared
+        card.rd_applyCardStyle(radius: GlassDesign.cardRadius, role: .card)
+        iconStage.rd_applyCardStyle(radius: 56, role: .inset)
+        iconView.tintColor = theme.lean
+        stepLabel.textColor = theme.secondaryText
+        titleLabel.textColor = theme.text
+        detailLabel.textColor = theme.secondaryText
+        closeButton.setTitleColor(theme.lean, for: .normal)
+        primaryButton.rd_style(.primary)
     }
 }
